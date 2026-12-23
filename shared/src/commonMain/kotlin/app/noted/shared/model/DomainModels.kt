@@ -100,6 +100,8 @@ data class PeriodSummary(
     val shortLabel: String = periodCode,
     val generalAverage: Double?,
     val classGeneralAverage: Double?,
+    val classGeneralMin: Double? = null,
+    val classGeneralMax: Double? = null,
     val gapWithClass: Double?,
     val subjects: List<ComputedSubject>,
     val evolution: List<EvolutionPoint>,

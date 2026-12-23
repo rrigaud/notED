@@ -53,8 +53,13 @@ object AverageCalculator {
     /**
      * Retourne les barres d'histogramme des périodes ayant au moins une note (affiché dès la 2e période).
      */
-    fun computePeriodComparison(payload: NotesPayloadDto): List<PeriodBarEntry> {
-        val periods = selectablePeriods(payload)
+    fun computePeriodComparison(
+        payload: NotesPayloadDto,
+        includedPeriodCodes: Set<String>? = null,
+    ): List<PeriodBarEntry> {
+        val periods = selectablePeriods(payload).filter {
+            includedPeriodCodes == null || it.codePeriode in includedPeriodCodes
+        }
         return periods.mapNotNull { period ->
             val summary = computePeriod(payload, period.codePeriode)
             val avg = summary.generalAverage ?: return@mapNotNull null
@@ -68,15 +73,17 @@ object AverageCalculator {
     }
 
     /**
-     * Synthèse annuelle agrégeant dynamiquement toutes les périodes (trimestres ou semestres).
+     * Synthèse annuelle agrégeant dynamiquement les périodes actives (moyenne simple des périodes).
      */
     fun computeAnnualSummary(
         payload: NotesPayloadDto,
         simulatedGrades: List<SimulatedGrade> = emptyList(),
+        includedPeriodCodes: Set<String>? = null,
     ): PeriodSummary = computePeriod(
         payload = payload,
         periodCode = ANNUAL_PERIOD_CODE,
         simulatedGrades = simulatedGrades,
+        includedPeriodCodes = includedPeriodCodes,
     )
 
     /**
@@ -94,12 +101,26 @@ object AverageCalculator {
         payload: NotesPayloadDto,
         periodCode: String,
         simulatedGrades: List<SimulatedGrade> = emptyList(),
+        includedPeriodCodes: Set<String>? = null,
     ): PeriodSummary {
         val isAnnual = periodCode == ANNUAL_PERIOD_CODE
-        val selectable = selectablePeriods(payload)
+        val allSelectable = selectablePeriods(payload)
+        val selectable = if (isAnnual && !includedPeriodCodes.isNullOrEmpty()) {
+            allSelectable.filter { it.codePeriode in includedPeriodCodes }.ifEmpty { allSelectable }
+        } else {
+            allSelectable
+        }
         val selectableCodes = selectable.map { it.codePeriode }.toSet()
         val periodLabelsByCode = selectable.associate {
             it.codePeriode to shortPeriodLabel(it.periode, it.codePeriode)
+        }
+
+        if (isAnnual && selectable.isNotEmpty()) {
+            return computeAnnualFromPeriods(
+                payload = payload,
+                periods = selectable,
+                simulatedGrades = simulatedGrades,
+            )
         }
 
         val period = if (isAnnual) {
@@ -229,6 +250,19 @@ object AverageCalculator {
             null
         }
 
+        val classGeneralMin = if (!isAnnual) {
+            GradeParser.parseNumber(period?.ensembleMatieres?.moyenneMin)
+                ?.let { GradeParser.roundTo2Decimals(it) }
+        } else {
+            null
+        }
+        val classGeneralMax = if (!isAnnual) {
+            GradeParser.parseNumber(period?.ensembleMatieres?.moyenneMax)
+                ?.let { GradeParser.roundTo2Decimals(it) }
+        } else {
+            null
+        }
+
         val evolution = computeGeneralEvolution(
             periodCode = periodCode,
             realGrades = scopedRawNotes,
@@ -243,8 +277,122 @@ object AverageCalculator {
             shortLabel = shortPeriodLabel(resolvedLabel, periodCode),
             generalAverage = generalAverage,
             classGeneralAverage = classGeneralAverage,
+            classGeneralMin = classGeneralMin,
+            classGeneralMax = classGeneralMax,
             gapWithClass = gap,
             subjects = computedSubjects,
+            evolution = evolution,
+        )
+    }
+
+    /**
+     * Moyenne annuelle = moyenne simple des moyennes des périodes actives (ex. `(T1 + T2) / 2`),
+     * cohérente avec les bulletins scolaires et l'histogramme comparatif.
+     */
+    private fun computeAnnualFromPeriods(
+        payload: NotesPayloadDto,
+        periods: List<PeriodDto>,
+        simulatedGrades: List<SimulatedGrade>,
+    ): PeriodSummary {
+        val lastActiveCode = periods.lastOrNull { p ->
+            payload.notes.any { it.codePeriode == p.codePeriode }
+        }?.codePeriode ?: periods.last().codePeriode
+
+        val periodSummaries = periods.map { period ->
+            val sims = if (simulatedGrades.isNotEmpty() && period.codePeriode == lastActiveCode) {
+                simulatedGrades
+            } else {
+                emptyList()
+            }
+            computePeriod(payload, period.codePeriode, sims)
+        }
+
+        val allSubjectsByCode = mutableMapOf<String, MutableList<ComputedSubject>>()
+        for (summary in periodSummaries) {
+            for (subject in summary.subjects) {
+                allSubjectsByCode.getOrPut(subject.code) { mutableListOf() }.add(subject)
+            }
+        }
+
+        val annualSubjects = allSubjectsByCode.map { (code, entries) ->
+            val latest = entries.last()
+            val avgList = entries.mapNotNull { it.average }
+            val clsAvgList = entries.mapNotNull { it.classAverage }
+            val minVal = entries.mapNotNull { it.classMin }.minOrNull()
+            val maxVal = entries.mapNotNull { it.classMax }.maxOrNull()
+            val allGrades = entries.flatMap { it.grades }
+                .sortedWith(compareBy({ it.date }, { it.id }))
+            val allSubSubjects = entries.flatMap { it.subSubjects }
+                .groupBy { it.code }
+                .map { (subCode, subs) ->
+                    val subAvgList = subs.mapNotNull { it.average }
+                    val subClsList = subs.mapNotNull { it.classAverage }
+                    ComputedSubSubject(
+                        code = subCode,
+                        label = subs.last().label,
+                        average = subAvgList.takeIf { it.isNotEmpty() }?.let { GradeParser.roundTo2Decimals(it.average()) },
+                        classAverage = subClsList.takeIf { it.isNotEmpty() }?.let { GradeParser.roundTo2Decimals(it.average()) },
+                        grades = subs.flatMap { it.grades }.sortedWith(compareBy({ it.date }, { it.id })),
+                    )
+                }
+                .sortedBy { it.label.lowercase() }
+
+            ComputedSubject(
+                code = code,
+                name = latest.name,
+                coefficient = latest.coefficient,
+                average = avgList.takeIf { it.isNotEmpty() }?.let { GradeParser.roundTo2Decimals(it.average()) },
+                classAverage = clsAvgList.takeIf { it.isNotEmpty() }?.let { GradeParser.roundTo2Decimals(it.average()) },
+                classMin = minVal,
+                classMax = maxVal,
+                grades = allGrades,
+                subSubjects = allSubSubjects,
+            )
+        }.sortedBy { it.name.lowercase() }
+
+        val periodGeneralAvgs = periodSummaries.mapNotNull { it.generalAverage }
+        val periodClassAvgs = periodSummaries.mapNotNull { it.classGeneralAverage }
+
+        val generalAverage = periodGeneralAvgs.takeIf { it.isNotEmpty() }
+            ?.let { GradeParser.roundTo2Decimals(it.average()) }
+            ?: computeGeneralAverage(annualSubjects) { it.average }
+        val classGeneralAverage = periodClassAvgs.takeIf { it.isNotEmpty() }
+            ?.let { GradeParser.roundTo2Decimals(it.average()) }
+            ?: computeGeneralAverage(annualSubjects) { it.classAverage }
+
+        val gap = if (generalAverage != null && classGeneralAverage != null) {
+            GradeParser.roundTo2Decimals(generalAverage - classGeneralAverage)
+        } else {
+            null
+        }
+
+        val activeCodes = periods.map { it.codePeriode }.toSet()
+        val scopedRawNotes = payload.notes.filter { it.codePeriode in activeCodes }
+        val disciplines = periods.flatMap { it.ensembleMatieres?.disciplines.orEmpty() }
+        val evolution = computeGeneralEvolution(
+            periodCode = ANNUAL_PERIOD_CODE,
+            realGrades = scopedRawNotes,
+            disciplineByCode = buildDisciplineMap(disciplines),
+            simulatedGrades = simulatedGrades,
+        )
+
+        val periodGeneralMins = periodSummaries.mapNotNull { it.classGeneralMin }
+        val periodGeneralMaxs = periodSummaries.mapNotNull { it.classGeneralMax }
+        val classGeneralMin = periodGeneralMins.takeIf { it.isNotEmpty() }
+            ?.let { GradeParser.roundTo2Decimals(it.average()) }
+        val classGeneralMax = periodGeneralMaxs.takeIf { it.isNotEmpty() }
+            ?.let { GradeParser.roundTo2Decimals(it.average()) }
+
+        return PeriodSummary(
+            periodCode = ANNUAL_PERIOD_CODE,
+            periodLabel = "Année",
+            shortLabel = "Année",
+            generalAverage = generalAverage,
+            classGeneralAverage = classGeneralAverage,
+            classGeneralMin = classGeneralMin,
+            classGeneralMax = classGeneralMax,
+            gapWithClass = gap,
+            subjects = annualSubjects,
             evolution = evolution,
         )
     }
@@ -256,9 +404,10 @@ object AverageCalculator {
         payload: NotesPayloadDto,
         periodCode: String,
         simulatedGrades: List<SimulatedGrade>,
+        includedPeriodCodes: Set<String>? = null,
     ): SimulationComparison {
-        val baseline = computePeriod(payload, periodCode)
-        val simulated = computePeriod(payload, periodCode, simulatedGrades)
+        val baseline = computePeriod(payload, periodCode, includedPeriodCodes = includedPeriodCodes)
+        val simulated = computePeriod(payload, periodCode, simulatedGrades, includedPeriodCodes = includedPeriodCodes)
 
         val generalDelta = if (baseline.generalAverage != null && simulated.generalAverage != null) {
             GradeParser.roundTo2Decimals(simulated.generalAverage - baseline.generalAverage)

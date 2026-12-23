@@ -7,7 +7,7 @@ import kotlinx.serialization.Serializable
 data class LoginRequest(
     val identifiant: String,
     val motdepasse: String,
-    val isRelogin: Boolean = false,
+    val isReLogin: Boolean = false,
     val uuid: String = "",
     val fa: List<DoubleAuthFactor>? = null,
 )
@@ -94,6 +94,7 @@ data class TrustedDeviceTokens(
 data class DoubleAuthChallenge(
     val question: String,
     val propositions: List<String>,
+    val rawPropositions: List<String> = emptyList(),
 )
 
 /**
@@ -112,12 +113,27 @@ data class StudentSummary(
 }
 
 /**
+ * Métadonnées de session persistées dans le Keychain pour rouvrir l'app sans ressaisir ses identifiants.
+ */
+@Serializable
+data class StoredSession(
+    val accountType: String,
+    val accountName: String = "",
+    val students: List<StudentSummary> = emptyList(),
+    val selectedStudentId: Long? = null,
+) {
+    val isFamilyAccount: Boolean
+        get() = accountType == "1" || accountType == "2"
+}
+
+/**
  * Résultat typé de la tentative de connexion (simple et idiomatique côté Swift via SKIE).
  */
 sealed interface LoginResult {
     data class Authenticated(
         val token: String,
         val accountType: String,
+        val accountName: String = "",
         val students: List<StudentSummary>,
     ) : LoginResult
 

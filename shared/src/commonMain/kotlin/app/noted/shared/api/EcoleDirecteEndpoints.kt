@@ -7,7 +7,7 @@ object EcoleDirecteEndpoints {
      * Paramètre de version attendu par l'API EcoleDirecte.
      * En cas de code retour 517, mettre à jour cette valeur.
      */
-    const val DEFAULT_API_VERSION = "4.75.0"
+    const val DEFAULT_API_VERSION = "4.96.3"
 
     const val DEFAULT_USER_AGENT =
         "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) " +

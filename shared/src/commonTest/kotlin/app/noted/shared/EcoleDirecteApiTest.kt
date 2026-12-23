@@ -155,9 +155,9 @@ class EcoleDirecteApiTest {
         val engine = MockEngine { request ->
             val url = request.url.toString()
             when {
-                url.contains("gtk=1") -> respond("{}", headers = headersOf(HttpHeaders.SetCookie, "gtk=xyz; Path=/"))
+                url.contains("gtk=1") -> respond("{}", headers = headersOf(HttpHeaders.SetCookie, "GTK=xyz; Path=/"))
                 else -> respond(
-                    content = """{"code":517,"message":""}""",
+                    content = """{"code":517,"message":"","data":[]}""",
                     headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
                 )
             }

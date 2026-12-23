@@ -6,7 +6,10 @@ enum BubbleBarSize {
     case hero
 }
 
-/// Composant signature : bulle BD pointant vers la note obtenue + droite graduée (min → moy → max).
+/// Composant signature (proposition B validée) :
+/// - Barre qui démarre PILE au centre de 0 et s'arrête PILE au centre de 20 (zéro dépassement).
+/// - Disques parfaits `min`, `moy` et `max` dépassant légèrement de la barre.
+/// - Bulle de note centrée exactement au-dessus de sa valeur (sans suffixe `/20` ni `/10`).
 struct BubbleGradeBar: View {
     let value: Double
     let outOf: Double
@@ -18,21 +21,44 @@ struct BubbleGradeBar: View {
     let theme: NotEdThemeID
 
     private var safeOutOf: Double { outOf > 0 ? outOf : 20 }
-    private var ratio: CGFloat { CGFloat(min(1, max(0, value / safeOutOf))) }
-
-    private var topPadding: CGFloat {
-        switch size {
-        case .compact: return 27
-        case .normal: return 31
-        case .hero: return 42
-        }
-    }
 
     private var barHeight: CGFloat {
         switch size {
-        case .compact: return 7
-        case .normal: return 9
+        case .compact: return 8
+        case .normal: return 10
         case .hero: return 13
+        }
+    }
+
+    private var discSize: CGFloat {
+        switch size {
+        case .compact: return 22
+        case .normal: return 24
+        case .hero: return 29
+        }
+    }
+
+    private var moyDiscSize: CGFloat {
+        switch size {
+        case .compact: return 26
+        case .normal: return 28
+        case .hero: return 34
+        }
+    }
+
+    private var trackPad: CGFloat {
+        switch size {
+        case .compact: return 18
+        case .normal: return 20
+        case .hero: return 26
+        }
+    }
+
+    private var discFontSize: CGFloat {
+        switch size {
+        case .compact: return 8.5
+        case .normal: return 9.5
+        case .hero: return 11
         }
     }
 
@@ -44,136 +70,161 @@ struct BubbleGradeBar: View {
         }
     }
 
+    private var topPadding: CGFloat {
+        switch size {
+        case .compact: return 31
+        case .normal: return 34
+        case .hero: return 46
+        }
+    }
+
+    private var moyDiscForeground: Color {
+        switch theme {
+        case .dark, .neon, .neonBlue, .chalkboard:
+            return Color(red: 0.067, green: 0.094, blue: 0.153)
+        default:
+            return .white
+        }
+    }
+
+    private var moyDiscBackground: Color {
+        switch theme {
+        case .dark, .neon, .neonBlue, .chalkboard:
+            return Color.white.opacity(0.94)
+        case .paper:
+            return Color(red: 0.118, green: 0.227, blue: 0.541)
+        default:
+            return theme.palette.classStroke
+        }
+    }
+
     var body: some View {
         let p = theme.palette
-        let showScaleSuffix = !isAverage && safeOutOf != 20.0
         let formattedValue = isAverage || size == .hero
             ? NumberFormatters.french2(value)
-            : NumberFormatters.french(value, maxDecimals: 1)
+            : NumberFormatters.french(value, maxDecimals: 2)
 
         GeometryReader { geo in
-            let w = geo.size.width
-            let barY = topPadding
-            let rawX = w * ratio
-            let bubbleX = min(max(rawX, 28), max(28, w - 28))
+            let usableWidth = max(40, geo.size.width - trackPad * 2)
+            let rowCenterY = topPadding + moyDiscSize / 2
 
-            let minRatio = classMin.map { CGFloat(min(1, max(0, $0 / safeOutOf))) }
-            let maxRatio = classMax.map { CGFloat(min(1, max(0, $0 / safeOutOf))) }
-            let clsRatio = classAverage.map { CGFloat(min(1, max(0, $0 / safeOutOf))) }
+            // Fonction unique : la barre, les disques min/moy/max et la bulle sont TOUS alignés au pixel près !
+            let xFor: (Double) -> CGFloat = { v in
+                let r = CGFloat(min(1, max(0, v / safeOutOf)))
+                return trackPad + usableWidth * r
+            }
+
+            let bubbleX = xFor(value)
+            let fillWidth = max(0, bubbleX - trackPad)
+            let minX = classMin.map(xFor)
+            let clsX = classAverage.map(xFor)
+            let maxX = classMax.map(xFor)
 
             ZStack(alignment: .topLeading) {
-                // Bulle BD
+                // Bulle BD / entourée C2 au-dessus de la note exacte
                 VStack(spacing: 0) {
-                    HStack(alignment: .firstTextBaseline, spacing: 1) {
-                        Text(formattedValue)
-                            .font(theme.numberFont(size: valueFontSize, weight: .bold))
-                            .foregroundStyle(p.text)
-                        if showScaleSuffix {
-                            Text("/\(NumberFormatters.french(safeOutOf, maxDecimals: 0))")
-                                .font(.system(size: 10))
-                                .foregroundStyle(p.muted)
+                    Text(formattedValue)
+                        .font(theme.numberFont(size: valueFontSize, weight: .bold))
+                        .foregroundStyle(p.text)
+                        .padding(.horizontal, size == .hero ? 12 : (p.isHandDrawn ? 8 : 7))
+                        .padding(.vertical, size == .hero ? 4 : (p.isHandDrawn ? 2 : 2))
+                        .background {
+                            if p.isHighlighter {
+                                HighlighterStroke()
+                                    .fill(p.accentSoft)
+                                    .rotationEffect(.degrees(-1.6))
+                            } else if p.isHandDrawn {
+                                Color.clear
+                            } else {
+                                RoundedRectangle(cornerRadius: p.isRetro ? 4 : 8, style: .continuous)
+                                    .fill(p.cardFill)
+                            }
                         }
-                    }
-                    .padding(.horizontal, size == .hero ? 12 : (p.isHandDrawn ? 8 : 7))
-                    .padding(.vertical, size == .hero ? 6 : (p.isHandDrawn ? 4 : 2))
-                    .background {
-                        if p.isHighlighter {
-                            HighlighterStroke()
-                                .fill(p.accentSoft)
-                                .rotationEffect(.degrees(-1.6))
-                        } else if p.isHandDrawn {
-                            Color.clear
-                        } else {
-                            RoundedRectangle(cornerRadius: p.isRetro ? 4 : 8, style: .continuous)
-                                .fill(p.cardFill)
+                        .overlay {
+                            if p.isHandDrawn {
+                                HandDrawnLoop()
+                                    .stroke(p.accent, style: StrokeStyle(lineWidth: size == .hero ? 2.4 : 2.0, lineCap: .round, lineJoin: .round))
+                                    .padding(.horizontal, -2)
+                                    .padding(.vertical, -2)
+                            } else if !p.isHighlighter {
+                                RoundedRectangle(cornerRadius: p.isRetro ? 4 : 8, style: .continuous)
+                                    .stroke(p.accent, lineWidth: 1.8)
+                            }
                         }
-                    }
-                    .overlay {
-                        if p.isHandDrawn {
-                            HandDrawnLoop()
-                                .stroke(p.accent, style: StrokeStyle(lineWidth: size == .hero ? 2.4 : 2.0, lineCap: .round, lineJoin: .round))
-                                .padding(.horizontal, -2)
-                                .padding(.vertical, -3)
-                        } else if !p.isHighlighter {
-                            RoundedRectangle(cornerRadius: p.isRetro ? 4 : 8, style: .continuous)
-                                .stroke(p.accent, lineWidth: 1.8)
-                        }
-                    }
-                    .rotationEffect(.degrees(p.isHandDrawn ? -2.0 : (p.isHighlighter ? -1.0 : 0)))
+                        .rotationEffect(.degrees(p.isHandDrawn ? -2.0 : (p.isHighlighter ? -1.0 : 0)))
 
                     BubblePointer()
                         .fill(p.accent)
-                        .frame(width: 9, height: 5)
+                        .frame(width: 8, height: 5)
                 }
-                .position(x: bubbleX, y: size == .hero ? 20 : 13)
+                .position(x: bubbleX, y: size == .hero ? 21 : 15)
 
-                // Droite graduée
-                ZStack(alignment: .leading) {
-                    Capsule().fill(p.barTrack).frame(height: barHeight)
+                // Barre de fond : s'arrête PILE au centre de 0 et de 20 (zéro queue dépassante)
+                Capsule()
+                    .fill(p.barTrack)
+                    .frame(width: usableWidth, height: barHeight)
+                    .position(x: trackPad + usableWidth / 2, y: rowCenterY)
 
-                    // Étendue min → max de la classe
-                    if let lo = minRatio, let hi = maxRatio, hi >= lo {
-                        Capsule()
-                            .fill(p.muted.opacity(0.28))
-                            .frame(width: max(4, w * (hi - lo)), height: barHeight)
-                            .offset(x: w * lo)
-                    }
-
-                    // Barre élève
+                // Remplissage élève jusqu'au centre exact de la bulle
+                if fillWidth > 0 {
                     Capsule()
                         .fill(p.accent)
-                        .frame(width: max(barHeight, rawX), height: barHeight)
-
-                    // Petits tirets de graduation (0, 5, 10, 15, 20)
-                    ForEach(1..<4, id: \.self) { step in
-                        let tickX = w * CGFloat(step) / 4.0
-                        Rectangle()
-                            .fill(p.text.opacity(step == 2 ? 0.35 : 0.18))
-                            .frame(width: 1, height: step == 2 ? barHeight + 4 : barHeight)
-                            .position(x: tickX, y: barHeight / 2)
-                    }
-
-                    // Repère moyenne de classe
-                    if let c = clsRatio {
-                        Rectangle()
-                            .fill(p.classStroke)
-                            .frame(width: 2, height: barHeight + 6)
-                            .position(x: w * c, y: barHeight / 2)
-                    }
-                }
-                .frame(height: barHeight)
-                .offset(y: barY)
-
-                // Étiquettes min / moy / max discrètes en dessous (anti-chevauchement simple)
-                let minLabelX = minRatio.map { min(max(w * $0, 14), w - 14) }
-                let clsLabelX = clsRatio.map { min(max(w * $0, 26), w - 26) }
-                let maxLabelX = maxRatio.map { min(max(w * $0, 14), w - 14) }
-
-                if let lo = classMin, let x = minLabelX,
-                   clsLabelX.map({ abs($0 - x) > 34 }) ?? true {
-                    Text(NumberFormatters.french(lo))
-                        .font(.system(size: 10, design: .monospaced))
-                        .foregroundStyle(p.muted)
-                        .position(x: x, y: barY + barHeight + 11)
+                        .frame(width: max(barHeight, fillWidth), height: barHeight)
+                        .offset(x: trackPad, y: rowCenterY - barHeight / 2)
                 }
 
-                if let cls = classAverage, let x = clsLabelX {
-                    Text("moy \(NumberFormatters.french(cls))")
-                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(p.text)
-                        .position(x: x, y: barY + barHeight + 11)
+                // Disque MIN
+                if let lo = classMin, let x = minX,
+                   clsX.map({ abs($0 - x) >= (discSize + moyDiscSize) * 0.52 }) ?? true {
+                    Circle()
+                        .fill(p.cardFill)
+                        .overlay(Circle().stroke(p.classStroke.opacity(0.45), lineWidth: 1.8))
+                        .frame(width: discSize, height: discSize)
+                        .overlay(
+                            Text(NumberFormatters.french(lo))
+                                .font(.system(size: discFontSize, weight: .semibold, design: .rounded))
+                                .foregroundStyle(p.text)
+                                .minimumScaleFactor(0.7)
+                                .lineLimit(1)
+                        )
+                        .position(x: x, y: rowCenterY)
                 }
 
-                if let hi = classMax, let x = maxLabelX,
-                   clsLabelX.map({ abs($0 - x) > 34 }) ?? true {
-                    Text(NumberFormatters.french(hi))
-                        .font(.system(size: 10, design: .monospaced))
-                        .foregroundStyle(p.muted)
-                        .position(x: x, y: barY + barHeight + 11)
+                // Disque MAX
+                if let hi = classMax, let x = maxX,
+                   clsX.map({ abs($0 - x) >= (discSize + moyDiscSize) * 0.52 }) ?? true,
+                   minX.map({ abs($0 - x) >= discSize + 2 }) ?? true {
+                    Circle()
+                        .fill(p.cardFill)
+                        .overlay(Circle().stroke(p.classStroke.opacity(0.45), lineWidth: 1.8))
+                        .frame(width: discSize, height: discSize)
+                        .overlay(
+                            Text(NumberFormatters.french(hi))
+                                .font(.system(size: discFontSize, weight: .semibold, design: .rounded))
+                                .foregroundStyle(p.text)
+                                .minimumScaleFactor(0.7)
+                                .lineLimit(1)
+                        )
+                        .position(x: x, y: rowCenterY)
+                }
+
+                // Disque MOY (mis en avant, prioritaire)
+                if let cls = classAverage, let x = clsX {
+                    Circle()
+                        .fill(moyDiscBackground)
+                        .frame(width: moyDiscSize, height: moyDiscSize)
+                        .overlay(
+                            Text(NumberFormatters.french(cls))
+                                .font(.system(size: discFontSize, weight: .bold, design: .rounded))
+                                .foregroundStyle(moyDiscForeground)
+                                .minimumScaleFactor(0.7)
+                                .lineLimit(1)
+                        )
+                        .position(x: x, y: rowCenterY)
                 }
             }
         }
-        .frame(height: topPadding + barHeight + 19)
+        .frame(height: topPadding + moyDiscSize + 2)
     }
 }
 

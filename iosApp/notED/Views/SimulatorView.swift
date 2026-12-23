@@ -19,54 +19,69 @@ struct SimulatorView: View {
         let isWide = sizeClass == .regular
 
         NavigationStack {
-            ZStack {
-                ThemeBackgroundView(theme: theme)
+            VStack(spacing: 0) {
+                SharedHeaderView(appState: appState, showPeriodBar: true)
 
-                VStack(spacing: 0) {
-                    SharedHeaderView(appState: appState, showPeriodBar: true)
+                ScrollView {
+                    VStack(spacing: 14) {
+                        if isWide {
+                            HStack(alignment: .top, spacing: 16) {
+                                simulateCard(theme: theme, isLocked: isLocked)
+                                goalCard(theme: theme, isLocked: isLocked)
+                            }
+                        } else {
+                            // Sélecteur 2 modes (toujours navigable même en gratuit pour découvrir !)
+                            HStack(spacing: 2) {
+                                ForEach(SimMode.allCases, id: \.self) { m in
+                                    let active = mode == m
+                                    Button {
+                                        withAnimation(.snappy(duration: 0.2)) { mode = m }
+                                    } label: {
+                                        Text(m.rawValue)
+                                            .font(.system(size: 13, weight: .semibold))
+                                            .foregroundStyle(active ? p.onAccent : p.muted)
+                                            .frame(maxWidth: .infinity)
+                                            .padding(.vertical, 7)
+                                            .background { if active { Capsule().fill(p.accent) } }
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                            .padding(3)
+                            .background(Capsule().fill(p.cardFill))
+                            .overlay(Capsule().stroke(p.cardBorder, lineWidth: 1))
 
-                    ScrollView {
-                        VStack(spacing: 14) {
-                            if isWide {
-                                HStack(alignment: .top, spacing: 16) {
+                            Group {
+                                if mode == .simulate {
                                     simulateCard(theme: theme, isLocked: isLocked)
+                                } else {
                                     goalCard(theme: theme, isLocked: isLocked)
-                                }
-                            } else {
-                                // Sélecteur 2 modes (toujours navigable même en gratuit pour découvrir !)
-                                HStack(spacing: 2) {
-                                    ForEach(SimMode.allCases, id: \.self) { m in
-                                        let active = mode == m
-                                        Button {
-                                            withAnimation(.snappy(duration: 0.2)) { mode = m }
-                                        } label: {
-                                            Text(m.rawValue)
-                                                .font(.system(size: 13, weight: .semibold))
-                                                .foregroundStyle(active ? p.onAccent : p.muted)
-                                                .frame(maxWidth: .infinity)
-                                                .padding(.vertical, 7)
-                                                .background { if active { Capsule().fill(p.accent) } }
-                                        }
-                                        .buttonStyle(.plain)
-                                    }
-                                }
-                                .padding(3)
-                                .background(Capsule().fill(p.cardFill))
-                                .overlay(Capsule().stroke(p.cardBorder, lineWidth: 1))
-
-                                Group {
-                                    if mode == .simulate {
-                                        simulateCard(theme: theme, isLocked: isLocked)
-                                    } else {
-                                        goalCard(theme: theme, isLocked: isLocked)
-                                    }
                                 }
                             }
                         }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 24)
+                }
+
+                if isLocked {
+                    VStack(spacing: 0) {
+                        Divider().overlay(p.cardBorder)
+                        ProFloatingBanner(
+                            theme: theme,
+                            priceLabel: storeKit.product?.displayPrice ?? "0,99 €",
+                            isPending: storeKit.entitlementState == .pending,
+                            isPurchasing: storeKit.isPurchasing
+                        ) {
+                            Task { await storeKit.purchasePro() }
+                        }
                         .padding(.horizontal, 16)
-                        .padding(.bottom, isLocked ? 140 : 24)
+                        .padding(.vertical, 10)
                     }
                 }
+            }
+            .background {
+                ThemeBackgroundView(theme: theme)
             }
             .toolbar(.hidden, for: .navigationBar)
         }

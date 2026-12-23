@@ -1,6 +1,7 @@
 package app.noted.shared.storage
 
 import app.noted.shared.NotEdConfig
+import app.noted.shared.model.StoredSession
 import app.noted.shared.model.TrustedDeviceTokens
 import com.russhwolf.settings.Settings
 import kotlinx.serialization.json.Json
@@ -46,9 +47,27 @@ class SecureStorage(
 
     fun getDeviceUuid(): String? = settings.getStringOrNull(KEY_DEVICE_UUID)
 
+    fun saveSession(session: StoredSession) {
+        val encoded = json.encodeToString(StoredSession.serializer(), session)
+        settings.putString(KEY_SESSION, encoded)
+    }
+
+    fun getSession(): StoredSession? {
+        val raw = settings.getStringOrNull(KEY_SESSION) ?: return null
+        return runCatching {
+            json.decodeFromString(StoredSession.serializer(), raw)
+        }.getOrNull()
+    }
+
+    fun updateSelectedStudentId(studentId: Long) {
+        val existing = getSession() ?: return
+        saveSession(existing.copy(selectedStudentId = studentId))
+    }
+
     fun clearSession() {
         settings.remove(KEY_AUTH_TOKEN)
         settings.remove(KEY_PASSWORD)
+        settings.remove(KEY_SESSION)
     }
 
     fun clearAll() {
@@ -61,6 +80,7 @@ class SecureStorage(
         const val KEY_IDENTIFIER = "noted.auth.identifier"
         const val KEY_PASSWORD = "noted.auth.password"
         const val KEY_AUTH_TOKEN = "noted.auth.token"
+        const val KEY_SESSION = "noted.auth.session"
         const val KEY_DEVICE_UUID = "noted.device.uuid"
         const val KEY_TRUSTED_PREFIX = "noted.auth.trusted."
     }

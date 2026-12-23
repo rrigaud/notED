@@ -28,77 +28,70 @@ struct RootView: View {
 
     private var mainInterface: some View {
         let p = appState.activeTheme.palette
-        return ZStack(alignment: .bottom) {
-            TabView(selection: $appState.activeTab) {
-                BilanView()
-                    .tabItem {
-                        Label("Bilan", systemImage: "diamond.fill")
-                    }
-                    .tag(AppTab.bilan)
-
-                SubjectsView()
-                    .tabItem {
-                        Label("Matières", systemImage: "list.bullet")
-                    }
-                    .tag(AppTab.subjects)
-
-                SimulatorView()
-                    .tabItem {
-                        Label("Et si…", systemImage: "plus.forwardslash.minus")
-                    }
-                    .tag(AppTab.simulator)
-
-                SettingsView()
-                    .tabItem {
-                        Label("Réglages", systemImage: "gearshape")
-                    }
-                    .tag(AppTab.settings)
-            }
-            .tint(p.accent)
-
-            // Bandeau flottant Pack Pro (visible dans Et si… et Réglages tant que Pro n'est pas actif)
-            if !storeKit.isProUnlocked && (appState.activeTab == .simulator || appState.activeTab == .settings) {
-                ProFloatingBanner(
-                    theme: appState.activeTheme,
-                    priceLabel: storeKit.product?.displayPrice ?? "0,99 €",
-                    isPending: storeKit.entitlementState == .pending,
-                    isPurchasing: storeKit.isPurchasing
-                ) {
-                    Task { await storeKit.purchasePro() }
+        return TabView(selection: $appState.activeTab) {
+            BilanView()
+                .tabItem {
+                    Label("Bilan", systemImage: "diamond.fill")
                 }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 64)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
+                .tag(AppTab.bilan)
 
+            SubjectsView()
+                .tabItem {
+                    Label("Matières", systemImage: "list.bullet")
+                }
+                .tag(AppTab.subjects)
+
+            SimulatorView()
+                .tabItem {
+                    Label("Et si…", systemImage: "plus.forwardslash.minus")
+                }
+                .tag(AppTab.simulator)
+
+            SettingsView()
+                .tabItem {
+                    Label("Réglages", systemImage: "gearshape")
+                }
+                .tag(AppTab.settings)
+        }
+        .tint(p.accent)
+        .overlay(alignment: .top) {
             // Pilule de décompte de la preview live de thème (20 s)
             if let remaining = appState.previewSecondsRemaining, !storeKit.isProUnlocked {
-                VStack {
-                    HStack(spacing: 10) {
-                        Text("Aperçu · \(remaining)s")
-                            .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(p.text)
-                        Button {
-                            Task { await storeKit.purchasePro() }
-                        } label: {
-                            Text("Garder · \(storeKit.product?.displayPrice ?? "0,99 €")")
-                                .font(.system(size: 11, weight: .bold))
-                                .foregroundStyle(p.onAccent)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 5)
-                                .background(Capsule().fill(p.accent))
-                        }
+                HStack(spacing: 10) {
+                    Text("Aperçu · \(remaining)s")
+                        .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(p.text)
+                    Button {
+                        Task { await storeKit.purchasePro() }
+                    } label: {
+                        Text("Garder · \(storeKit.product?.displayPrice ?? "0,99 €")")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(p.onAccent)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(Capsule().fill(p.accent))
                     }
-                    .padding(.leading, 14)
-                    .padding(.trailing, 6)
-                    .padding(.vertical, 6)
-                    .background(Capsule().fill(p.cardFill))
-                    .overlay(Capsule().stroke(p.accent, lineWidth: 1.5))
-                    .shadow(color: .black.opacity(0.15), radius: 10, y: 4)
-                    .padding(.top, 10)
-                    Spacer()
                 }
+                .padding(.leading, 14)
+                .padding(.trailing, 6)
+                .padding(.vertical, 6)
+                .background(Capsule().fill(p.cardFill))
+                .overlay(Capsule().stroke(p.accent, lineWidth: 1.5))
+                .shadow(color: .black.opacity(0.15), radius: 10, y: 4)
+                .padding(.top, 10)
                 .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .sheet(isPresented: Binding(
+            get: { appState.activeChallenge != nil },
+            set: { if !$0 { appState.cancelDoubleAuth() } }
+        )) {
+            if let challenge = appState.activeChallenge {
+                DoubleAuthSheet(challenge: challenge, theme: appState.activeTheme) { chosen in
+                    Task { await appState.submitDoubleAuth(proposition: chosen) }
+                }
+                .presentationDetents([.fraction(0.82), .large])
+                .presentationDragIndicator(.visible)
             }
         }
     }

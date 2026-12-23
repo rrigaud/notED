@@ -93,4 +93,53 @@ class AverageCalculatorTest {
         assertTrue(summary.evolution.isNotEmpty())
         assertNotNull(summary.evolution.lastOrNull())
     }
+
+    @Test
+    fun computesAnnualAverageAsSimpleMeanOfActivePeriods() {
+        val payload = NotesPayloadDto(
+            periodes = listOf(
+                PeriodDto(
+                    idPeriode = "A001",
+                    codePeriode = "A001",
+                    periode = "Trimestre 1",
+                    ensembleMatieres = EnsembleMatieresDto(
+                        disciplines = listOf(DisciplineDto(codeMatiere = "MATH", discipline = "Mathématiques", coef = 1.0)),
+                    ),
+                ),
+                PeriodDto(
+                    idPeriode = "A002",
+                    codePeriode = "A002",
+                    periode = "Trimestre 2",
+                    ensembleMatieres = EnsembleMatieresDto(
+                        disciplines = listOf(DisciplineDto(codeMatiere = "MATH", discipline = "Mathématiques", coef = 1.0)),
+                    ),
+                ),
+                PeriodDto(
+                    idPeriode = "X001",
+                    codePeriode = "X001",
+                    periode = "Relevé intermédiaire",
+                    ensembleMatieres = EnsembleMatieresDto(
+                        disciplines = listOf(DisciplineDto(codeMatiere = "MATH", discipline = "Mathématiques", coef = 1.0)),
+                    ),
+                ),
+            ),
+            notes = listOf(
+                // T1 : 3 notes à 14 -> moyenne 14.00
+                GradeDto(id = 1, codePeriode = "A001", codeMatiere = "MATH", devoir = "D1", valeur = "14", noteSur = "20", coef = "1", date = "2026-09-10"),
+                GradeDto(id = 2, codePeriode = "A001", codeMatiere = "MATH", devoir = "D2", valeur = "14", noteSur = "20", coef = "1", date = "2026-10-10"),
+                GradeDto(id = 3, codePeriode = "A001", codeMatiere = "MATH", devoir = "D3", valeur = "14", noteSur = "20", coef = "1", date = "2026-11-10"),
+                // T2 : 1 note à 16 -> moyenne 16.00 (moyenne simple T1/T2 = 15.00, pas 14.50)
+                GradeDto(id = 4, codePeriode = "A002", codeMatiere = "MATH", devoir = "D4", valeur = "16", noteSur = "20", coef = "1", date = "2026-12-10"),
+                // Relevé intermédiaire masqué : 2/20 (ne doit PAS impacter la moyenne annuelle si exclu)
+                GradeDto(id = 5, codePeriode = "X001", codeMatiere = "MATH", devoir = "RI", valeur = "2", noteSur = "20", coef = "1", date = "2026-11-20"),
+            ),
+        )
+
+        val annual = AverageCalculator.computeAnnualSummary(
+            payload = payload,
+            includedPeriodCodes = setOf("A001", "A002"),
+        )
+        assertEquals(15.0, annual.generalAverage)
+        assertEquals(15.0, annual.subjects.first().average)
+    }
 }

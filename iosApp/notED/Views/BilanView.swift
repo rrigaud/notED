@@ -10,44 +10,43 @@ struct BilanView: View {
         let p = theme.palette
 
         NavigationStack {
-            ZStack {
-                ThemeBackgroundView(theme: theme)
+            VStack(spacing: 0) {
+                SharedHeaderView(appState: appState, showPeriodBar: true)
 
-                VStack(spacing: 0) {
-                    SharedHeaderView(appState: appState, showPeriodBar: true)
+                ScrollView {
+                    if let summary = appState.currentSummary {
+                        let isWide = sizeClass == .regular
 
-                    ScrollView {
-                        if let summary = appState.currentSummary {
-                            let isWide = sizeClass == .regular
-
-                            Group {
-                                if isWide {
-                                    HStack(alignment: .top, spacing: 16) {
-                                        mainSummaryCard(summary: summary, theme: theme)
-                                        latestGradesSection(theme: theme)
-                                    }
-                                } else {
-                                    VStack(spacing: 16) {
-                                        mainSummaryCard(summary: summary, theme: theme)
-                                        latestGradesSection(theme: theme)
-                                    }
+                        Group {
+                            if isWide {
+                                HStack(alignment: .top, spacing: 16) {
+                                    mainSummaryCard(summary: summary, theme: theme)
+                                    latestGradesSection(theme: theme)
+                                }
+                            } else {
+                                VStack(spacing: 16) {
+                                    mainSummaryCard(summary: summary, theme: theme)
+                                    latestGradesSection(theme: theme)
                                 }
                             }
-                            .padding(.horizontal, 16)
-                            .padding(.bottom, 24)
-                        } else if appState.isLoading {
-                            ProgressView("Chargement des notes…")
-                                .padding(.top, 60)
-                        } else {
-                            Text("Aucune note disponible pour cette période.")
-                                .foregroundStyle(p.muted)
-                                .padding(.top, 60)
                         }
-                    }
-                    .refreshable {
-                        await appState.refreshNotes()
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 24)
+                    } else if appState.isLoading {
+                        ProgressView("Chargement des notes…")
+                            .padding(.top, 60)
+                    } else {
+                        Text("Aucune note disponible pour cette période.")
+                            .foregroundStyle(p.muted)
+                            .padding(.top, 60)
                     }
                 }
+                .refreshable {
+                    await appState.refreshNotes()
+                }
+            }
+            .background {
+                ThemeBackgroundView(theme: theme)
             }
             .toolbar(.hidden, for: .navigationBar)
         }
@@ -55,11 +54,23 @@ struct BilanView: View {
 
     private func mainSummaryCard(summary: PeriodSummary, theme: NotEdThemeID) -> some View {
         let p = theme.palette
-        return VStack(spacing: 10) {
+        return VStack(spacing: 8) {
             RadarChartView(summary: summary, theme: theme)
 
+            if let genAvg = summary.generalAverage?.doubleValue {
+                BubbleGradeBar(
+                    value: genAvg,
+                    outOf: 20,
+                    classAverage: summary.classGeneralAverage?.doubleValue,
+                    classMin: summary.classGeneralMin?.doubleValue,
+                    classMax: summary.classGeneralMax?.doubleValue,
+                    size: .hero,
+                    isAverage: true,
+                    theme: theme
+                )
+            }
+
             if summary.evolution.count >= 2 {
-                Divider().overlay(p.cardBorder)
                 EvolutionChartView(points: summary.evolution, theme: theme, height: 122)
             }
 
@@ -77,33 +88,25 @@ struct BilanView: View {
     }
 
     private func latestGradesSection(theme: NotEdThemeID) -> some View {
-        let p = theme.palette
         let allGrades = appState.chronologicalGrades
-        let latestThree = Array(allGrades.prefix(3))
+        let isAnnual = appState.selectedPeriodCode == AverageCalculator.shared.ANNUAL_PERIOD_CODE
 
         return VStack(alignment: .leading, spacing: 10) {
-            NotEdSectionTitle(title: "Dernières notes", theme: theme)
+            NotEdSectionTitle(title: "Notes", theme: theme)
 
-            ForEach(latestThree, id: \.id) { grade in
-                TwoLineGradeCard(grade: grade, theme: theme)
-            }
-
-            if !allGrades.isEmpty {
-                NavigationLink {
-                    AllGradesView()
-                } label: {
-                    HStack(spacing: 6) {
-                        Text("Voir toutes les notes (\(allGrades.count))")
-                            .font(.system(size: 13, weight: .semibold))
-                        Image(systemName: "arrow.right")
-                            .font(.system(size: 12, weight: .semibold))
+            LazyVStack(spacing: 10) {
+                ForEach(Array(allGrades.enumerated()), id: \.element.id) { index, grade in
+                    let previousPeriod = index > 0 ? allGrades[index - 1].periodCode : nil
+                    if isAnnual && grade.periodCode != previousPeriod && !grade.periodShortLabel.isEmpty {
+                        PeriodDividerView(label: grade.periodShortLabel, theme: theme)
                     }
-                    .foregroundStyle(p.accent)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-                    .notEdCard(theme: theme)
+                    Button {
+                        appState.openGradeInSubjects(subjectCode: grade.subjectCode, gradeId: grade.id)
+                    } label: {
+                        TwoLineGradeCard(grade: grade, theme: theme)
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
             }
         }
     }
@@ -115,14 +118,19 @@ struct TwoLineGradeCard: View {
 
     var body: some View {
         let p = theme.palette
+        let isNonCounted = grade.isHiddenNonCounted
+        let showsNoBar = grade.isExcludedStatus || grade.valueOn20 == nil
         VStack(alignment: .leading, spacing: 4) {
-            // Ligne 1 : Matière (coef X) à gauche · date à droite
-            HStack(alignment: .firstTextBaseline) {
+            // Ligne 1 : Matière (coef X) à gauche · badge éventuel + date à droite
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
                 (Text(grade.subjectName).fontWeight(.semibold).foregroundStyle(p.text)
                  + Text(" (coef \(NumberFormatters.coef(grade.subjectCoefficient)))").foregroundStyle(p.muted))
                     .font(theme.uiFont(size: 13))
                     .lineLimit(1)
-                Spacer(minLength: 8)
+                Spacer(minLength: 4)
+                if isNonCounted && !showsNoBar {
+                    NonCountedBadge(theme: theme)
+                }
                 Text(NumberFormatters.shortDate(grade.date))
                     .font(.system(size: 12))
                     .foregroundStyle(p.muted)
@@ -137,22 +145,24 @@ struct TwoLineGradeCard: View {
             gradeVisual
         }
         .padding(12)
-        .notEdCard(theme: theme)
+        .notEdGradeCard(theme: theme, isNonCounted: isNonCounted)
     }
 
     @ViewBuilder
     private var gradeVisual: some View {
         let p = theme.palette
-        if grade.isExcludedStatus {
+        if grade.isExcludedStatus || grade.valueOn20 == nil {
+            let trimmed = grade.rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            let isSpecialStatus = grade.isOfficialSpecialStatus
             HStack {
-                Text(grade.rawValue)
+                Text(isSpecialStatus ? grade.officialStatusLabel : (trimmed.isEmpty ? "—" : trimmed))
                     .font(.caption.bold())
-                    .foregroundStyle(p.muted)
-                    .padding(.horizontal, 8)
+                    .foregroundStyle(isSpecialStatus ? p.accent : p.muted)
+                    .padding(.horizontal, 10)
                     .padding(.vertical, 4)
-                    .background(Capsule().fill(p.barTrack))
+                    .background(Capsule().fill(isSpecialStatus ? p.accentSoft : p.barTrack))
                 Spacer()
-                Text("Non comptée")
+                Text(isSpecialStatus ? "Hors moyenne" : "Non comptée")
                     .font(.caption2)
                     .foregroundStyle(p.muted)
             }
@@ -175,37 +185,5 @@ struct TwoLineGradeCard: View {
                 theme: theme
             )
         }
-    }
-}
-
-struct AllGradesView: View {
-    @EnvironmentObject private var appState: AppState
-
-    var body: some View {
-        let theme = appState.activeTheme
-        let p = theme.palette
-        let grades = appState.chronologicalGrades
-        let isAnnual = appState.selectedPeriodCode == AverageCalculator.shared.ANNUAL_PERIOD_CODE
-
-        ZStack {
-            ThemeBackgroundView(theme: theme)
-
-            ScrollView {
-                LazyVStack(spacing: 10) {
-                    ForEach(Array(grades.enumerated()), id: \.element.id) { index, grade in
-                        let previousPeriod = index > 0 ? grades[index - 1].periodCode : nil
-                        if isAnnual && grade.periodCode != previousPeriod && !grade.periodShortLabel.isEmpty {
-                            PeriodDividerView(label: grade.periodShortLabel, theme: theme)
-                        }
-                        TwoLineGradeCard(grade: grade, theme: theme)
-                    }
-                }
-                .padding(16)
-            }
-        }
-        .navigationTitle("Toutes les notes")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(.automatic, for: .navigationBar)
-        .foregroundStyle(p.text)
     }
 }

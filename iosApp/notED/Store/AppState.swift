@@ -13,6 +13,7 @@ enum AppTab: Hashable {
 struct PeriodOption: Identifiable, Equatable {
     let code: String
     let shortLabel: String
+    let fullLabel: String
     var id: String { code }
 }
 
@@ -24,21 +25,76 @@ final class AppState: ObservableObject {
     @Published var activeTab: AppTab = .bilan
     @Published var isLoading = false
     @Published var errorMessage: String?
+    @Published var focusedSubjectCode: String?
+    @Published var focusedGradeId: String?
+
+    func openGradeInSubjects(subjectCode: String, gradeId: String) {
+        focusedSubjectCode = subjectCode
+        focusedGradeId = gradeId
+        activeTab = .subjects
+    }
 
     // Double authentification QCM (code 250)
     @Published var activeChallenge: DoubleAuthChallenge?
 
     // Comptes / élèves (gratuit pour toute la fratrie)
+    @Published var accountName: String = ""
+    @Published var accountType: String = ""
     @Published var students: [StudentSummary] = []
     @Published var selectedStudent: StudentSummary?
+
+    var isFamilyAccount: Bool {
+        accountType == "1" || accountType == "2"
+    }
 
     // Notes & périodes dynamiques (trimestres T1/T2/T3 ou semestres S1/S2 + Année)
     @Published var notesPayload: NotesPayloadDto?
     @Published var rawNotesJson: String?
     @Published var lastSyncedAt: Date?
-    @Published var periodOptions: [PeriodOption] = []
+    @Published var allPeriodOptions: [PeriodOption] = []
+    @Published var hiddenPeriodCodes: Set<String> = []
     @Published var selectedPeriodCode: String = AverageCalculator.shared.ANNUAL_PERIOD_CODE
-    @Published var showNonSignificant = false
+    @Published var showNonSignificant = false {
+        didSet {
+            UserDefaults.standard.set(showNonSignificant, forKey: showNonSignificantDefaultsKey)
+        }
+    }
+    @Published var subjectPillMode: SubjectPillDisplayMode = .iconAndText {
+        didSet {
+            UserDefaults.standard.set(subjectPillMode.rawValue, forKey: subjectPillModeDefaultsKey)
+        }
+    }
+    @Published var customSubjectOrder: [String] = []
+    @Published var subjectIconOverrides: [String: String] = [:]
+    @Published var subjectColorOverrides: [String: String] = [:]
+
+    /// Périodes effectivement affichées dans le sélecteur global en haut des pages.
+    var periodOptions: [PeriodOption] {
+        let visible = allPeriodOptions.filter { !hiddenPeriodCodes.contains($0.code) }
+        return visible.isEmpty ? allPeriodOptions : visible
+    }
+
+    func isPeriodVisible(_ code: String) -> Bool {
+        !hiddenPeriodCodes.contains(code) || periodOptions.count == 1 && periodOptions.first?.code == code
+    }
+
+    func setPeriodVisible(_ code: String, visible: Bool) {
+        if visible {
+            hiddenPeriodCodes.remove(code)
+        } else {
+            // Garder au moins une période visible pour que le sélecteur ne soit jamais vide
+            let remaining = allPeriodOptions.filter { $0.code != code && !hiddenPeriodCodes.contains($0.code) }
+            guard !remaining.isEmpty else { return }
+            hiddenPeriodCodes.insert(code)
+        }
+        UserDefaults.standard.set(Array(hiddenPeriodCodes), forKey: hiddenPeriodsDefaultsKey)
+
+        let visibleOptions = periodOptions
+        if !visibleOptions.contains(where: { $0.code == selectedPeriodCode }),
+           let fallback = visibleOptions.last?.code ?? visibleOptions.first?.code {
+            selectedPeriodCode = fallback
+        }
+    }
 
     // Simulateur « Et si… »
     @Published var simSubjectCode: String = ""
@@ -53,9 +109,9 @@ final class AppState: ObservableObject {
     @Published var goalCoefficient: Double = 2.0
 
     // Thème & aperçu live 20 s
-    @Published var activeTheme: NotEdThemeID = .native
+    @Published var activeTheme: NotEdThemeID = .paper
     @Published var previewSecondsRemaining: Int?
-    private var savedThemeBeforePreview: NotEdThemeID = .native
+    private var savedThemeBeforePreview: NotEdThemeID = .paper
     private var previewTask: Task<Void, Never>?
 
     // Export diagnostic JSON anonymisé
@@ -63,6 +119,13 @@ final class AppState: ObservableObject {
 
     private let repository: NotEdRepository
     private let themeDefaultsKey = "noted.selectedTheme"
+    private let showNonSignificantDefaultsKey = "noted.showNonSignificant"
+    private let subjectPillModeDefaultsKey = "noted.subjectPillMode"
+    private let subjectOrderDefaultsKey = "noted.subjectOrder"
+    private let subjectIconsDefaultsKey = "noted.subjectIcons"
+    private let subjectColorsDefaultsKey = "noted.subjectColors"
+    private let hiddenPeriodsDefaultsKey = "noted.hiddenPeriodCodes"
+    private var hasAutoSelectedPeriod = false
 
     init() {
         let secureSettings = SecureStorage_iosKt.createPlatformSecureSettings(serviceName: NotEdConfig.shared.BUNDLE_ID)
@@ -81,6 +144,54 @@ final class AppState: ObservableObject {
            let parsed = NotEdThemeID(rawValue: stored) {
             self.activeTheme = parsed
             self.savedThemeBeforePreview = parsed
+        }
+        self.showNonSignificant = UserDefaults.standard.bool(forKey: showNonSignificantDefaultsKey)
+        if let storedMode = UserDefaults.standard.string(forKey: subjectPillModeDefaultsKey),
+           let parsedMode = SubjectPillDisplayMode(rawValue: storedMode) {
+            self.subjectPillMode = parsedMode
+        }
+        if let storedOrder = UserDefaults.standard.stringArray(forKey: subjectOrderDefaultsKey) {
+            self.customSubjectOrder = storedOrder
+        }
+        if let storedIcons = UserDefaults.standard.dictionary(forKey: subjectIconsDefaultsKey) as? [String: String] {
+            self.subjectIconOverrides = storedIcons
+        }
+        if let storedColors = UserDefaults.standard.dictionary(forKey: subjectColorsDefaultsKey) as? [String: String] {
+            self.subjectColorOverrides = storedColors
+        }
+        if let savedHidden = UserDefaults.standard.stringArray(forKey: hiddenPeriodsDefaultsKey) {
+            self.hiddenPeriodCodes = Set(savedHidden)
+        }
+
+        restoreSessionIfAvailable()
+    }
+
+    private func restoreSessionIfAvailable() {
+        guard repository.hasSavedSession(),
+              let session = repository.getStoredSession(),
+              !session.students.isEmpty else {
+            return
+        }
+
+        accountName = session.accountName
+        accountType = session.accountType
+        students = session.students
+        if let savedId = session.selectedStudentId?.int64Value,
+           let matched = session.students.first(where: { $0.id == savedId }) {
+            selectedStudent = matched
+        } else {
+            selectedStudent = session.students.first
+        }
+
+        if let student = selectedStudent,
+           let cached = repository.loadCachedNotes(studentId: student.id) {
+            applyNotesEntry(cached)
+        }
+
+        isAuthenticated = true
+
+        Task { [weak self] in
+            await self?.refreshNotes()
         }
     }
 
@@ -121,6 +232,8 @@ final class AppState: ObservableObject {
         switch onEnum(of: result) {
         case .authenticated(let auth):
             isDemoMode = false
+            accountName = auth.accountName
+            accountType = auth.accountType
             students = auth.students
             selectedStudent = auth.students.first
             isAuthenticated = true
@@ -135,6 +248,9 @@ final class AppState: ObservableObject {
     func enterDemoMode() {
         errorMessage = nil
         isDemoMode = true
+        hasAutoSelectedPeriod = false
+        accountName = "Famille Démo"
+        accountType = "1"
         students = DemoProfileProvider.shared.demoSiblings
         selectedStudent = DemoProfileProvider.shared.demoStudent
         let entry = repository.loadDemoNotes(nowEpochMillis: Int64(Date().timeIntervalSince1970 * 1000))
@@ -146,10 +262,12 @@ final class AppState: ObservableObject {
     func selectStudent(_ student: StudentSummary) {
         guard student.id != selectedStudent?.id else { return }
         selectedStudent = student
+        hasAutoSelectedPeriod = false
         if isDemoMode {
             let entry = repository.loadDemoNotes(nowEpochMillis: Int64(Date().timeIntervalSince1970 * 1000))
             applyNotesEntry(entry)
         } else {
+            repository.saveSelectedStudentId(studentId: student.id)
             if let cached = repository.loadCachedNotes(studentId: student.id) {
                 applyNotesEntry(cached)
             }
@@ -169,13 +287,34 @@ final class AppState: ObservableObject {
         defer { isLoading = false }
 
         do {
-            let entry = try await repository.fetchNotes(
+            let outcome = try await repository.refreshNotesWithAutoReLogin(
                 studentId: student.id,
                 nowEpochMillis: Int64(Date().timeIntervalSince1970 * 1000)
             )
-            applyNotesEntry(entry)
+            switch onEnum(of: outcome) {
+            case .success(let ok):
+                errorMessage = nil
+                if let session = repository.getStoredSession() {
+                    accountName = session.accountName
+                    accountType = session.accountType
+                    students = session.students
+                }
+                applyNotesEntry(ok.entry)
+            case .requiresDoubleAuth(let challengeState):
+                activeChallenge = challengeState.challenge
+            case .failure(let fail):
+                if fail.requiresLogin {
+                    logout(clearError: false)
+                    errorMessage = fail.message
+                } else if let cached = repository.loadCachedNotes(studentId: student.id), notesPayload == nil {
+                    applyNotesEntry(cached)
+                    errorMessage = "Hors ligne : affichage des dernières notes enregistrées."
+                } else {
+                    errorMessage = fail.message
+                }
+            }
         } catch {
-            if let cached = repository.loadCachedNotes(studentId: student.id) {
+            if let cached = repository.loadCachedNotes(studentId: student.id), notesPayload == nil {
                 applyNotesEntry(cached)
                 errorMessage = "Hors ligne : affichage des dernières notes enregistrées."
             } else {
@@ -184,18 +323,27 @@ final class AppState: ObservableObject {
         }
     }
 
-    func logout() {
+    func logout(clearError: Bool = true) {
         stopThemePreview(revert: false)
         repository.logout()
         isAuthenticated = false
         isDemoMode = false
+        accountName = ""
+        accountType = ""
         students = []
         selectedStudent = nil
         notesPayload = nil
         rawNotesJson = nil
         lastSyncedAt = nil
+        allPeriodOptions = []
+        hasAutoSelectedPeriod = false
+        focusedSubjectCode = nil
+        focusedGradeId = nil
         activeChallenge = nil
         activeTab = .bilan
+        if clearError {
+            errorMessage = nil
+        }
     }
 
     private func applyNotesEntry(_ entry: CachedNotesEntry) {
@@ -205,18 +353,35 @@ final class AppState: ObservableObject {
 
         let periods = AverageCalculator.shared.selectablePeriods(payload: entry.payload)
         var options = periods.map {
-            PeriodOption(
+            let short = AverageCalculator.shared.shortPeriodLabel(periodLabel: $0.periode, periodCode: $0.codePeriode)
+            let full = $0.periode.trimmingCharacters(in: .whitespacesAndNewlines)
+            return PeriodOption(
                 code: $0.codePeriode,
-                shortLabel: AverageCalculator.shared.shortPeriodLabel(periodLabel: $0.periode, periodCode: $0.codePeriode)
+                shortLabel: short,
+                fullLabel: full.isEmpty ? short : full
             )
         }
-        options.append(PeriodOption(code: AverageCalculator.shared.ANNUAL_PERIOD_CODE, shortLabel: "Année"))
-        periodOptions = options
+        options.append(PeriodOption(
+            code: AverageCalculator.shared.ANNUAL_PERIOD_CODE,
+            shortLabel: "Année",
+            fullLabel: "Année complète"
+        ))
+        allPeriodOptions = options
 
-        if !options.contains(where: { $0.code == selectedPeriodCode }) {
-            // Sélectionner la dernière période ayant des notes (sinon la première)
-            let comparison = AverageCalculator.shared.computePeriodComparison(payload: entry.payload)
-            selectedPeriodCode = comparison.last?.periodCode ?? options.first?.code ?? AverageCalculator.shared.ANNUAL_PERIOD_CODE
+        let visibleOptions = periodOptions
+        if !hasAutoSelectedPeriod || !visibleOptions.contains(where: { $0.code == selectedPeriodCode }) {
+            let activeByDate = detectActivePeriodCode(payload: entry.payload, visibleOptions: visibleOptions)
+            let included = activeRealPeriodCodes
+            let comparison = AverageCalculator.shared.computePeriodComparison(
+                payload: entry.payload,
+                includedPeriodCodes: included.isEmpty ? nil : included
+            )
+                .filter { bar in visibleOptions.contains(where: { $0.code == bar.periodCode }) }
+            selectedPeriodCode = activeByDate
+                ?? comparison.last?.periodCode
+                ?? visibleOptions.first?.code
+                ?? AverageCalculator.shared.ANNUAL_PERIOD_CODE
+            hasAutoSelectedPeriod = true
         }
 
         if let firstSubject = currentSummary?.subjects.first {
@@ -225,31 +390,164 @@ final class AppState: ObservableObject {
         }
     }
 
+    /// Détermine la période en cours en comparant la date du jour aux `dateDebut` / `dateFin` EcoleDirecte.
+    private func detectActivePeriodCode(payload: NotesPayloadDto, visibleOptions: [PeriodOption]) -> String? {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd"
+        let today = formatter.string(from: Date())
+
+        let visibleCodes = Set(visibleOptions.map(\.code))
+        let matches = AverageCalculator.shared.selectablePeriods(payload: payload).compactMap { period -> (code: String, start: String)? in
+            guard visibleCodes.contains(period.codePeriode) else { return nil }
+            let start = String(period.dateDebut.trimmingCharacters(in: .whitespacesAndNewlines).prefix(10))
+            let end = String(period.dateFin.trimmingCharacters(in: .whitespacesAndNewlines).prefix(10))
+            guard start.count == 10, end.count == 10 else { return nil }
+            guard start <= today && today <= end else { return nil }
+            return (period.codePeriode, start)
+        }
+
+        return matches.max(by: { $0.start < $1.start })?.code
+    }
+
     // MARK: - Données calculées
+
+    /// Codes des périodes réelles (hors `Année`) actuellement activées dans Réglages → Périodes.
+    private var activeRealPeriodCodes: Set<String> {
+        let codes = periodOptions
+            .map(\.code)
+            .filter { $0 != AverageCalculator.shared.ANNUAL_PERIOD_CODE }
+        return Set(codes)
+    }
 
     var currentSummary: PeriodSummary? {
         guard let payload = notesPayload else { return nil }
+        let included = activeRealPeriodCodes
         return AverageCalculator.shared.computePeriod(
             payload: payload,
             periodCode: selectedPeriodCode,
-            simulatedGrades: []
+            simulatedGrades: [],
+            includedPeriodCodes: included.isEmpty ? nil : included
         )
     }
 
     var periodComparisonBars: [PeriodBarEntry] {
         guard let payload = notesPayload else { return [] }
-        return AverageCalculator.shared.computePeriodComparison(payload: payload)
+        let included = activeRealPeriodCodes
+        var bars = AverageCalculator.shared.computePeriodComparison(
+            payload: payload,
+            includedPeriodCodes: included.isEmpty ? nil : included
+        )
+        if bars.count >= 2 {
+            let annual = AverageCalculator.shared.computeAnnualSummary(
+                payload: payload,
+                simulatedGrades: [],
+                includedPeriodCodes: included.isEmpty ? nil : included
+            )
+            if let annualAvg = annual.generalAverage {
+                bars.append(
+                    PeriodBarEntry(
+                        periodCode: AverageCalculator.shared.ANNUAL_PERIOD_CODE,
+                        shortLabel: "Année",
+                        average: annualAvg.doubleValue,
+                        classAverage: annual.classGeneralAverage
+                    )
+                )
+            }
+        }
+        return bars
     }
 
     var shouldShowPeriodHistogram: Bool {
         guard let firstCode = periodOptions.first?.code else { return false }
-        return selectedPeriodCode != firstCode && periodComparisonBars.count >= 2
+        let realBarsCount = periodComparisonBars.filter { $0.periodCode != AverageCalculator.shared.ANNUAL_PERIOD_CODE }.count
+        return selectedPeriodCode != firstCode && realBarsCount >= 2
+    }
+
+    var sortedSubjects: [ComputedSubject] {
+        let subjects = currentSummary?.subjects ?? []
+        if customSubjectOrder.isEmpty {
+            // Défaut tant que l'utilisateur n'a pas réordonné : coefficients décroissants puis A-Z
+            return subjects.sorted { lhs, rhs in
+                if lhs.coefficient != rhs.coefficient {
+                    return lhs.coefficient > rhs.coefficient
+                }
+                return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+            }
+        }
+
+        let indexByCode = Dictionary(uniqueKeysWithValues: customSubjectOrder.enumerated().map { ($1, $0) })
+        return subjects.sorted { lhs, rhs in
+            let li = indexByCode[lhs.code] ?? Int.max
+            let ri = indexByCode[rhs.code] ?? Int.max
+            if li != ri {
+                return li < ri
+            }
+            return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+        }
+    }
+
+    func moveSubject(code: String, direction: Int) {
+        var order = sortedSubjects.map(\.code)
+        guard let idx = order.firstIndex(of: code) else { return }
+        let target = idx + direction
+        guard target >= 0 && target < order.count else { return }
+        order.swapAt(idx, target)
+        customSubjectOrder = order
+        UserDefaults.standard.set(order, forKey: subjectOrderDefaultsKey)
+    }
+
+    func sortSubjectsAlphabetically() {
+        let order = (currentSummary?.subjects ?? [])
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            .map(\.code)
+        customSubjectOrder = order
+        UserDefaults.standard.set(order, forKey: subjectOrderDefaultsKey)
+    }
+
+    func sortSubjectsByCoefficientDescending() {
+        let order = (currentSummary?.subjects ?? [])
+            .sorted { lhs, rhs in
+                if lhs.coefficient != rhs.coefficient {
+                    return lhs.coefficient > rhs.coefficient
+                }
+                return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+            }
+            .map(\.code)
+        customSubjectOrder = order
+        UserDefaults.standard.set(order, forKey: subjectOrderDefaultsKey)
+    }
+
+    func subjectIcon(for subject: ComputedSubject) -> SubjectIconChoice {
+        if let raw = subjectIconOverrides[subject.code],
+           let stored = SubjectIconChoice.fromStorage(raw) {
+            return stored
+        }
+        return SubjectIconCatalog.defaultIcon(code: subject.code, name: subject.name)
+    }
+
+    func setSubjectIcon(code: String, icon: SubjectIconChoice) {
+        subjectIconOverrides[code] = icon.storageValue
+        UserDefaults.standard.set(subjectIconOverrides, forKey: subjectIconsDefaultsKey)
+    }
+
+    func subjectColor(for subject: ComputedSubject) -> SubjectPaletteColor {
+        if let colorId = subjectColorOverrides[subject.code],
+           let stored = SubjectIconCatalog.color(id: colorId) {
+            return stored
+        }
+        return SubjectIconCatalog.defaultColor(code: subject.code, name: subject.name)
+    }
+
+    func setSubjectColor(code: String, colorId: String) {
+        subjectColorOverrides[code] = colorId
+        UserDefaults.standard.set(subjectColorOverrides, forKey: subjectColorsDefaultsKey)
     }
 
     var chronologicalGrades: [ComputedGrade] {
         guard let summary = currentSummary else { return [] }
         return AverageCalculator.shared.allChronologicalGrades(summary: summary)
-            .filter { showNonSignificant || $0.isSignificant }
+            .filter { showNonSignificant || !$0.isHiddenNonCounted }
     }
 
     var simulationComparison: SimulationComparison? {
@@ -263,10 +561,12 @@ final class AppState: ObservableObject {
             outOf: simOutOf,
             coefficient: simCoefficient
         )
+        let included = activeRealPeriodCodes
         return AverageCalculator.shared.compareWithSimulation(
             payload: payload,
             periodCode: selectedPeriodCode,
-            simulatedGrades: [sim]
+            simulatedGrades: [sim],
+            includedPeriodCodes: included.isEmpty ? nil : included
         )
     }
 
@@ -332,9 +632,9 @@ final class AppState: ObservableObject {
 
     func enforceThemeEntitlement(isProUnlocked: Bool) {
         if !isProUnlocked && activeTheme.isPro && previewTask == nil {
-            activeTheme = .native
-            savedThemeBeforePreview = .native
-            UserDefaults.standard.set(NotEdThemeID.native.rawValue, forKey: themeDefaultsKey)
+            activeTheme = .paper
+            savedThemeBeforePreview = .paper
+            UserDefaults.standard.set(NotEdThemeID.paper.rawValue, forKey: themeDefaultsKey)
         }
     }
 

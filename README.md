@@ -46,7 +46,10 @@ Le code source de **notED** est public sous licence **MIT** afin que n'importe q
 - **Simulateur « Et si… »** : ajoute une future note (barème `/10` ou `/20`, coefficient) et visualise l'impact immédiat sur la matière **et** sur la moyenne générale.
 - **Calculateur d'objectif** : calcule la note exacte à obtenir pour atteindre une moyenne cible (**Matière** ou **Générale**).
 - **8 thèmes créatifs** *(aperçu live gratuit de 20 s)* : *Néon Rose*, *Néon Bleu*, *Surligneur Jaune*, *Surligneur Vert*, *Surligneur Rose*, *Tableau noir*, *Carton kraft*, *Rétro*.
-- **Prévu en v2** : icônes d'app assorties, archives multi-années (import/export `.json`), widgets iOS/Android, Mode Brevet.
+- **Icônes d'app assorties** aux thèmes.
+- **Archives multi-années** (comparaison entre années + import/export `.json`).
+- **Widgets iOS/Android** (moyenne générale + dernière note).
+- **Mode Brevet** (projection « Et si… » pour les 3e).
 
 ---
 

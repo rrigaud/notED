@@ -129,7 +129,7 @@ Sources communautaires de référence : `EduWireApps/ecoledirecte-api-docs`, `Pa
    - **Bouton repliable « Réglages avancés ▾ »** (fermé par défaut) :
      - *Compte & Connexion* (compte actif, statut Keychain/QCM, renouveler la session/QCM, se déconnecter).
      - *Affichage & Calcul* (afficher/masquer les notes `nonSignificatif`, gestion du cache hors ligne).
-     - *Archives multi-années* (export / import `.json` — Pack Pro, v2).
+     - *Archives multi-années* (export / import `.json` — Pack Pro).
      - *Diagnostic* : **Exporter le JSON brut anonymisé** (remplace nom, prénom, identifiant, token et commentaires).
 
 ---
@@ -163,10 +163,10 @@ Produit non consommable **`noted_pro_lifetime`** — **0,99 €**, lié au compt
   - Notes, moyennes, **fratrie / multi-enfants** sur un compte Parent.
   - Radar (avec anneau central dédié), barres bulle BD, **courbe d'évolution de l'année**, histogramme dès la 2e période, vue *Toutes les notes* (avec séparateurs en mode `Année`).
   - Thèmes *Natif* et *Dark*.
-- **Pack Pro (`0,99 €` achat unique — futur, passé et personnalisation) :**
-  - *Futur (v1) :* Simulateur **« Et si… »**, Calculateur d'objectif (**Matière & Générale**).
-  - *Style (v1) :* Thèmes créatifs (*Copie d'élève*, *Carton kraft*, *Néon*) avec preview live 20 s.
-  - *v2 :* **Icônes d'app assorties aux thèmes**, **Archives & comparaison multi-années** (6e → 5e → 4e → 3e…, avec import/export `.json`), **Widgets iOS & Android**, **Mode Brevet** (projection « Et si… » dédiée, barème officiel à vérifier lors de l'implémentation).
+- **Pack Pro (`0,99 €` achat unique — futur, passé et personnalisation — inclus en v1) :**
+  - *Futur :* Simulateur **« Et si… »**, Calculateur d'objectif (**Matière & Générale**), **Mode Brevet** (projection « Et si… » dédiée, barème officiel en vigueur à vérifier).
+  - *Passé :* **Archives & comparaison multi-années** (6e → 5e → 4e → 3e…, avec import/export `.json` et comparaison sur l'histogramme).
+  - *Style & raccourcis :* Thèmes créatifs (*Néon Rose*, *Néon Bleu*, *Surligneur Jaune*, *Surligneur Vert*, *Surligneur Rose*, *Tableau noir*, *Carton kraft*, *Rétro*) avec preview live 20 s, **icônes d'app assorties aux thèmes**, **Widgets iOS & Android**.
 
 ### Exigences Store & Achats
 - **StoreKit 2 (iOS) :** écouter `Transaction.updates` au lancement, vérifier `Transaction.currentEntitlements`, gérer explicitement `PurchaseResult.pending` (*« Demander l'autorisation d'achat »* pour les mineurs), inclure un bouton **« Restaurer les achats »**.
@@ -187,11 +187,12 @@ Produit non consommable **`noted_pro_lifetime`** — **0,99 €**, lié au compt
 5. Intégrer **StoreKit 2** (`noted_pro_lifetime`, `pending`, restauration) et adapter le mode **Paysage / iPad** (`NavigationSplitView`).
 6. Tester sur iPhone physique (USB) + calibrer les règles de calcul grâce à l'export JSON anonymisé d'un vrai compte.
 
-### **v2** (après mise en ligne iPhone)
-- Icônes d'app alternatives assorties aux thèmes (`setAlternateIconName`).
-- Archives locales multi-années (avec sauvegarde/import/export `.json` et comparaison sur l'histogramme).
-- Widgets iOS (moyenne générale + dernière note).
-- Mode Brevet (module « Et si… » dédié, barème officiel en vigueur).
+### Restant pour compléter la **v1 iPhone**
+- **Archives locales multi-années** (stockage par `anneeScolaire` + export / import `.json` + comparaison N-1 sur l'histogramme).
+- **Mode Brevet** (3e mode dans *Et si…* : contrôle continu + simulation des épreuves finales → total & mention *AB / B / TB*).
+- **Icônes d'app alternatives** assorties aux thèmes (`setAlternateIconName`).
+- **Widgets iOS** (moyenne générale + dernière note, via App Group + WidgetKit).
+- Test sur iPhone physique (USB) + calibration sur un vrai compte EcoleDirecte (export JSON anonymisé).
 
 ### **Phase Android (`/androidApp`)**
 - Une fois la version iPhone terminée : activer la cible Android dans `/shared`, construire l'UI **Jetpack Compose Material 3 Expressive** et brancher Google Play Billing.

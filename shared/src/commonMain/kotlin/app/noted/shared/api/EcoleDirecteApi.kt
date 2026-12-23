@@ -2,7 +2,7 @@ package app.noted.shared.api
 
 import app.noted.shared.NotEdConfig
 import app.noted.shared.domain.Base64Codec
-import app.noted.shared.model.ApiEnvelope
+import app.noted.shared.model.AccountDto
 import app.noted.shared.model.DoubleAuthAnswerRequest
 import app.noted.shared.model.DoubleAuthAnswerResponse
 import app.noted.shared.model.DoubleAuthChallenge
@@ -13,6 +13,7 @@ import app.noted.shared.model.LoginRequest
 import app.noted.shared.model.LoginResult
 import app.noted.shared.model.NotesPayloadDto
 import app.noted.shared.model.NotesRequest
+import app.noted.shared.model.RawApiEnvelope
 import app.noted.shared.model.StudentSummary
 import app.noted.shared.model.TrustedDeviceTokens
 import io.ktor.client.HttpClient
@@ -28,7 +29,10 @@ import io.ktor.http.Parameters
 import io.ktor.http.contentType
 import io.ktor.http.formUrlEncode
 import io.ktor.http.setCookie
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
 
 class EcoleDirecteApiException(
     val code: Int,
@@ -38,10 +42,10 @@ class EcoleDirecteApiException(
 /**
  * Client réseau pour l'API EcoleDirecte v3.
  *
- * Prend en charge :
- * - le flux préalable `gtk=1` -> cookie `gtk` -> header `X-Gtk`,
- * - la double authentification QCM encodée en Base64 (code retour `250`),
- * - les comptes Élève (`typeCompte == "E"`) et Famille/Parent (`"1"` ou `"2"`).
+ * - Flux préalable `gtk=1` -> cookie `GTK` -> header `X-GTK` (insensible à la casse).
+ * - Gestion de `2FA-Token` et du QCM Base64 (code retour `250`).
+ * - Décodage via [RawApiEnvelope] pour ne JAMAIS planter lorsque EcoleDirecte
+ *   renvoie `"data": []` sur un code `505`, `517` ou `250`.
  */
 class EcoleDirecteApi(
     private val httpClient: HttpClient = createPlatformHttpClient(),
@@ -51,6 +55,7 @@ class EcoleDirecteApi(
 ) {
     private var gtkToken: String? = null
     private var cookieHeader: String? = null
+    private var twoFaToken: String? = null
 
     /**
      * Récupère le jeton GTK requis par EcoleDirecte avant un `login.awp`.
@@ -58,18 +63,54 @@ class EcoleDirecteApi(
     suspend fun fetchGtkCookie(): String? {
         val response = httpClient.get(EcoleDirecteEndpoints.gtkUrl(apiVersion)) {
             header(HttpHeaders.UserAgent, userAgent)
+            header(HttpHeaders.Accept, "application/json, text/plain, */*")
+            header(HttpHeaders.Origin, "https://www.ecoledirecte.com")
+            header(HttpHeaders.Referrer, "https://www.ecoledirecte.com/")
         }
-        val cookies = response.setCookie()
-        val gtkCookie = cookies.firstOrNull { it.name.equals("gtk", ignoreCase = true) }?.value
-        if (!gtkCookie.isNullOrBlank()) {
-            gtkToken = gtkCookie
-            cookieHeader = cookies.joinToString("; ") { "${it.name}=${it.value}" }
+
+        // 1. Extraction robuste depuis les headers Set-Cookie bruts
+        // (sur Darwin/NSURLSession, plusieurs Set-Cookie sont souvent concaténés par ", ")
+        val rawSetCookies = response.headers.getAll(HttpHeaders.SetCookie).orEmpty()
+        val cookieMap = linkedMapOf<String, String>()
+        val pairRegex = Regex("""(?:^|,\s*)([A-Za-z0-9_.\-]+)=([^;\s,]+)""")
+        val ignoredAttributes = setOf("path", "domain", "expires", "max-age", "samesite", "version", "comment")
+
+        for (raw in rawSetCookies) {
+            for (match in pairRegex.findAll(raw)) {
+                val name = match.groupValues[1].trim()
+                val value = match.groupValues[2].trim()
+                if (name.lowercase() !in ignoredAttributes && value.isNotBlank()) {
+                    cookieMap[name] = value
+                    if (name.equals("GTK", ignoreCase = true)) {
+                        gtkToken = value
+                    }
+                }
+            }
         }
+
+        // 2. Fallback via Ktor setCookie()
+        if (gtkToken.isNullOrBlank()) {
+            val cookies = response.setCookie()
+            for (cookie in cookies) {
+                if (cookie.value.isNotBlank()) {
+                    cookieMap[cookie.name] = cookie.value
+                    if (cookie.name.equals("GTK", ignoreCase = true)) {
+                        gtkToken = cookie.value
+                    }
+                }
+            }
+        }
+
+        if (cookieMap.isNotEmpty()) {
+            cookieHeader = cookieMap.entries.joinToString("; ") { "${it.key}=${it.value}" }
+        }
+        println("[notED API] GTK fetch HTTP=${response.status.value} hasGtk=${!gtkToken.isNullOrBlank()} gtkLen=${gtkToken?.length ?: 0} cookies=${cookieMap.size}")
         return gtkToken
     }
 
     /**
      * Authentifie l'utilisateur et déclenche automatiquement la récupération du QCM si code `250`.
+     * Ne propage jamais d'exception de parsing ou HTTP non gérée vers Swift.
      */
     suspend fun login(
         identifier: String,
@@ -77,94 +118,148 @@ class EcoleDirecteApi(
         uuid: String = "",
         trustedTokens: TrustedDeviceTokens? = null,
     ): LoginResult {
-        if (gtkToken.isNullOrBlank()) {
-            runCatching { fetchGtkCookie() }
-        }
+        try {
+            if (gtkToken.isNullOrBlank()) {
+                runCatching { fetchGtkCookie() }
+            }
 
-        val payload = LoginRequest(
-            identifiant = identifier,
-            motdepasse = password,
-            isRelogin = false,
-            uuid = uuid,
-            fa = trustedTokens?.let { listOf(DoubleAuthFactor(cn = it.cn, cv = it.cv)) },
-        )
-        val rawBody = postForm(
-            url = EcoleDirecteEndpoints.loginUrl(apiVersion),
-            dataJson = json.encodeToString(LoginRequest.serializer(), payload),
-            includeGtk = true,
-        )
+            val payload = LoginRequest(
+                identifiant = identifier,
+                motdepasse = password,
+                isReLogin = false,
+                uuid = uuid,
+                fa = trustedTokens?.let { listOf(DoubleAuthFactor(cn = it.cn, cv = it.cv)) },
+            )
 
-        val envelope = json.decodeFromString<ApiEnvelope<LoginData>>(rawBody)
-        return when (envelope.code) {
-            200 -> {
-                val accounts = envelope.data?.accounts.orEmpty()
-                val primary = accounts.firstOrNull()
-                    ?: return LoginResult.Failure(200, "Aucun compte trouvé dans la réponse.")
-                val students = extractStudents(accounts)
-                LoginResult.Authenticated(
-                    token = envelope.token,
-                    accountType = primary.typeCompte,
-                    students = students,
+            val response = postFormResponse(
+                url = EcoleDirecteEndpoints.loginUrl(apiVersion),
+                dataJson = json.encodeToString(LoginRequest.serializer(), payload),
+                includeGtk = true,
+            )
+
+            response.headers["2FA-Token"]?.takeIf { it.isNotBlank() }?.let { twoFaToken = it }
+            val rawBody = response.bodyAsText()
+            if (rawBody.isBlank()) {
+                return LoginResult.Failure(
+                    code = response.status.value,
+                    message = "Réponse vide d'EcoleDirecte (HTTP ${response.status.value}).",
                 )
             }
 
-            250 -> {
-                val tempToken = envelope.token
-                val challenge = fetchDoubleAuthChallenge(tempToken)
-                LoginResult.RequiresDoubleAuth(
-                    sessionToken = tempToken,
-                    challenge = challenge,
+            val envelope = runCatching {
+                json.decodeFromString(RawApiEnvelope.serializer(), rawBody)
+            }.getOrElse {
+                return LoginResult.Failure(
+                    code = response.status.value,
+                    message = "Réponse inattendue d'EcoleDirecte (HTTP ${response.status.value}).",
                 )
             }
 
-            else -> LoginResult.Failure(
-                code = envelope.code,
-                message = mapErrorMessage(envelope.code, envelope.message),
+            println("[notED API] login HTTP=${response.status.value} code=${envelope.code} hasGtk=${!gtkToken.isNullOrBlank()} msg='${envelope.message}'")
+
+            return when (envelope.code) {
+                200 -> {
+                    val dataObj = envelope.data as? JsonObject
+                        ?: return LoginResult.Failure(200, "Format de compte inattendu dans la réponse.")
+                    val loginData = json.decodeFromJsonElement(LoginData.serializer(), dataObj)
+                    val accounts = loginData.accounts
+                    val primary = accounts.firstOrNull()
+                        ?: return LoginResult.Failure(200, "Aucun compte trouvé dans la réponse.")
+                    val students = extractStudents(accounts)
+                    val accountName = listOf(primary.prenom, primary.nom)
+                        .filter { it.isNotBlank() }
+                        .joinToString(" ")
+                        .ifBlank { primary.identifiant }
+                    LoginResult.Authenticated(
+                        token = envelope.token.ifBlank { response.headers["X-Token"].orEmpty() },
+                        accountType = primary.typeCompte,
+                        accountName = accountName,
+                        students = students,
+                    )
+                }
+
+                250 -> {
+                    val tempToken = envelope.token.ifBlank {
+                        response.headers["2FA-Token"] ?: response.headers["X-Token"].orEmpty()
+                    }
+                    val challenge = fetchDoubleAuthChallenge(tempToken)
+                    LoginResult.RequiresDoubleAuth(
+                        sessionToken = tempToken,
+                        challenge = challenge,
+                    )
+                }
+
+                else -> LoginResult.Failure(
+                    code = envelope.code,
+                    message = mapErrorMessage(envelope.code, envelope.message),
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: EcoleDirecteApiException) {
+            return LoginResult.Failure(e.code, e.message)
+        } catch (e: Exception) {
+            return LoginResult.Failure(
+                code = -1,
+                message = "Erreur réseau ou de connexion : ${e.message ?: e::class.simpleName ?: "inconnue"}.",
             )
         }
     }
 
     /**
-     * Récupère et décode en UTF-8 la question QCM et ses propositions (endpoint `doubleauth.awp?verbe=get`).
+     * Récupère et décode en UTF-8 la question QCM et ses propositions (`doubleauth.awp?verbe=get`).
      */
     suspend fun fetchDoubleAuthChallenge(token: String): DoubleAuthChallenge {
-        val rawBody = postForm(
+        val response = postFormResponse(
             url = EcoleDirecteEndpoints.DOUBLE_AUTH_GET_URL,
             dataJson = "{}",
             token = token,
             includeGtk = true,
+            includeTwoFa = true,
         )
-        val envelope = json.decodeFromString<ApiEnvelope<DoubleAuthQuestionDto>>(rawBody)
-        if (envelope.code != 200 || envelope.data == null) {
+        val rawBody = response.bodyAsText()
+        val envelope = json.decodeFromString(RawApiEnvelope.serializer(), rawBody)
+        val dataObj = envelope.data as? JsonObject
+        if (envelope.code != 200 || dataObj == null) {
             throw EcoleDirecteApiException(
                 code = envelope.code,
                 message = mapErrorMessage(envelope.code, envelope.message),
             )
         }
+        val dto = json.decodeFromJsonElement(DoubleAuthQuestionDto.serializer(), dataObj)
+        println("[notED API] 2FA GET HTTP=${response.status.value} code=${envelope.code} propositions=${dto.propositions.size}")
         return DoubleAuthChallenge(
-            question = Base64Codec.decodeUtf8(envelope.data.question),
-            propositions = envelope.data.propositions.map { Base64Codec.decodeUtf8(it) },
+            question = Base64Codec.decodeUtf8(dto.question),
+            propositions = dto.propositions.map { Base64Codec.decodeUtf8(it) },
+            rawPropositions = dto.propositions,
         )
     }
 
     /**
-     * Envoie la réponse choisie (encodée en Base64) pour obtenir les jetons de confiance `cn` et `cv`.
+     * Envoie la réponse choisie (Base64 exact si fourni, sinon encodée en UTF-8)
+     * pour obtenir les jetons de confiance `cn` et `cv`.
      */
     suspend fun submitDoubleAuthAnswer(
         token: String,
         selectedProposition: String,
+        isAlreadyBase64: Boolean = false,
     ): TrustedDeviceTokens {
-        val request = DoubleAuthAnswerRequest(
-            choix = Base64Codec.encodeUtf8(selectedProposition),
-        )
-        val rawBody = postForm(
+        val choix = if (isAlreadyBase64) selectedProposition else Base64Codec.encodeUtf8(selectedProposition)
+        val request = DoubleAuthAnswerRequest(choix = choix)
+        val response = postFormResponse(
             url = EcoleDirecteEndpoints.DOUBLE_AUTH_POST_URL,
             dataJson = json.encodeToString(DoubleAuthAnswerRequest.serializer(), request),
             token = token,
             includeGtk = true,
+            includeTwoFa = true,
         )
-        val envelope = json.decodeFromString<ApiEnvelope<DoubleAuthAnswerResponse>>(rawBody)
-        val data = envelope.data
+        val rawBody = response.bodyAsText()
+        val envelope = json.decodeFromString(RawApiEnvelope.serializer(), rawBody)
+        val dataObj = envelope.data as? JsonObject
+        val data = dataObj?.let {
+            runCatching { json.decodeFromJsonElement(DoubleAuthAnswerResponse.serializer(), it) }.getOrNull()
+        }
+        println("[notED API] 2FA POST HTTP=${response.status.value} code=${envelope.code} hasCn=${!data?.cn.isNullOrBlank()} hasCv=${!data?.cv.isNullOrBlank()} msg='${envelope.message}'")
         if (envelope.code != 200 || data == null || data.cn.isBlank() || data.cv.isBlank()) {
             throw EcoleDirecteApiException(
                 code = envelope.code,
@@ -183,28 +278,29 @@ class EcoleDirecteApi(
         schoolYear: String = "",
     ): Pair<String, NotesPayloadDto> {
         val request = NotesRequest(anneeScolaire = schoolYear)
-        val rawBody = postForm(
+        val response = postFormResponse(
             url = EcoleDirecteEndpoints.notesUrl(studentId),
             dataJson = json.encodeToString(NotesRequest.serializer(), request),
             token = token,
             includeGtk = false,
         )
-        val envelope = json.decodeFromString<ApiEnvelope<NotesPayloadDto>>(rawBody)
-        if (envelope.code != 200 || envelope.data == null) {
+        val rawBody = response.bodyAsText()
+        val envelope = json.decodeFromString(RawApiEnvelope.serializer(), rawBody)
+        val dataObj = envelope.data as? JsonObject
+        if (envelope.code != 200 || dataObj == null) {
             throw EcoleDirecteApiException(
                 code = envelope.code,
                 message = mapErrorMessage(envelope.code, envelope.message),
             )
         }
-        return rawBody to envelope.data
+        val payload = json.decodeFromJsonElement(NotesPayloadDto.serializer(), dataObj)
+        return rawBody to payload
     }
 
     /**
      * Extrait la liste normalisée des élèves pour un compte Élève (`"E"`) ou Famille (`"1"`, `"2"`).
      */
-    internal fun extractStudents(
-        accounts: List<app.noted.shared.model.AccountDto>,
-    ): List<StudentSummary> {
+    internal fun extractStudents(accounts: List<AccountDto>): List<StudentSummary> {
         val result = mutableListOf<StudentSummary>()
         for (account in accounts) {
             when (account.typeCompte) {
@@ -233,36 +329,44 @@ class EcoleDirecteApi(
         return result
     }
 
-    private suspend fun postForm(
+    private suspend fun postFormResponse(
         url: String,
         dataJson: String,
         token: String? = null,
         includeGtk: Boolean = false,
-    ): String {
+        includeTwoFa: Boolean = false,
+    ): HttpResponse {
         val formBody = Parameters.build {
             append("data", dataJson)
         }.formUrlEncode()
 
-        val response: HttpResponse = httpClient.post(url) {
+        return httpClient.post(url) {
             header(HttpHeaders.UserAgent, userAgent)
+            header(HttpHeaders.Accept, "application/json, text/plain, */*")
+            header(HttpHeaders.Origin, "https://www.ecoledirecte.com")
+            header(HttpHeaders.Referrer, "https://www.ecoledirecte.com/")
             contentType(ContentType.Application.FormUrlEncoded)
             if (!token.isNullOrBlank()) {
                 header("X-Token", token)
             }
+            if (includeTwoFa) {
+                twoFaToken?.let { header("2FA-Token", it) }
+            }
             if (includeGtk) {
                 gtkToken?.let { header("X-Gtk", it) }
+                // Envoyer TOUS les cookies extraits (GTK + cookie HttpOnly compagnon)
                 cookieHeader?.let { header(HttpHeaders.Cookie, it) }
             }
             setBody(formBody)
         }
-        return response.bodyAsText()
     }
 
     private fun mapErrorMessage(code: Int, serverMessage: String): String =
         when (code) {
-            505 -> "Identifiant ou mot de passe incorrect."
+            505 -> serverMessage.takeIf { it.isNotBlank() }?.let { "$it (code 505)" }
+                ?: "Identifiant ou mot de passe incorrect (code 505)."
             517 -> "Version de l'API EcoleDirecte obsolète (code 517). Une mise à jour est nécessaire."
-            520, 525 -> "Session expirée. Veuillez vous reconnecter."
+            520, 525 -> "Session expirée (code $code). Veuillez vous reconnecter."
             else -> serverMessage.ifBlank { "Erreur EcoleDirecte (code $code)." }
         }
 }

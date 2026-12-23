@@ -1,4 +1,60 @@
 import SwiftUI
+import NotEdShared
+
+extension NotEdThemeID {
+    /// Couleur contrastée utilisée pour mettre en avant la note active (courbe ↔ liste).
+    var selectionHighlightColor: Color {
+        switch self {
+        case .neonBlue:
+            return Color(red: 0.980, green: 0.750, blue: 0.140)
+        case .dark, .chalkboard:
+            return Color(red: 0.220, green: 0.741, blue: 0.973)
+        case .highlighterYellow, .highlighterGreen:
+            return Color(red: 0.145, green: 0.388, blue: 0.922)
+        default:
+            return Color(red: 0.145, green: 0.388, blue: 0.922)
+        }
+    }
+}
+
+extension ComputedGrade {
+    /// Une note est réellement comptée si elle est significative, non exclue et numérique.
+    var isCountedInAverage: Bool {
+        isSignificant && !isExcludedStatus && valueOn20 != nil
+    }
+
+    /// Statuts scolaires officiels (Absent, Dispensé, Non noté…) : toujours affichés car importants pour le suivi.
+    var isOfficialSpecialStatus: Bool {
+        let code = rawValue.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        switch code {
+        case "ABS", "AB", "DISP", "DI", "EX", "NE", "N.NOT", "NN", "NR", "EA", "ND":
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// Libellé lisible d'un statut scolaire spécial.
+    var officialStatusLabel: String {
+        let code = rawValue.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        switch code {
+        case "ABS", "AB": return "Absent"
+        case "DISP", "DI", "EX": return "Dispensé"
+        case "N.NOT", "NN": return "Non noté"
+        case "NE": return "Non évalué"
+        case "NR": return "Non rendu"
+        case "EA": return "En attente"
+        case "ND": return "Non disponible"
+        default: return rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+    }
+
+    /// Vrai si la note doit être masquée lorsque « Afficher les notes non comptées » est désactivé.
+    /// Les vrais statuts officiels (Absent, Dispensé, Non noté…) restent toujours visibles.
+    var isHiddenNonCounted: Bool {
+        !isCountedInAverage && !isOfficialSpecialStatus
+    }
+}
 
 enum NotEdThemeID: String, CaseIterable, Identifiable {
     case native
@@ -670,27 +726,119 @@ struct NotEdLogoView: View {
     }
 }
 
+/// Hachures diagonales discrètes pour distinguer visuellement les notes non comptées.
+private struct DiagonalHatchPattern: View {
+    let color: Color
+    var spacing: CGFloat = 12
+    var lineWidth: CGFloat = 1.2
+
+    var body: some View {
+        Canvas { context, size in
+            var path = Path()
+            let total = size.width + size.height
+            var x: CGFloat = -size.height
+            while x <= total {
+                path.move(to: CGPoint(x: x, y: size.height))
+                path.addLine(to: CGPoint(x: x + size.height, y: 0))
+                x += spacing
+            }
+            context.stroke(path, with: .color(color), lineWidth: lineWidth)
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+/// Carte d'évaluation : style normal ou grisé + hachuré + bordure pointillée si non comptée.
+struct NotEdGradeCardModifier: ViewModifier {
+    let theme: NotEdThemeID
+    let isNonCounted: Bool
+
+    func body(content: Content) -> some View {
+        let p = theme.palette
+        if isNonCounted {
+            content
+                .opacity(0.68)
+                .background {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: p.cornerRadius, style: .continuous)
+                            .fill(p.cardFill)
+                        RoundedRectangle(cornerRadius: p.cornerRadius, style: .continuous)
+                            .fill(p.muted.opacity(0.08))
+                        DiagonalHatchPattern(color: p.muted.opacity(0.11))
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: p.cornerRadius, style: .continuous))
+                }
+                .overlay(
+                    RoundedRectangle(cornerRadius: p.cornerRadius, style: .continuous)
+                        .stroke(
+                            p.muted.opacity(0.50),
+                            style: StrokeStyle(lineWidth: 1.2, dash: [5, 4])
+                        )
+                )
+        } else {
+            content.modifier(NotEdCardModifier(theme: theme))
+        }
+    }
+}
+
+/// Petit badge discret « Non comptée » pour les notes numériques exclues de la moyenne.
+struct NonCountedBadge: View {
+    let theme: NotEdThemeID
+
+    var body: some View {
+        let p = theme.palette
+        Text("Non comptée")
+            .font(.system(size: 10, weight: .semibold))
+            .foregroundStyle(p.muted)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(Capsule().fill(p.barTrack))
+    }
+}
+
 extension View {
     func notEdCard(theme: NotEdThemeID) -> some View {
         modifier(NotEdCardModifier(theme: theme))
     }
+
+    func notEdGradeCard(theme: NotEdThemeID, isNonCounted: Bool) -> some View {
+        modifier(NotEdGradeCardModifier(theme: theme, isNonCounted: isNonCounted))
+    }
 }
 
 enum NumberFormatters {
-    static func french(_ value: Double, maxDecimals: Int = 1) -> String {
-        let formatted: String
-        if maxDecimals == 0 || value.truncatingRemainder(dividingBy: 1) == 0 {
-            formatted = String(format: "%.0f", value)
-        } else if maxDecimals == 1 {
-            formatted = String(format: "%.1f", value)
-        } else {
-            formatted = String(format: "%.2f", value)
-        }
-        return formatted.replacingOccurrences(of: ".", with: ",")
+    private static let frLocale = Locale(identifier: "fr_FR")
+
+    private static func makeFormatter(minDecimals: Int, maxDecimals: Int) -> NumberFormatter {
+        let f = NumberFormatter()
+        f.locale = frLocale
+        f.numberStyle = .decimal
+        f.usesGroupingSeparator = false
+        f.roundingMode = .halfUp
+        f.minimumFractionDigits = minDecimals
+        f.maximumFractionDigits = maxDecimals
+        return f
     }
 
+    private static let intFormatter = makeFormatter(minDecimals: 0, maxDecimals: 0)
+    private static let tenthFormatter = makeFormatter(minDecimals: 0, maxDecimals: 1)
+    private static let hundredthTrimFormatter = makeFormatter(minDecimals: 0, maxDecimals: 2)
+    private static let hundredthFixedFormatter = makeFormatter(minDecimals: 2, maxDecimals: 2)
+
+    /// Formate un nombre en français avec arrondi standard (`halfUp`, jamais d'arrondi au pair).
+    static func french(_ value: Double, maxDecimals: Int = 1) -> String {
+        let formatter: NumberFormatter
+        switch maxDecimals {
+        case 0: formatter = intFormatter
+        case 1: formatter = tenthFormatter
+        default: formatter = hundredthTrimFormatter
+        }
+        return formatter.string(from: NSNumber(value: value)) ?? "\(value)"
+    }
+
+    /// Formate une moyenne à exactement 2 décimales (ex. `15,00`, `14,67`).
     static func french2(_ value: Double) -> String {
-        String(format: "%.2f", value).replacingOccurrences(of: ".", with: ",")
+        hundredthFixedFormatter.string(from: NSNumber(value: value)) ?? String(format: "%.2f", value).replacingOccurrences(of: ".", with: ",")
     }
 
     static func signedGap(_ value: Double) -> String {
@@ -698,11 +846,9 @@ enum NumberFormatters {
         return "\(prefix)\(french2(value))"
     }
 
+    /// Coefficient exact (jusqu'à 2 décimales sans zéros inutiles : `1`, `0,5`, `0,25`, `0,75`).
     static func coef(_ value: Double) -> String {
-        if value.truncatingRemainder(dividingBy: 1) == 0 {
-            return String(format: "%.0f", value)
-        }
-        return String(format: "%.1f", value).replacingOccurrences(of: ".", with: ",")
+        hundredthTrimFormatter.string(from: NSNumber(value: value)) ?? "\(value)"
     }
 
     static func shortDate(_ isoDate: String) -> String {

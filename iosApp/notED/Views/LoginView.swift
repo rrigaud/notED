@@ -2,10 +2,17 @@ import SwiftUI
 import NotEdShared
 
 struct LoginView: View {
+    private enum Field: Hashable {
+        case identifier
+        case securePassword
+        case visiblePassword
+    }
+
     @EnvironmentObject private var appState: AppState
     @State private var identifier = ""
     @State private var password = ""
     @State private var showPassword = false
+    @FocusState private var focusedField: Field?
 
     var body: some View {
         let theme = appState.activeTheme
@@ -37,6 +44,11 @@ struct LoginView: View {
                                 .textContentType(.username)
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
+                                .submitLabel(.next)
+                                .focused($focusedField, equals: .identifier)
+                                .onSubmit {
+                                    focusedField = showPassword ? .visiblePassword : .securePassword
+                                }
                                 .font(theme.uiFont(size: 16))
                         }
                         .padding(14)
@@ -46,26 +58,57 @@ struct LoginView: View {
                             Text("Mot de passe")
                                 .font(theme.uiFont(size: 12))
                                 .foregroundStyle(p.muted)
-                            HStack {
-                                Group {
-                                    if showPassword {
-                                        TextField("••••••••", text: $password)
-                                    } else {
-                                        SecureField("••••••••", text: $password)
-                                    }
+                            HStack(spacing: 8) {
+                                ZStack(alignment: .leading) {
+                                    // Les deux champs restent montés pour éviter la destruction du UITextField
+                                    // (qui déclenchait l'invite « Enregistrer le mot de passe » prématurément).
+                                    SecureField("••••••••", text: $password)
+                                        .textContentType(.password)
+                                        .textInputAutocapitalization(.never)
+                                        .autocorrectionDisabled()
+                                        .submitLabel(.go)
+                                        .focused($focusedField, equals: .securePassword)
+                                        .onSubmit {
+                                            if !identifier.trimmingCharacters(in: .whitespaces).isEmpty && !password.isEmpty {
+                                                Task { await appState.login(identifier: identifier, password: password) }
+                                            }
+                                        }
+                                        .opacity(showPassword ? 0 : 1)
+                                        .allowsHitTesting(!showPassword)
+                                        .accessibilityHidden(showPassword)
+
+                                    TextField("••••••••", text: $password)
+                                        .textContentType(.none)
+                                        .textInputAutocapitalization(.never)
+                                        .autocorrectionDisabled()
+                                        .submitLabel(.go)
+                                        .focused($focusedField, equals: .visiblePassword)
+                                        .onSubmit {
+                                            if !identifier.trimmingCharacters(in: .whitespaces).isEmpty && !password.isEmpty {
+                                                Task { await appState.login(identifier: identifier, password: password) }
+                                            }
+                                        }
+                                        .opacity(showPassword ? 1 : 0)
+                                        .allowsHitTesting(showPassword)
+                                        .accessibilityHidden(!showPassword)
                                 }
                                 .font(theme.uiFont(size: 16))
-                                .textContentType(.password)
-                                .textInputAutocapitalization(.never)
-                                .autocorrectionDisabled()
 
                                 Button {
+                                    let wasFocused = focusedField == .securePassword || focusedField == .visiblePassword
                                     showPassword.toggle()
+                                    if wasFocused {
+                                        focusedField = showPassword ? .visiblePassword : .securePassword
+                                    }
                                 } label: {
-                                    Text(showPassword ? "Masquer" : "Voir")
-                                        .font(theme.uiFont(size: 12, weight: .semibold))
+                                    Image(systemName: showPassword ? "eye.slash" : "eye")
+                                        .font(.system(size: 16, weight: .medium))
                                         .foregroundStyle(p.muted)
+                                        .frame(width: 32, height: 32)
+                                        .contentShape(Rectangle())
                                 }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(showPassword ? "Masquer le mot de passe" : "Afficher le mot de passe")
                             }
                         }
                         .padding(14)
@@ -99,13 +142,20 @@ struct LoginView: View {
                     .disabled(identifier.trimmingCharacters(in: .whitespaces).isEmpty || password.isEmpty || appState.isLoading)
                     .opacity((identifier.isEmpty || password.isEmpty) ? 0.55 : 1)
 
-                    // Mention confidentialité rassurante
-                    HStack(spacing: 6) {
-                        Image(systemName: "lock.fill")
-                            .font(.caption)
-                        Text("Stocké uniquement sur ton téléphone.")
-                            .font(theme.uiFont(size: 12))
+                    // Garanties sobres et rassurantes
+                    VStack(spacing: 8) {
+                        HStack(spacing: 16) {
+                            Label("Sans pub", systemImage: "slash.circle")
+                            Label("100 % sur l’appareil", systemImage: "lock.shield")
+                        }
+                        if let repoURL = URL(string: "https://github.com/rrigaud/notED") {
+                            Link(destination: repoURL) {
+                                Label("Code source libre (MIT)", systemImage: "chevron.left.forwardslash.chevron.right")
+                                    .foregroundStyle(p.muted)
+                            }
+                        }
                     }
+                    .font(theme.uiFont(size: 12))
                     .foregroundStyle(p.muted)
 
                     Divider()
@@ -134,84 +184,100 @@ struct LoginView: View {
                 DoubleAuthSheet(challenge: challenge, theme: theme) { chosen in
                     Task { await appState.submitDoubleAuth(proposition: chosen) }
                 }
-                .presentationDetents([.medium])
+                .presentationDetents([.fraction(0.82), .large])
+                .presentationDragIndicator(.visible)
             }
         }
     }
 }
 
-private struct DoubleAuthSheet: View {
+struct DoubleAuthSheet: View {
     let challenge: DoubleAuthChallenge
     let theme: NotEdThemeID
     let onSubmit: (String) -> Void
 
-    @State private var selectedProposition: String?
+    @State private var selectedIndex: Int?
 
     var body: some View {
         let p = theme.palette
-        VStack(spacing: 18) {
-            VStack(spacing: 8) {
-                Circle()
-                    .fill(p.accent)
-                    .frame(width: 44, height: 44)
-                    .overlay(Text("?").font(.title2.bold()).foregroundStyle(p.onAccent))
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(spacing: 16) {
+                    VStack(spacing: 8) {
+                        Circle()
+                            .fill(p.accent)
+                            .frame(width: 44, height: 44)
+                            .overlay(Text("?").font(.title2.bold()).foregroundStyle(p.onAccent))
 
-                Text("Petite vérification EcoleDirecte")
-                    .font(theme.uiFont(size: 17, weight: .bold))
-                Text(challenge.question)
-                    .font(theme.uiFont(size: 15))
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-            }
-            .padding(.top, 12)
-
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                ForEach(challenge.propositions, id: \.self) { prop in
-                    let isSelected = selectedProposition == prop
-                    Button {
-                        selectedProposition = prop
-                    } label: {
-                        Text(prop)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(isSelected ? p.accent : p.text)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 14)
-                            .padding(.horizontal, 8)
-                            .background(
-                                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                    .fill(isSelected ? p.accentSoft : p.cardFill)
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                    .stroke(isSelected ? p.accent : p.cardBorder, lineWidth: isSelected ? 2 : 1)
-                            )
+                        Text("Petite vérification EcoleDirecte")
+                            .font(theme.uiFont(size: 17, weight: .bold))
+                            .multilineTextAlignment(.center)
+                        Text(challenge.question)
+                            .font(theme.uiFont(size: 15))
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    .buttonStyle(.plain)
+                    .padding(.top, 20)
+
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                        ForEach(Array(challenge.propositions.enumerated()), id: \.offset) { index, prop in
+                            let isSelected = selectedIndex == index
+                            Button {
+                                selectedIndex = index
+                            } label: {
+                                Text(prop)
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(isSelected ? p.accent : p.text)
+                                    .multilineTextAlignment(.center)
+                                    .frame(maxWidth: .infinity, minHeight: 44)
+                                    .padding(.vertical, 8)
+                                    .padding(.horizontal, 8)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                            .fill(isSelected ? p.accentSoft : p.cardFill)
+                                    )
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                            .stroke(isSelected ? p.accent : p.cardBorder, lineWidth: isSelected ? 2 : 1)
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+
+                    Text("Demandé une seule fois : cet appareil sera ensuite mémorisé.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.bottom, 8)
                 }
+                .padding(.horizontal, 20)
             }
 
-            Button {
-                if let choice = selectedProposition {
-                    onSubmit(choice)
+            // Bouton Valider toujours visible en bas du sheet
+            VStack(spacing: 0) {
+                Divider()
+                Button {
+                    if let idx = selectedIndex {
+                        let rawOrDecoded = idx < challenge.rawPropositions.count
+                            ? challenge.rawPropositions[idx]
+                            : challenge.propositions[idx]
+                        onSubmit(rawOrDecoded)
+                    }
+                } label: {
+                    Text("Valider")
+                        .font(theme.uiFont(size: 16, weight: .bold))
+                        .foregroundStyle(p.onAccent)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .background(Capsule().fill(p.accent))
                 }
-            } label: {
-                Text("Valider")
-                    .font(.headline)
-                    .foregroundStyle(p.onAccent)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 14)
-                    .background(Capsule().fill(p.accent))
+                .disabled(selectedIndex == nil)
+                .opacity(selectedIndex == nil ? 0.5 : 1)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 12)
             }
-            .disabled(selectedProposition == nil)
-            .opacity(selectedProposition == nil ? 0.5 : 1)
-
-            Text("Demandé une seule fois : cet appareil sera ensuite mémorisé.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-
-            Spacer()
         }
-        .padding(.horizontal, 20)
     }
 }
