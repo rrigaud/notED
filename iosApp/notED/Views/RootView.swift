@@ -17,11 +17,36 @@ struct RootView: View {
         .preferredColorScheme(appState.activeTheme.preferredColorScheme)
         .modifier(OptionalThemeFontModifier(font: appState.activeTheme.uiBaseFont))
         .animation(.easeInOut(duration: 0.25), value: appState.isAuthenticated)
+        .onAppear {
+            applyWindowColorScheme(appState.activeTheme.preferredColorScheme)
+        }
+        .onChange(of: appState.activeTheme) { _, newTheme in
+            applyWindowColorScheme(newTheme.preferredColorScheme)
+        }
         .onChange(of: storeKit.isProUnlocked) { _, unlocked in
             if unlocked {
                 appState.commitPreviewedThemeAsPermanent()
             } else {
                 appState.enforceThemeEntitlement(isProUnlocked: false)
+            }
+        }
+    }
+
+    /// Force explicitement `overrideUserInterfaceStyle` sur la fenêtre afin que
+    /// le retour vers `Natif (Auto)` (`nil` -> `.unspecified`) fonctionne instantanément
+    /// sur iPhone, iPad, simulateur et Mac.
+    private func applyWindowColorScheme(_ scheme: ColorScheme?) {
+        let style: UIUserInterfaceStyle
+        switch scheme {
+        case .light: style = .light
+        case .dark: style = .dark
+        case nil: style = .unspecified
+        @unknown default: style = .unspecified
+        }
+        for scene in UIApplication.shared.connectedScenes {
+            guard let windowScene = scene as? UIWindowScene else { continue }
+            for window in windowScene.windows {
+                window.overrideUserInterfaceStyle = style
             }
         }
     }

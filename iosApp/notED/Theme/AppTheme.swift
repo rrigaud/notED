@@ -9,7 +9,7 @@ extension NotEdThemeID {
             return Color(red: 0.133, green: 0.827, blue: 0.933) // Cyan électrique sur Néon Rose
         case .neonBlue:
             return Color(red: 0.980, green: 0.750, blue: 0.140) // Ambre lumineux sur Néon Bleu
-        case .dark, .chalkboard:
+        case .dark, .shadow, .chalkboard:
             return Color(red: 0.220, green: 0.741, blue: 0.973) // Bleu ciel lumineux sur fond sombre / tableau noir
         case .retro:
             return Color(red: 0.086, green: 0.227, blue: 0.106) // Vert encre Game Boy sur Rétro
@@ -74,10 +74,12 @@ extension ComputedGrade {
 }
 
 enum NotEdThemeID: String, CaseIterable, Identifiable {
-    case native
-    case light
-    case dark
     case paper
+    case native
+    case dark
+    case light
+    case shadow
+    case lightCustom
     case neon
     case neonBlue
     case highlighterYellow
@@ -91,10 +93,10 @@ enum NotEdThemeID: String, CaseIterable, Identifiable {
 
     var displayName: String {
         switch self {
-        case .native: return "Natif (auto)"
-        case .light: return "Clair"
-        case .dark: return "Sombre"
         case .paper: return "Évaluation"
+        case .native: return "Natif (Auto)"
+        case .dark: return "Natif (Sombre)"
+        case .light: return "Natif (Clair)"
         case .neon: return "Néon Rose"
         case .neonBlue: return "Néon Bleu"
         case .highlighterYellow: return "Surligneur Jaune"
@@ -103,12 +105,14 @@ enum NotEdThemeID: String, CaseIterable, Identifiable {
         case .chalkboard: return "Tableau noir"
         case .cardboard: return "Carton kraft"
         case .retro: return "Rétro"
+        case .shadow: return "Shadow"
+        case .lightCustom: return "Light"
         }
     }
 
     var isPro: Bool {
         switch self {
-        case .native, .light, .dark, .paper: return false
+        case .paper, .native, .light, .dark, .shadow, .lightCustom: return false
         case .neon, .neonBlue, .highlighterYellow, .highlighterGreen, .highlighterPink, .chalkboard, .cardboard, .retro: return true
         }
     }
@@ -116,14 +120,15 @@ enum NotEdThemeID: String, CaseIterable, Identifiable {
     var preferredColorScheme: ColorScheme? {
         switch self {
         case .native: return nil
-        case .light, .paper, .highlighterYellow, .highlighterGreen, .highlighterPink, .cardboard, .retro: return .light
-        case .dark, .neon, .neonBlue, .chalkboard: return .dark
+        case .light, .lightCustom, .paper, .highlighterYellow, .highlighterGreen, .highlighterPink, .cardboard, .retro: return .light
+        case .dark, .shadow, .neon, .neonBlue, .chalkboard: return .dark
         }
     }
 
     var palette: ThemePalette {
         switch self {
-        case .native:
+        case .native, .light, .dark:
+            // Vrai thème système Apple (Auto / Clair forcé / Sombre forcé)
             return ThemePalette(
                 accent: Color(red: 0.863, green: 0.149, blue: 0.149),
                 onAccent: .white,
@@ -131,7 +136,7 @@ enum NotEdThemeID: String, CaseIterable, Identifiable {
                 classStroke: Color.primary,
                 text: Color.primary,
                 muted: Color.secondary,
-                cardFill: Color(.secondarySystemGroupedBackground).opacity(0.86),
+                cardFill: Color(.secondarySystemGroupedBackground).opacity(0.92),
                 cardBorder: Color.primary.opacity(0.08),
                 barTrack: Color.primary.opacity(0.10),
                 cornerRadius: 20,
@@ -141,17 +146,18 @@ enum NotEdThemeID: String, CaseIterable, Identifiable {
                 isRetro: false,
                 isHighlighter: false
             )
-        case .light:
+        case .lightCustom:
+            // Déclinaison claire et lumineuse autour du corail de Shadow
             return ThemePalette(
-                accent: Color(red: 0.863, green: 0.149, blue: 0.149),
+                accent: Color(red: 0.955, green: 0.405, blue: 0.405),
                 onAccent: .white,
-                accentSoft: Color(red: 0.863, green: 0.149, blue: 0.149).opacity(0.12),
-                classStroke: Color(red: 0.059, green: 0.090, blue: 0.165),
-                text: Color(red: 0.059, green: 0.090, blue: 0.165),
-                muted: Color(red: 0.392, green: 0.455, blue: 0.545),
-                cardFill: Color.white.opacity(0.92),
-                cardBorder: Color(red: 0.059, green: 0.090, blue: 0.165).opacity(0.08),
-                barTrack: Color(red: 0.059, green: 0.090, blue: 0.165).opacity(0.09),
+                accentSoft: Color(red: 0.973, green: 0.443, blue: 0.443).opacity(0.16),
+                classStroke: Color(red: 0.200, green: 0.255, blue: 0.333),
+                text: Color(red: 0.122, green: 0.161, blue: 0.216),
+                muted: Color(red: 0.420, green: 0.475, blue: 0.555),
+                cardFill: Color.white.opacity(0.94),
+                cardBorder: Color(red: 0.973, green: 0.443, blue: 0.443).opacity(0.18),
+                barTrack: Color(red: 0.955, green: 0.405, blue: 0.405).opacity(0.12),
                 cornerRadius: 20,
                 isHandDrawn: false,
                 isCardboard: false,
@@ -159,7 +165,8 @@ enum NotEdThemeID: String, CaseIterable, Identifiable {
                 isRetro: false,
                 isHighlighter: false
             )
-        case .dark:
+        case .shadow:
+            // Ancien thème Sombre personnalisé conservé sous le nom « Shadow »
             return ThemePalette(
                 accent: Color(red: 0.973, green: 0.443, blue: 0.443),
                 onAccent: Color(red: 0.06, green: 0.06, blue: 0.08),
@@ -347,9 +354,13 @@ enum NotEdThemeID: String, CaseIterable, Identifiable {
         case .native:
             return LinearGradient(colors: [Color(red: 0.937, green: 0.965, blue: 1.0), Color(red: 0.118, green: 0.161, blue: 0.231)], startPoint: .topLeading, endPoint: .bottomTrailing)
         case .light:
-            return LinearGradient(colors: [Color.white, Color(red: 0.937, green: 0.965, blue: 1.0), Color(red: 0.863, green: 0.149, blue: 0.149).opacity(0.75)], startPoint: .topLeading, endPoint: .bottomTrailing)
+            return LinearGradient(colors: [Color.white, Color(red: 0.945, green: 0.945, blue: 0.960)], startPoint: .topLeading, endPoint: .bottomTrailing)
         case .dark:
-            return LinearGradient(colors: [Color(red: 0.035, green: 0.035, blue: 0.043), Color(red: 0.2, green: 0.255, blue: 0.333)], startPoint: .topLeading, endPoint: .bottomTrailing)
+            return LinearGradient(colors: [Color(red: 0.11, green: 0.11, blue: 0.12), Color(red: 0.18, green: 0.18, blue: 0.20)], startPoint: .topLeading, endPoint: .bottomTrailing)
+        case .shadow:
+            return LinearGradient(colors: [Color(red: 0.035, green: 0.035, blue: 0.043), Color(red: 0.118, green: 0.161, blue: 0.231), Color(red: 0.973, green: 0.443, blue: 0.443).opacity(0.60)], startPoint: .topLeading, endPoint: .bottomTrailing)
+        case .lightCustom:
+            return LinearGradient(colors: [Color.white, Color(red: 0.996, green: 0.910, blue: 0.905), Color(red: 0.973, green: 0.443, blue: 0.443)], startPoint: .topLeading, endPoint: .bottomTrailing)
         case .paper:
             return LinearGradient(colors: [Color(red: 1.0, green: 0.996, blue: 0.969), Color(red: 0.576, green: 0.773, blue: 0.992), Color(red: 0.863, green: 0.149, blue: 0.149)], startPoint: .topLeading, endPoint: .bottomTrailing)
         case .cardboard:
@@ -384,7 +395,7 @@ enum NotEdThemeID: String, CaseIterable, Identifiable {
             return .custom("Rockwell-Bold", size: size)
         case .neon, .neonBlue, .retro:
             return .system(size: size, weight: weight, design: .monospaced)
-        case .native, .light, .dark:
+        case .native, .light, .dark, .shadow, .lightCustom:
             return .system(size: size, weight: weight, design: .rounded)
         }
     }
@@ -505,17 +516,21 @@ struct ThemeBackgroundView: View {
     var body: some View {
         ZStack {
             switch theme {
-            case .native:
+            case .native, .light, .dark:
                 Color(.systemGroupedBackground)
                     .ignoresSafeArea()
-            case .light:
+            case .lightCustom:
                 LinearGradient(
-                    colors: [Color(red: 0.965, green: 0.976, blue: 0.992), Color(red: 0.992, green: 0.965, blue: 0.965)],
+                    colors: [
+                        Color(red: 1.0, green: 0.985, blue: 0.980),
+                        Color(red: 0.992, green: 0.955, blue: 0.950),
+                        Color(red: 0.955, green: 0.972, blue: 0.998),
+                    ],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
                 )
                 .ignoresSafeArea()
-            case .dark:
+            case .shadow:
                 LinearGradient(
                     colors: [Color(red: 0.035, green: 0.035, blue: 0.043), Color(red: 0.067, green: 0.094, blue: 0.153)],
                     startPoint: .top,

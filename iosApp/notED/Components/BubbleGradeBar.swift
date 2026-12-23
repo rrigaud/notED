@@ -81,7 +81,7 @@ struct BubbleGradeBar: View {
 
     private var moyDiscForeground: Color {
         switch theme {
-        case .dark, .neon, .neonBlue, .chalkboard:
+        case .dark, .shadow, .neon, .neonBlue, .chalkboard:
             return Color(red: 0.067, green: 0.094, blue: 0.153)
         default:
             return .white
@@ -90,7 +90,7 @@ struct BubbleGradeBar: View {
 
     private var moyDiscBackground: Color {
         switch theme {
-        case .dark, .neon, .neonBlue, .chalkboard:
+        case .dark, .shadow, .neon, .neonBlue, .chalkboard:
             return Color.white.opacity(0.94)
         case .paper:
             return Color(red: 0.118, green: 0.227, blue: 0.541)
