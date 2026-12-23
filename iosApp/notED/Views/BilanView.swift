@@ -1,48 +1,153 @@
 import SwiftUI
 import NotEdShared
 
+private struct BilanGradeTopKey: PreferenceKey {
+    static var defaultValue: [String: CGFloat] = [:]
+    static func reduce(value: inout [String: CGFloat], nextValue: () -> [String: CGFloat]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
+    }
+}
+
 struct BilanView: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.colorScheme) private var colorScheme
+
+    @State private var activeGradeId: String?
+    @State private var pinnedHeaderHeight: CGFloat = 200
+    @State private var suppressScrollSync = false
+    @State private var unlockTask: Task<Void, Never>?
 
     var body: some View {
         let theme = appState.activeTheme
         let p = theme.palette
+        let isWide = sizeClass == .regular
 
         NavigationStack {
             VStack(spacing: 0) {
                 SharedHeaderView(appState: appState, showPeriodBar: true)
 
-                ScrollView {
-                    if let summary = appState.currentSummary {
-                        let isWide = sizeClass == .regular
+                if let summary = appState.currentSummary {
+                    let allGrades = appState.chronologicalGrades
+                    let activeStepIndex = resolveActiveStepIndex(
+                        summary: summary,
+                        grades: allGrades,
+                        activeGradeId: activeGradeId
+                    )
 
-                        Group {
-                            if isWide {
-                                HStack(alignment: .top, spacing: 16) {
-                                    mainSummaryCard(summary: summary, theme: theme)
-                                    latestGradesSection(theme: theme)
+                    if isWide {
+                        // Écran large (iPad / pliable ouvert) : colonne gauche fixe + notes scrollables à droite
+                        ScrollViewReader { scrollProxy in
+                            HStack(alignment: .top, spacing: 16) {
+                                VStack(spacing: 12) {
+                                    radarCard(summary: summary, theme: theme)
+                                    statsAndCurveCard(
+                                        summary: summary,
+                                        theme: theme,
+                                        curveHeight: 112,
+                                        includeHistogram: true,
+                                        activeStepIndex: activeStepIndex
+                                    ) { stepIdx in
+                                        scrollToDate(stepIndex: stepIdx, summary: summary, grades: allGrades, proxy: scrollProxy)
+                                    }
+                                    Spacer(minLength: 0)
                                 }
-                            } else {
-                                VStack(spacing: 16) {
-                                    mainSummaryCard(summary: summary, theme: theme)
-                                    latestGradesSection(theme: theme)
+                                .frame(maxWidth: .infinity)
+                                .padding(.leading, 16)
+                                .padding(.bottom, 16)
+
+                                ScrollView {
+                                    LazyVStack(alignment: .leading, spacing: 10) {
+                                        gradesListContent(allGrades: allGrades, theme: theme)
+                                        Color.clear.frame(height: 260)
+                                    }
+                                    .padding(.trailing, 16)
+                                    .padding(.top, 2)
+                                    .padding(.bottom, 24)
                                 }
+                                .coordinateSpace(name: "bilanScroll")
+                                .onPreferenceChange(BilanGradeTopKey.self) { positions in
+                                    updateActiveFromScroll(positions: positions, targetY: 16)
+                                }
+                                .refreshable {
+                                    await appState.refreshNotes()
+                                }
+                                .frame(maxWidth: .infinity)
+                            }
+                            .onAppear {
+                                initializeActiveGrade(grades: allGrades)
+                            }
+                            .onChange(of: appState.selectedPeriodCode) { _, _ in
+                                initializeActiveGrade(grades: appState.chronologicalGrades)
                             }
                         }
-                        .padding(.horizontal, 16)
-                        .padding(.bottom, 24)
-                    } else if appState.isLoading {
-                        ProgressView("Chargement des notes…")
-                            .padding(.top, 60)
                     } else {
-                        Text("Aucune note disponible pour cette période.")
-                            .foregroundStyle(p.muted)
-                            .padding(.top, 60)
+                        // Écran fin (iPhone portrait) : Radar qui scrolle + encart Barre+Courbe figé nativement
+                        ScrollViewReader { scrollProxy in
+                            ScrollView {
+                                LazyVStack(alignment: .leading, spacing: 12, pinnedViews: [.sectionHeaders]) {
+                                    // Encart 1 : Radar (disparaît naturellement en scrollant)
+                                    radarCard(summary: summary, theme: theme)
+                                        .padding(.horizontal, 16)
+
+                                    // Section avec Encart 2 (Barre hero + Courbe) figé en haut nativement
+                                    Section {
+                                        VStack(alignment: .leading, spacing: 10) {
+                                            gradesListContent(allGrades: allGrades, theme: theme)
+                                            Color.clear.frame(height: 220)
+                                        }
+                                        .padding(.horizontal, 16)
+                                        .padding(.bottom, 24)
+                                    } header: {
+                                        statsAndCurveCard(
+                                            summary: summary,
+                                            theme: theme,
+                                            curveHeight: 98,
+                                            includeHistogram: false,
+                                            activeStepIndex: activeStepIndex
+                                        ) { stepIdx in
+                                            scrollToDate(stepIndex: stepIdx, summary: summary, grades: allGrades, proxy: scrollProxy)
+                                        }
+                                        .padding(.horizontal, 16)
+                                        .padding(.bottom, 6)
+                                        .background {
+                                            ThemeBackgroundView(theme: theme)
+                                                .clipped()
+                                        }
+                                        .onGeometryChange(for: CGFloat.self) { proxy in
+                                            proxy.size.height
+                                        } action: { newHeight in
+                                            if newHeight > 40 && abs(newHeight - pinnedHeaderHeight) > 1 {
+                                                pinnedHeaderHeight = newHeight
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            .coordinateSpace(name: "bilanScroll")
+                            .onPreferenceChange(BilanGradeTopKey.self) { positions in
+                                updateActiveFromScroll(positions: positions, targetY: pinnedHeaderHeight + 12)
+                            }
+                            .refreshable {
+                                await appState.refreshNotes()
+                            }
+                            .onAppear {
+                                initializeActiveGrade(grades: allGrades)
+                            }
+                            .onChange(of: appState.selectedPeriodCode) { _, _ in
+                                initializeActiveGrade(grades: appState.chronologicalGrades)
+                            }
+                        }
                     }
-                }
-                .refreshable {
-                    await appState.refreshNotes()
+                } else if appState.isLoading {
+                    Spacer()
+                    ProgressView("Chargement des notes…")
+                    Spacer()
+                } else {
+                    Spacer()
+                    Text("Aucune note disponible pour cette période.")
+                        .foregroundStyle(p.muted)
+                    Spacer()
                 }
             }
             .background {
@@ -52,11 +157,25 @@ struct BilanView: View {
         }
     }
 
-    private func mainSummaryCard(summary: PeriodSummary, theme: NotEdThemeID) -> some View {
-        let p = theme.palette
-        return VStack(spacing: 8) {
-            RadarChartView(summary: summary, theme: theme)
+    private func radarCard(summary: PeriodSummary, theme: NotEdThemeID) -> some View {
+        RadarChartView(summary: summary, theme: theme)
+            .padding(14)
+            .notEdCard(theme: theme)
+    }
 
+    private func statsAndCurveCard(
+        summary: PeriodSummary,
+        theme: NotEdThemeID,
+        curveHeight: CGFloat,
+        includeHistogram: Bool,
+        activeStepIndex: Int?,
+        onSelectStepIndex: @escaping (Int) -> Void
+    ) -> some View {
+        let p = theme.palette
+        let isAnnual = appState.selectedPeriodCode == AverageCalculator.shared.ANNUAL_PERIOD_CODE
+        let boundaries = isAnnual ? annualPeriodBoundaries(summary: summary) : []
+
+        return VStack(spacing: 6) {
             if let genAvg = summary.generalAverage?.doubleValue {
                 BubbleGradeBar(
                     value: genAvg,
@@ -71,10 +190,18 @@ struct BilanView: View {
             }
 
             if summary.evolution.count >= 2 {
-                EvolutionChartView(points: summary.evolution, theme: theme, height: 122)
+                EvolutionChartView(
+                    points: summary.evolution,
+                    theme: theme,
+                    height: curveHeight,
+                    periodBoundaries: boundaries,
+                    showStaticAveragePoints: false,
+                    activeStepIndex: activeStepIndex,
+                    onSelectStepIndex: onSelectStepIndex
+                )
             }
 
-            if appState.shouldShowPeriodHistogram {
+            if includeHistogram && appState.shouldShowPeriodHistogram {
                 Divider().overlay(p.cardBorder)
                 PeriodHistogramView(
                     entries: appState.periodComparisonBars,
@@ -83,41 +210,133 @@ struct BilanView: View {
                 )
             }
         }
-        .padding(14)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
         .notEdCard(theme: theme)
     }
 
-    private func latestGradesSection(theme: NotEdThemeID) -> some View {
-        let allGrades = appState.chronologicalGrades
+    @ViewBuilder
+    private func gradesListContent(allGrades: [ComputedGrade], theme: NotEdThemeID) -> some View {
         let isAnnual = appState.selectedPeriodCode == AverageCalculator.shared.ANNUAL_PERIOD_CODE
+        let isDark = (theme.preferredColorScheme ?? colorScheme) == .dark
 
-        return VStack(alignment: .leading, spacing: 10) {
-            NotEdSectionTitle(title: "Notes", theme: theme)
-
-            LazyVStack(spacing: 10) {
-                ForEach(Array(allGrades.enumerated()), id: \.element.id) { index, grade in
-                    let previousPeriod = index > 0 ? allGrades[index - 1].periodCode : nil
-                    if isAnnual && grade.periodCode != previousPeriod && !grade.periodShortLabel.isEmpty {
-                        PeriodDividerView(label: grade.periodShortLabel, theme: theme)
-                    }
-                    Button {
-                        appState.openGradeInSubjects(subjectCode: grade.subjectCode, gradeId: grade.id)
-                    } label: {
-                        TwoLineGradeCard(grade: grade, theme: theme)
-                    }
-                    .buttonStyle(.plain)
+        ForEach(Array(allGrades.enumerated()), id: \.element.id) { index, grade in
+            let previousPeriod = index > 0 ? allGrades[index - 1].periodCode : nil
+            if isAnnual && grade.periodCode != previousPeriod && !grade.periodShortLabel.isEmpty {
+                PeriodDividerView(label: grade.periodShortLabel, theme: theme)
+            }
+            Button {
+                appState.openGradeInSubjects(subjectCode: grade.subjectCode, gradeId: grade.id)
+            } label: {
+                TwoLineGradeCard(
+                    grade: grade,
+                    theme: theme,
+                    isHighlighted: grade.id == activeGradeId,
+                    isDark: isDark
+                )
+            }
+            .buttonStyle(.plain)
+            .id(grade.id)
+            .background(
+                GeometryReader { geo in
+                    Color.clear.preference(
+                        key: BilanGradeTopKey.self,
+                        value: [grade.id: geo.frame(in: .named("bilanScroll")).minY]
+                    )
                 }
+            )
+        }
+    }
+
+    private func initializeActiveGrade(grades: [ComputedGrade]) {
+        activeGradeId = grades.first?.id
+    }
+
+    private func updateActiveFromScroll(positions: [String: CGFloat], targetY: CGFloat) {
+        guard !suppressScrollSync, !positions.isEmpty else { return }
+        if let closest = positions.min(by: { abs($0.value - targetY) < abs($1.value - targetY) }),
+           closest.key != activeGradeId {
+            withAnimation(.snappy(duration: 0.18)) {
+                activeGradeId = closest.key
             }
         }
+    }
+
+    private func resolveActiveStepIndex(
+        summary: PeriodSummary,
+        grades: [ComputedGrade],
+        activeGradeId: String?
+    ) -> Int? {
+        guard !summary.evolution.isEmpty else { return nil }
+        guard let activeId = activeGradeId,
+              let grade = grades.first(where: { $0.id == activeId }) else {
+            return summary.evolution.count - 1
+        }
+        if let exact = summary.evolution.firstIndex(where: { $0.date == grade.date }) {
+            return exact
+        }
+        // Repli sur la dernière date de la courbe ≤ date de la note (ex. note non comptée / absente)
+        if let earlier = summary.evolution.lastIndex(where: { $0.date <= grade.date }) {
+            return earlier
+        }
+        return 0
+    }
+
+    private func scrollToDate(
+        stepIndex: Int,
+        summary: PeriodSummary,
+        grades: [ComputedGrade],
+        proxy: ScrollViewProxy
+    ) {
+        guard stepIndex >= 0 && stepIndex < summary.evolution.count else { return }
+        let targetDate = summary.evolution[stepIndex].date
+        guard let match = grades.first(where: { $0.date == targetDate })
+            ?? grades.first(where: { $0.date <= targetDate }) else {
+            return
+        }
+        suppressScrollSync = true
+        unlockTask?.cancel()
+        withAnimation(.snappy(duration: 0.24)) {
+            activeGradeId = match.id
+            proxy.scrollTo(match.id, anchor: .top)
+        }
+        unlockTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            suppressScrollSync = false
+        }
+    }
+
+    private func annualPeriodBoundaries(summary: PeriodSummary) -> [EvolutionPeriodBoundary] {
+        var periodByDate: [String: (code: String, label: String)] = [:]
+        let grades = summary.subjects.flatMap { $0.grades }
+            .filter { $0.isCountedInAverage }
+            .sorted { ($0.date, $0.id) < ($1.date, $1.id) }
+        for g in grades {
+            periodByDate[g.date] = (g.periodCode, g.periodShortLabel)
+        }
+
+        var boundaries: [EvolutionPeriodBoundary] = []
+        var prevCode: String?
+        for (idx, pt) in summary.evolution.enumerated() {
+            guard let info = periodByDate[pt.date], !info.code.isEmpty else { continue }
+            if let prev = prevCode, info.code != prev, !info.label.isEmpty {
+                boundaries.append(EvolutionPeriodBoundary(x: Double(idx) - 0.5, label: info.label))
+            }
+            prevCode = info.code
+        }
+        return boundaries
     }
 }
 
 struct TwoLineGradeCard: View {
     let grade: ComputedGrade
     let theme: NotEdThemeID
+    var isHighlighted: Bool = false
+    var isDark: Bool = false
 
     var body: some View {
         let p = theme.palette
+        let highlight = theme.selectionHighlightColor
         let isNonCounted = grade.isHiddenNonCounted
         let showsNoBar = grade.isExcludedStatus || grade.valueOn20 == nil
         VStack(alignment: .leading, spacing: 4) {
@@ -146,6 +365,22 @@ struct TwoLineGradeCard: View {
         }
         .padding(12)
         .notEdGradeCard(theme: theme, isNonCounted: isNonCounted)
+        .overlay(
+            RoundedRectangle(cornerRadius: p.cornerRadius, style: .continuous)
+                .fill(isHighlighted ? highlight.opacity(isDark ? 0.22 : 0.13) : .clear)
+                .allowsHitTesting(false)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: p.cornerRadius, style: .continuous)
+                .stroke(isHighlighted ? highlight : .clear, lineWidth: 2.5)
+                .allowsHitTesting(false)
+        )
+        .shadow(
+            color: isHighlighted ? highlight.opacity(isDark ? 0.34 : 0.24) : .clear,
+            radius: isHighlighted ? 7 : 0,
+            y: 2
+        )
+        .animation(.snappy(duration: 0.18), value: isHighlighted)
     }
 
     @ViewBuilder

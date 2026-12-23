@@ -275,6 +275,18 @@ struct SubjectDetailView: View {
                 label: NumberFormatters.french(v, maxDecimals: 2)
             )
         }
+        let periodBoundaries: [EvolutionPeriodBoundary] = {
+            guard isAnnual else { return [] }
+            var result: [EvolutionPeriodBoundary] = []
+            for idx in 1..<countedChrono.count {
+                let prev = countedChrono[idx - 1]
+                let curr = countedChrono[idx]
+                if curr.periodCode != prev.periodCode && !curr.periodShortLabel.isEmpty {
+                    result.append(EvolutionPeriodBoundary(x: Double(idx) - 0.5, label: curr.periodShortLabel))
+                }
+            }
+            return result
+        }()
 
         ScrollViewReader { scrollProxy in
             VStack(spacing: 0) {
@@ -318,6 +330,7 @@ struct SubjectDetailView: View {
                             theme: theme,
                             height: 112,
                             gradePoints: gradePoints,
+                            periodBoundaries: periodBoundaries,
                             showAllGradeLabels: !isAnnual,
                             selectedGradeId: activeGradeId,
                             onSelectGrade: { hitId in
