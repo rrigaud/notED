@@ -9,6 +9,7 @@ struct EvolutionGradePoint: Identifiable {
     let valueOn20: Double
     let coefficient: Double
     let label: String
+    var date: String = ""
 }
 
 /// Note active affichée à sa hauteur réelle `/20` hors de la courbe générale (Bilan ↔ scroll).
@@ -38,6 +39,35 @@ struct EvolutionChartView: View {
     var selectedGradeId: String? = nil
     var onSelectGrade: ((String) -> Void)? = nil
     var onSelectStepIndex: ((Int) -> Void)? = nil
+    var highlightOverride: Color? = nil
+
+    @State private var isScrubbing = false
+    @State private var hapticTick = 0
+    @State private var lastEmittedStep: Int?
+    @State private var lastEmittedGradeId: String?
+
+    /// Index X actuel de la ligne verticale de timeline (commun à Bilan et Matières).
+    private var timelineStepIndex: Int? {
+        if !gradePoints.isEmpty {
+            return gradePoints.first(where: { $0.id == selectedGradeId })?.index
+        }
+        return activeGrade?.stepIndex ?? activeStepIndex
+    }
+
+    /// Date compacte `JJ/MM` affichée au pied de la ligne verticale de timeline.
+    private var timelineDateLabel: String? {
+        let rawDate: String?
+        if !gradePoints.isEmpty {
+            rawDate = gradePoints.first(where: { $0.id == selectedGradeId })?.date
+        } else if let idx = timelineStepIndex, idx >= 0, idx < points.count {
+            rawDate = points[idx].date
+        } else {
+            rawDate = nil
+        }
+        guard let date = rawDate, !date.isEmpty else { return nil }
+        let formatted = NumberFormatters.shortDate(date)
+        return formatted == date ? nil : formatted
+    }
 
     private var domain: ClosedRange<Double> {
         var allValues = points.flatMap { point -> [Double] in
@@ -57,7 +87,7 @@ struct EvolutionChartView: View {
 
     var body: some View {
         let p = theme.palette
-        let highlight = theme.selectionHighlightColor
+        let highlight = highlightOverride ?? theme.selectionHighlightColor
 
         if points.count < 2 {
             HStack {
@@ -125,6 +155,42 @@ struct EvolutionChartView: View {
                         }
                     }
 
+                    // Ligne verticale de timeline magnétisée (déplaçable gauche ↔ droite sur Bilan et Matières)
+                    if let tIdx = timelineStepIndex, tIdx >= 0, tIdx < points.count {
+                        let dateAlign: Alignment = tIdx == 0
+                            ? .leading
+                            : (tIdx == points.count - 1 ? .trailing : .center)
+
+                        RuleMark(x: .value("Étape", Double(tIdx)))
+                            .foregroundStyle(highlight.opacity(isScrubbing ? 0.85 : 0.45))
+                            .lineStyle(StrokeStyle(lineWidth: isScrubbing ? 2.0 : 1.3))
+                            .annotation(position: .top, alignment: .center, spacing: 1) {
+                                Capsule()
+                                    .fill(highlight)
+                                    .frame(width: isScrubbing ? 14 : 10, height: isScrubbing ? 6 : 4.5)
+                                    .overlay(Capsule().stroke(Color.white.opacity(0.9), lineWidth: 1))
+                                    .animation(.snappy(duration: 0.14), value: isScrubbing)
+                            }
+
+                        if let dateText = timelineDateLabel {
+                            PointMark(
+                                x: .value("Étape", Double(tIdx)),
+                                y: .value("Date", domain.lowerBound)
+                            )
+                            .symbol { Color.clear.frame(width: 1, height: 1) }
+                            .annotation(position: .top, alignment: dateAlign, spacing: 2) {
+                                Text(dateText)
+                                    .font(.system(size: 9.5, weight: .bold, design: .rounded))
+                                    .foregroundStyle(highlight)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 1.5)
+                                    .background(Capsule().fill(p.cardFill.opacity(0.95)))
+                                    .overlay(Capsule().stroke(highlight.opacity(0.50), lineWidth: 0.9))
+                                    .animation(.snappy(duration: 0.18), value: tIdx)
+                            }
+                        }
+                    }
+
                     // Curseur dynamique sur Bilan : note réelle hors de la courbe (avec dézoom/rezoom auto)
                     if gradePoints.isEmpty,
                        let active = activeGrade,
@@ -135,23 +201,6 @@ struct EvolutionChartView: View {
                         let pillAlign: Alignment = active.stepIndex == 0
                             ? .leading
                             : (active.stepIndex == points.count - 1 ? .trailing : .center)
-
-                        // Fin trait vertical reliant la moyenne générale à la note réelle
-                        LineMark(
-                            x: .value("Étape", xPos),
-                            y: .value("Élève", curveAvg),
-                            series: .value("Série", "Connecteur")
-                        )
-                        .foregroundStyle(highlight.opacity(0.45))
-                        .lineStyle(StrokeStyle(lineWidth: 1.3, dash: [3, 3]))
-
-                        LineMark(
-                            x: .value("Étape", xPos),
-                            y: .value("Élève", active.valueOn20),
-                            series: .value("Série", "Connecteur")
-                        )
-                        .foregroundStyle(highlight.opacity(0.45))
-                        .lineStyle(StrokeStyle(lineWidth: 1.3, dash: [3, 3]))
 
                         // Petit repère discret sur la courbe de moyenne à cette date
                         PointMark(
@@ -299,12 +348,29 @@ struct EvolutionChartView: View {
                                 .contentShape(Rectangle())
                                 .gesture(
                                     SpatialTapGesture().onEnded { value in
-                                        handleTap(at: value.location, proxy: proxy, geo: geo)
+                                        handleScrub(at: value.location, proxy: proxy, geo: geo, isTap: true)
                                     }
+                                )
+                                .simultaneousGesture(
+                                    DragGesture(minimumDistance: 6)
+                                        .onChanged { value in
+                                            let dx = abs(value.translation.width)
+                                            let dy = abs(value.translation.height)
+                                            // Laisser le scroll vertical agir si le geste est nettement vertical
+                                            if !isScrubbing && dy > dx { return }
+                                            if !isScrubbing { isScrubbing = true }
+                                            handleScrub(at: value.location, proxy: proxy, geo: geo, isTap: false)
+                                        }
+                                        .onEnded { _ in
+                                            isScrubbing = false
+                                            lastEmittedStep = nil
+                                            lastEmittedGradeId = nil
+                                        }
                                 )
                         }
                     }
                 }
+                .sensoryFeedback(.selection, trigger: hapticTick)
                 .frame(height: height)
 
                 if !gradePoints.isEmpty {
@@ -337,41 +403,46 @@ struct EvolutionChartView: View {
         }
     }
 
-    private func handleTap(at location: CGPoint, proxy: ChartProxy, geo: GeometryProxy) {
+    private func handleScrub(at location: CGPoint, proxy: ChartProxy, geo: GeometryProxy, isTap: Bool) {
         guard let plotFrame = proxy.plotFrame else { return }
         let frame = geo[plotFrame]
         let plotLocation = CGPoint(x: location.x - frame.origin.x, y: location.y - frame.origin.y)
 
-        if !gradePoints.isEmpty {
-            var best: (id: String, dist: CGFloat)?
+        if !gradePoints.isEmpty, let onSelectGrade {
+            var best: (gp: EvolutionGradePoint, dist: CGFloat)?
             for gp in gradePoints {
                 guard let pt = proxy.position(for: (x: Double(gp.index), y: gp.valueOn20)) else { continue }
                 let dx = abs(pt.x - plotLocation.x)
-                let dy = abs(pt.y - plotLocation.y)
-                let dist = hypot(dx, dy)
-                if dx <= 28 && dist <= 44 {
-                    if best == nil || dist < best!.dist {
-                        best = (gp.id, dist)
-                    }
+                let dist = isTap ? hypot(dx, abs(pt.y - plotLocation.y)) : dx
+                if isTap && (dx > 36 || dist > 56) { continue }
+                if best == nil || dist < best!.dist {
+                    best = (gp, dist)
                 }
             }
 
-            if let hit = best {
-                onSelectGrade?(hit.id)
+            if let hit = best?.gp, (isTap || hit.id != lastEmittedGradeId) {
+                if hit.id != selectedGradeId {
+                    hapticTick += 1
+                }
+                lastEmittedGradeId = hit.id
+                onSelectGrade(hit.id)
             }
         } else if let onSelectStepIndex {
-            var best: (idx: Int, dist: CGFloat)?
+            // Magnétisme par date sur la courbe générale
+            var best: (idx: Int, dx: CGFloat)?
             for (idx, point) in points.enumerated() {
                 guard let pt = proxy.position(for: (x: Double(idx), y: point.average)) else { continue }
                 let dx = abs(pt.x - plotLocation.x)
-                if dx <= 32 {
-                    if best == nil || dx < best!.dist {
-                        best = (idx, dx)
-                    }
+                if best == nil || dx < best!.dx {
+                    best = (idx, dx)
                 }
             }
-            if let hit = best {
-                onSelectStepIndex(hit.idx)
+            if let hitIdx = best?.idx, (isTap || hitIdx != lastEmittedStep) {
+                if hitIdx != activeStepIndex && hitIdx != activeGrade?.stepIndex {
+                    hapticTick += 1
+                }
+                lastEmittedStep = hitIdx
+                onSelectStepIndex(hitIdx)
             }
         }
     }

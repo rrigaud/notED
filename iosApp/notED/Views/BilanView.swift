@@ -14,9 +14,11 @@ struct BilanView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     @State private var activeGradeId: String?
+    @State private var chartActiveGradeId: String?
     @State private var pinnedHeaderHeight: CGFloat = 200
     @State private var suppressScrollSync = false
     @State private var unlockTask: Task<Void, Never>?
+    @State private var chartDebounceTask: Task<Void, Never>?
 
     var body: some View {
         let theme = appState.activeTheme
@@ -29,22 +31,27 @@ struct BilanView: View {
 
                 if let summary = appState.currentSummary {
                     let allGrades = appState.chronologicalGrades
+                    let chartTargetId = chartActiveGradeId ?? activeGradeId
                     let activeStepIndex = resolveActiveStepIndex(
                         summary: summary,
                         grades: allGrades,
-                        activeGradeId: activeGradeId
+                        activeGradeId: chartTargetId
                     )
                     let activeGrade = resolveActiveGrade(
-                        summary: summary,
                         grades: allGrades,
-                        activeGradeId: activeGradeId,
+                        activeGradeId: chartTargetId,
                         stepIndex: activeStepIndex
                     )
+
+                    let activeGradeModel = allGrades.first(where: { $0.id == chartTargetId })
+                    let activeHighlightOverride = activeGradeModel.flatMap {
+                        appState.barAccentOverride(forSubjectCode: $0.subjectCode, name: $0.subjectName)
+                    }
 
                     if isWide {
                         // Écran large (iPad / pliable ouvert) : colonne gauche fixe + notes scrollables à droite
                         ScrollViewReader { scrollProxy in
-                            HStack(alignment: .top, spacing: 16) {
+                            HStack(alignment: .top, spacing: 8) {
                                 VStack(spacing: 12) {
                                     radarCard(summary: summary, theme: theme)
                                     statsAndCurveCard(
@@ -53,7 +60,8 @@ struct BilanView: View {
                                         curveHeight: 112,
                                         includeHistogram: true,
                                         activeStepIndex: activeStepIndex,
-                                        activeGrade: activeGrade
+                                        activeGrade: activeGrade,
+                                        highlightOverride: activeHighlightOverride
                                     ) { stepIdx in
                                         scrollToDate(stepIndex: stepIdx, summary: summary, grades: allGrades, proxy: scrollProxy)
                                     }
@@ -68,8 +76,9 @@ struct BilanView: View {
                                         gradesListContent(allGrades: allGrades, theme: theme)
                                         Color.clear.frame(height: 260)
                                     }
+                                    .padding(.leading, 8)
                                     .padding(.trailing, 16)
-                                    .padding(.top, 2)
+                                    .padding(.top, 6)
                                     .padding(.bottom, 24)
                                 }
                                 .coordinateSpace(name: "bilanScroll")
@@ -112,7 +121,8 @@ struct BilanView: View {
                                             curveHeight: 98,
                                             includeHistogram: false,
                                             activeStepIndex: activeStepIndex,
-                                            activeGrade: activeGrade
+                                            activeGrade: activeGrade,
+                                            highlightOverride: activeHighlightOverride
                                         ) { stepIdx in
                                             scrollToDate(stepIndex: stepIdx, summary: summary, grades: allGrades, proxy: scrollProxy)
                                         }
@@ -167,6 +177,7 @@ struct BilanView: View {
 
     private func radarCard(summary: PeriodSummary, theme: NotEdThemeID) -> some View {
         RadarChartView(summary: summary, theme: theme)
+            .equatable()
             .padding(14)
             .notEdCard(theme: theme)
     }
@@ -178,11 +189,10 @@ struct BilanView: View {
         includeHistogram: Bool,
         activeStepIndex: Int?,
         activeGrade: EvolutionActiveGrade?,
+        highlightOverride: Color?,
         onSelectStepIndex: @escaping (Int) -> Void
     ) -> some View {
         let p = theme.palette
-        let isAnnual = appState.selectedPeriodCode == AverageCalculator.shared.ANNUAL_PERIOD_CODE
-        let boundaries = isAnnual ? annualPeriodBoundaries(summary: summary) : []
 
         return VStack(spacing: 6) {
             if let genAvg = summary.generalAverage?.doubleValue {
@@ -203,11 +213,12 @@ struct BilanView: View {
                     points: summary.evolution,
                     theme: theme,
                     height: curveHeight,
-                    periodBoundaries: boundaries,
+                    periodBoundaries: appState.annualPeriodBoundaries,
                     showStaticAveragePoints: false,
                     activeStepIndex: activeStepIndex,
                     activeGrade: activeGrade,
-                    onSelectStepIndex: onSelectStepIndex
+                    onSelectStepIndex: onSelectStepIndex,
+                    highlightOverride: highlightOverride
                 )
             }
 
@@ -232,7 +243,7 @@ struct BilanView: View {
 
         ForEach(Array(allGrades.enumerated()), id: \.element.id) { index, grade in
             let previousPeriod = index > 0 ? allGrades[index - 1].periodCode : nil
-            if isAnnual && grade.periodCode != previousPeriod && !grade.periodShortLabel.isEmpty {
+            if isAnnual && index > 0 && grade.periodCode != previousPeriod && !grade.periodShortLabel.isEmpty {
                 PeriodDividerView(label: grade.periodShortLabel, theme: theme)
             }
             Button {
@@ -241,6 +252,9 @@ struct BilanView: View {
                 TwoLineGradeCard(
                     grade: grade,
                     theme: theme,
+                    subjectIcon: appState.subjectIcon(forCode: grade.subjectCode, name: grade.subjectName),
+                    subjectColor: appState.subjectColor(forCode: grade.subjectCode, name: grade.subjectName).color,
+                    barAccentOverride: appState.barAccentOverride(forSubjectCode: grade.subjectCode, name: grade.subjectName),
                     isHighlighted: grade.id == activeGradeId,
                     isDark: isDark
                 )
@@ -259,21 +273,29 @@ struct BilanView: View {
     }
 
     private func initializeActiveGrade(grades: [ComputedGrade]) {
-        activeGradeId = grades.first?.id
+        let firstId = grades.first?.id
+        activeGradeId = firstId
+        chartActiveGradeId = firstId
     }
 
     private func updateActiveFromScroll(positions: [String: CGFloat], targetY: CGFloat) {
         guard !suppressScrollSync, !positions.isEmpty else { return }
         if let closest = positions.min(by: { abs($0.value - targetY) < abs($1.value - targetY) }),
            closest.key != activeGradeId {
-            withAnimation(.snappy(duration: 0.18)) {
-                activeGradeId = closest.key
+            let newId = closest.key
+            activeGradeId = newId
+
+            // Anti-rebond (55 ms) pour la courbe : évite d'empiler 15 animations de zoom Y lors d'un flick rapide
+            chartDebounceTask?.cancel()
+            chartDebounceTask = Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 55_000_000)
+                guard !Task.isCancelled else { return }
+                chartActiveGradeId = newId
             }
         }
     }
 
     private func resolveActiveGrade(
-        summary: PeriodSummary,
         grades: [ComputedGrade],
         activeGradeId: String?,
         stepIndex: Int?
@@ -304,14 +326,7 @@ struct BilanView: View {
               let grade = grades.first(where: { $0.id == activeId }) else {
             return summary.evolution.count - 1
         }
-        if let exact = summary.evolution.firstIndex(where: { $0.date == grade.date }) {
-            return exact
-        }
-        // Repli sur la dernière date de la courbe ≤ date de la note (ex. note non comptée / absente)
-        if let earlier = summary.evolution.lastIndex(where: { $0.date <= grade.date }) {
-            return earlier
-        }
-        return 0
+        return appState.stepIndex(forDate: grade.date)
     }
 
     private func scrollToDate(
@@ -328,52 +343,40 @@ struct BilanView: View {
         }
         suppressScrollSync = true
         unlockTask?.cancel()
-        withAnimation(.snappy(duration: 0.24)) {
-            activeGradeId = match.id
+        chartDebounceTask?.cancel()
+        activeGradeId = match.id
+        chartActiveGradeId = match.id
+        withAnimation(.snappy(duration: 0.16)) {
             proxy.scrollTo(match.id, anchor: .top)
         }
         unlockTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 500_000_000)
+            try? await Task.sleep(nanoseconds: 380_000_000)
             suppressScrollSync = false
         }
-    }
-
-    private func annualPeriodBoundaries(summary: PeriodSummary) -> [EvolutionPeriodBoundary] {
-        var periodByDate: [String: (code: String, label: String)] = [:]
-        let grades = summary.subjects.flatMap { $0.grades }
-            .filter { $0.isCountedInAverage }
-            .sorted { ($0.date, $0.id) < ($1.date, $1.id) }
-        for g in grades {
-            periodByDate[g.date] = (g.periodCode, g.periodShortLabel)
-        }
-
-        var boundaries: [EvolutionPeriodBoundary] = []
-        var prevCode: String?
-        for (idx, pt) in summary.evolution.enumerated() {
-            guard let info = periodByDate[pt.date], !info.code.isEmpty else { continue }
-            if let prev = prevCode, info.code != prev, !info.label.isEmpty {
-                boundaries.append(EvolutionPeriodBoundary(x: Double(idx) - 0.5, label: info.label))
-            }
-            prevCode = info.code
-        }
-        return boundaries
     }
 }
 
 struct TwoLineGradeCard: View {
     let grade: ComputedGrade
     let theme: NotEdThemeID
+    let subjectIcon: SubjectIconChoice
+    let subjectColor: Color
+    let barAccentOverride: Color?
     var isHighlighted: Bool = false
     var isDark: Bool = false
 
     var body: some View {
         let p = theme.palette
-        let highlight = theme.selectionHighlightColor
+        let highlight = barAccentOverride ?? theme.selectionHighlightColor
         let isNonCounted = grade.isHiddenNonCounted
         let showsNoBar = grade.isExcludedStatus || grade.valueOn20 == nil
         VStack(alignment: .leading, spacing: 4) {
-            // Ligne 1 : Matière (coef X) à gauche · badge éventuel + date à droite
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
+            // Ligne 1 : Icône + Matière (coef X) à gauche · badge éventuel + date à droite
+            HStack(alignment: .center, spacing: 6) {
+                SubjectIconGlyph(icon: subjectIcon, size: 11)
+                    .foregroundStyle(.white)
+                    .frame(width: 22, height: 22)
+                    .background(Circle().fill(subjectColor))
                 (Text(grade.subjectName).fontWeight(.semibold).foregroundStyle(p.text)
                  + Text(" (coef \(NumberFormatters.coef(grade.subjectCoefficient)))").foregroundStyle(p.muted))
                     .font(theme.uiFont(size: 13))
@@ -435,7 +438,7 @@ struct TwoLineGradeCard: View {
             }
             .padding(.top, 4)
         } else {
-            let rawVal = GradeParser.shared.parseNumber(raw: grade.rawValue)?.doubleValue ?? (grade.valueOn20?.doubleValue ?? 0)
+            let rawVal = grade.fastRawValue
             let outOf = grade.outOf > 0 ? grade.outOf : 20
             let clsRaw = grade.classAverageOn20.map { ($0.doubleValue / 20.0) * outOf }
             let minRaw = grade.classMinOn20.map { ($0.doubleValue / 20.0) * outOf }
@@ -447,9 +450,10 @@ struct TwoLineGradeCard: View {
                 classAverage: clsRaw,
                 classMin: minRaw,
                 classMax: maxRaw,
-                size: .normal,
+                size: .compact,
                 isAverage: false,
-                theme: theme
+                theme: theme,
+                accentOverride: barAccentOverride
             )
         }
     }

@@ -37,9 +37,11 @@ struct SubjectsView: View {
                             SubjectDetailView(
                                 subject: subject,
                                 periodShortLabel: periodLabel,
+                                isAnnual: appState.selectedPeriodCode == AverageCalculator.shared.ANNUAL_PERIOD_CODE,
+                                showNonSignificant: appState.showNonSignificant,
                                 embedBackground: false
                             )
-                            .id("\(subject.code)_\(appState.selectedPeriodCode)")
+                            .id("\(subject.code)_\(appState.selectedPeriodCode)_\(appState.showNonSignificant)")
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                         } else {
                             Text("Sélectionne une matière")
@@ -58,9 +60,11 @@ struct SubjectsView: View {
                             SubjectDetailView(
                                 subject: subject,
                                 periodShortLabel: periodLabel,
+                                isAnnual: appState.selectedPeriodCode == AverageCalculator.shared.ANNUAL_PERIOD_CODE,
+                                showNonSignificant: appState.showNonSignificant,
                                 embedBackground: false
                             )
-                            .id("\(subject.code)_\(appState.selectedPeriodCode)")
+                            .id("\(subject.code)_\(appState.selectedPeriodCode)_\(appState.showNonSignificant)")
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                         } else {
                             Spacer()
@@ -233,7 +237,8 @@ struct SubjectsView: View {
                     classMax: subject.classMax?.doubleValue,
                     size: .compact,
                     isAverage: true,
-                    theme: theme
+                    theme: theme,
+                    accentOverride: appState.barAccentOverride(forSubjectCode: subject.code, name: subject.name)
                 )
             }
         }
@@ -248,45 +253,68 @@ struct SubjectDetailView: View {
     @Environment(\.colorScheme) private var colorScheme
     let subject: ComputedSubject
     let periodShortLabel: String
-    var embedBackground: Bool = true
+    let isAnnual: Bool
+    let embedBackground: Bool
+
+    // Données précalculées une seule fois par matière/période (0 appel Kotlin pendant le scroll 120 Hz)
+    private let grades: [ComputedGrade]
+    private let evolutionPoints: [EvolutionPoint]
+    private let gradePoints: [EvolutionGradePoint]
+    private let periodBoundaries: [EvolutionPeriodBoundary]
 
     @State private var activeGradeId: String?
     @State private var suppressScrollSync = false
     @State private var unlockTask: Task<Void, Never>?
 
-    var body: some View {
-        let theme = appState.activeTheme
-        let p = theme.palette
-        let isAnnual = appState.selectedPeriodCode == AverageCalculator.shared.ANNUAL_PERIOD_CODE
-        let grades = subject.grades
-            .filter { appState.showNonSignificant || !$0.isHiddenNonCounted }
+    init(
+        subject: ComputedSubject,
+        periodShortLabel: String,
+        isAnnual: Bool,
+        showNonSignificant: Bool,
+        embedBackground: Bool = true
+    ) {
+        self.subject = subject
+        self.periodShortLabel = periodShortLabel
+        self.isAnnual = isAnnual
+        self.embedBackground = embedBackground
+
+        self.grades = subject.grades
+            .filter { showNonSignificant || !$0.isHiddenNonCounted }
             .sorted { ($0.date, $0.id) > ($1.date, $1.id) }
-        let evolutionPoints = AverageCalculator.shared.computeSubjectEvolution(subject: subject)
+        self.evolutionPoints = AverageCalculator.shared.computeSubjectEvolution(subject: subject)
+
         let countedChrono = subject.grades
             .filter { $0.isCountedInAverage }
             .sorted { ($0.date, $0.id) < ($1.date, $1.id) }
-        let gradePoints: [EvolutionGradePoint] = countedChrono.enumerated().compactMap { idx, g in
+        self.gradePoints = countedChrono.enumerated().compactMap { idx, g in
             guard let v = g.valueOn20?.doubleValue else { return nil }
             return EvolutionGradePoint(
                 id: g.id,
                 index: idx,
                 valueOn20: v,
                 coefficient: g.coefficient,
-                label: NumberFormatters.french(v, maxDecimals: 2)
+                label: NumberFormatters.french(v, maxDecimals: 2),
+                date: g.date
             )
         }
-        let periodBoundaries: [EvolutionPeriodBoundary] = {
-            guard isAnnual else { return [] }
-            var result: [EvolutionPeriodBoundary] = []
+        if isAnnual {
+            var boundaries: [EvolutionPeriodBoundary] = []
             for idx in 1..<countedChrono.count {
                 let prev = countedChrono[idx - 1]
                 let curr = countedChrono[idx]
                 if curr.periodCode != prev.periodCode && !curr.periodShortLabel.isEmpty {
-                    result.append(EvolutionPeriodBoundary(x: Double(idx) - 0.5, label: curr.periodShortLabel))
+                    boundaries.append(EvolutionPeriodBoundary(x: Double(idx) - 0.5, label: curr.periodShortLabel))
                 }
             }
-            return result
-        }()
+            self.periodBoundaries = boundaries
+        } else {
+            self.periodBoundaries = []
+        }
+    }
+
+    var body: some View {
+        let theme = appState.activeTheme
+        let p = theme.palette
 
         ScrollViewReader { scrollProxy in
             VStack(spacing: 0) {
@@ -320,7 +348,8 @@ struct SubjectDetailView: View {
                             classMax: subject.classMax?.doubleValue,
                             size: .hero,
                             isAverage: true,
-                            theme: theme
+                            theme: theme,
+                            accentOverride: appState.barAccentOverride(forSubjectCode: subject.code, name: subject.name)
                         )
                     }
 
@@ -335,7 +364,8 @@ struct SubjectDetailView: View {
                             selectedGradeId: activeGradeId,
                             onSelectGrade: { hitId in
                                 selectAndScroll(id: hitId, proxy: scrollProxy)
-                            }
+                            },
+                            highlightOverride: appState.barAccentOverride(forSubjectCode: subject.code, name: subject.name)
                         )
                     }
                 }
@@ -350,7 +380,7 @@ struct SubjectDetailView: View {
                     LazyVStack(alignment: .leading, spacing: 10) {
                         ForEach(Array(grades.enumerated()), id: \.element.id) { index, grade in
                             let previousPeriod = index > 0 ? grades[index - 1].periodCode : nil
-                            if isAnnual && grade.periodCode != previousPeriod && !grade.periodShortLabel.isEmpty {
+                            if isAnnual && index > 0 && grade.periodCode != previousPeriod && !grade.periodShortLabel.isEmpty {
                                 PeriodDividerView(label: grade.periodShortLabel, theme: theme)
                             }
                             evaluationCard(
@@ -386,9 +416,7 @@ struct SubjectDetailView: View {
                     let targetY: CGFloat = 14
                     if let closest = positions.min(by: { abs($0.value - targetY) < abs($1.value - targetY) }),
                        closest.key != activeGradeId {
-                        withAnimation(.snappy(duration: 0.18)) {
-                            activeGradeId = closest.key
-                        }
+                        activeGradeId = closest.key
                     }
                 }
             }
@@ -420,12 +448,12 @@ struct SubjectDetailView: View {
     private func selectAndScroll(id: String, proxy: ScrollViewProxy) {
         suppressScrollSync = true
         unlockTask?.cancel()
-        withAnimation(.snappy(duration: 0.24)) {
+        withAnimation(.snappy(duration: 0.18)) {
             activeGradeId = id
             proxy.scrollTo(id, anchor: .top)
         }
         unlockTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 500_000_000)
+            try? await Task.sleep(nanoseconds: 380_000_000)
             suppressScrollSync = false
         }
     }
@@ -433,12 +461,18 @@ struct SubjectDetailView: View {
     private func evaluationCard(grade: ComputedGrade, isHighlighted: Bool, theme: NotEdThemeID) -> some View {
         let p = theme.palette
         let isDark = (theme.preferredColorScheme ?? colorScheme) == .dark
-        let highlight = theme.selectionHighlightColor
+        let highlight = appState.barAccentOverride(forSubjectCode: grade.subjectCode, name: grade.subjectName) ?? theme.selectionHighlightColor
         let isSpecialStatus = grade.isOfficialSpecialStatus
         let isNonCounted = grade.isHiddenNonCounted
         let showsNoBar = grade.isExcludedStatus || grade.valueOn20 == nil
+        let icon = appState.subjectIcon(forCode: grade.subjectCode, name: grade.subjectName)
+        let subjectColor = appState.subjectColor(forCode: grade.subjectCode, name: grade.subjectName).color
         return VStack(alignment: .leading, spacing: 2) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
+            HStack(alignment: .center, spacing: 6) {
+                SubjectIconGlyph(icon: icon, size: 11)
+                    .foregroundStyle(.white)
+                    .frame(width: 22, height: 22)
+                    .background(Circle().fill(subjectColor))
                 (Text(grade.title).fontWeight(.semibold).foregroundStyle(p.text)
                  + Text(" (coef \(NumberFormatters.coef(grade.coefficient)))").foregroundStyle(p.muted))
                     .font(theme.uiFont(size: 13))
@@ -466,7 +500,7 @@ struct SubjectDetailView: View {
                 }
                 .padding(.top, 4)
             } else {
-                let rawVal = GradeParser.shared.parseNumber(raw: grade.rawValue)?.doubleValue ?? (grade.valueOn20?.doubleValue ?? 0)
+                let rawVal = grade.fastRawValue
                 let outOf = grade.outOf > 0 ? grade.outOf : 20
                 let clsRaw = grade.classAverageOn20.map { ($0.doubleValue / 20.0) * outOf }
                 let minRaw = grade.classMinOn20.map { ($0.doubleValue / 20.0) * outOf }
@@ -478,9 +512,10 @@ struct SubjectDetailView: View {
                     classAverage: clsRaw,
                     classMin: minRaw,
                     classMax: maxRaw,
-                    size: .normal,
+                    size: .compact,
                     isAverage: false,
-                    theme: theme
+                    theme: theme,
+                    accentOverride: appState.barAccentOverride(forSubjectCode: grade.subjectCode, name: grade.subjectName)
                 )
             }
         }

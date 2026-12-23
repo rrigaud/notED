@@ -53,10 +53,16 @@ final class AppState: ObservableObject {
     @Published var lastSyncedAt: Date?
     @Published var allPeriodOptions: [PeriodOption] = []
     @Published var hiddenPeriodCodes: Set<String> = []
-    @Published var selectedPeriodCode: String = AverageCalculator.shared.ANNUAL_PERIOD_CODE
+    @Published var selectedPeriodCode: String = AverageCalculator.shared.ANNUAL_PERIOD_CODE {
+        didSet {
+            guard oldValue != selectedPeriodCode, !isApplyingNotesEntry else { return }
+            recomputePeriodSummary()
+        }
+    }
     @Published var showNonSignificant = false {
         didSet {
             UserDefaults.standard.set(showNonSignificant, forKey: showNonSignificantDefaultsKey)
+            recomputeFilteredGrades()
         }
     }
     @Published var subjectPillMode: SubjectPillDisplayMode = .iconAndText {
@@ -64,9 +70,25 @@ final class AppState: ObservableObject {
             UserDefaults.standard.set(subjectPillMode.rawValue, forKey: subjectPillModeDefaultsKey)
         }
     }
+    @Published var progressBarColorMode: ProgressBarColorMode = .subject {
+        didSet {
+            UserDefaults.standard.set(progressBarColorMode.rawValue, forKey: progressBarColorModeDefaultsKey)
+        }
+    }
     @Published var customSubjectOrder: [String] = []
     @Published var subjectIconOverrides: [String: String] = [:]
     @Published var subjectColorOverrides: [String: String] = [:]
+
+    // Cache des données calculées (évite de rappeler Kotlin/Native pendant le scroll 120 Hz)
+    @Published private(set) var currentSummary: PeriodSummary?
+    @Published private(set) var periodComparisonBars: [PeriodBarEntry] = []
+    @Published private(set) var shouldShowPeriodHistogram: Bool = false
+    @Published private(set) var sortedSubjects: [ComputedSubject] = []
+    @Published private(set) var chronologicalGrades: [ComputedGrade] = []
+    @Published private(set) var annualPeriodBoundaries: [EvolutionPeriodBoundary] = []
+    private var evolutionStepIndexByDate: [String: Int] = [:]
+    private var allPeriodGradesChrono: [ComputedGrade] = []
+    private var isApplyingNotesEntry = false
 
     /// Périodes effectivement affichées dans le sélecteur global en haut des pages.
     var periodOptions: [PeriodOption] {
@@ -92,8 +114,11 @@ final class AppState: ObservableObject {
         let visibleOptions = periodOptions
         if !visibleOptions.contains(where: { $0.code == selectedPeriodCode }),
            let fallback = visibleOptions.last?.code ?? visibleOptions.first?.code {
+            isApplyingNotesEntry = true
             selectedPeriodCode = fallback
+            isApplyingNotesEntry = false
         }
+        recomputeAllDerivedData()
     }
 
     // Simulateur « Et si… »
@@ -121,6 +146,7 @@ final class AppState: ObservableObject {
     private let themeDefaultsKey = "noted.selectedTheme"
     private let showNonSignificantDefaultsKey = "noted.showNonSignificant"
     private let subjectPillModeDefaultsKey = "noted.subjectPillMode"
+    private let progressBarColorModeDefaultsKey = "noted.progressBarColorMode"
     private let subjectOrderDefaultsKey = "noted.subjectOrder"
     private let subjectIconsDefaultsKey = "noted.subjectIcons"
     private let subjectColorsDefaultsKey = "noted.subjectColors"
@@ -149,6 +175,10 @@ final class AppState: ObservableObject {
         if let storedMode = UserDefaults.standard.string(forKey: subjectPillModeDefaultsKey),
            let parsedMode = SubjectPillDisplayMode(rawValue: storedMode) {
             self.subjectPillMode = parsedMode
+        }
+        if let storedBarMode = UserDefaults.standard.string(forKey: progressBarColorModeDefaultsKey),
+           let parsedBarMode = ProgressBarColorMode(rawValue: storedBarMode) {
+            self.progressBarColorMode = parsedBarMode
         }
         if let storedOrder = UserDefaults.standard.stringArray(forKey: subjectOrderDefaultsKey) {
             self.customSubjectOrder = storedOrder
@@ -340,6 +370,14 @@ final class AppState: ObservableObject {
         focusedSubjectCode = nil
         focusedGradeId = nil
         activeChallenge = nil
+        currentSummary = nil
+        periodComparisonBars = []
+        shouldShowPeriodHistogram = false
+        sortedSubjects = []
+        chronologicalGrades = []
+        annualPeriodBoundaries = []
+        evolutionStepIndexByDate = [:]
+        allPeriodGradesChrono = []
         activeTab = .bilan
         if clearError {
             errorMessage = nil
@@ -347,6 +385,9 @@ final class AppState: ObservableObject {
     }
 
     private func applyNotesEntry(_ entry: CachedNotesEntry) {
+        isApplyingNotesEntry = true
+        defer { isApplyingNotesEntry = false }
+
         notesPayload = entry.payload
         rawNotesJson = entry.rawJson
         lastSyncedAt = Date(timeIntervalSince1970: Double(entry.syncedAtEpochMillis) / 1000.0)
@@ -384,6 +425,8 @@ final class AppState: ObservableObject {
             hasAutoSelectedPeriod = true
         }
 
+        recomputeAllDerivedData()
+
         if let firstSubject = currentSummary?.subjects.first {
             if simSubjectCode.isEmpty { simSubjectCode = firstSubject.code }
             if goalSubjectCode.isEmpty { goalSubjectCode = firstSubject.code }
@@ -410,7 +453,7 @@ final class AppState: ObservableObject {
         return matches.max(by: { $0.start < $1.start })?.code
     }
 
-    // MARK: - Données calculées
+    // MARK: - Données calculées (mises en cache)
 
     /// Codes des périodes réelles (hors `Année`) actuellement activées dans Réglages → Périodes.
     private var activeRealPeriodCodes: Set<String> {
@@ -420,19 +463,17 @@ final class AppState: ObservableObject {
         return Set(codes)
     }
 
-    var currentSummary: PeriodSummary? {
-        guard let payload = notesPayload else { return nil }
-        let included = activeRealPeriodCodes
-        return AverageCalculator.shared.computePeriod(
-            payload: payload,
-            periodCode: selectedPeriodCode,
-            simulatedGrades: [],
-            includedPeriodCodes: included.isEmpty ? nil : included
-        )
+    private func recomputeAllDerivedData() {
+        recomputePeriodComparison()
+        recomputePeriodSummary()
     }
 
-    var periodComparisonBars: [PeriodBarEntry] {
-        guard let payload = notesPayload else { return [] }
+    private func recomputePeriodComparison() {
+        guard let payload = notesPayload else {
+            periodComparisonBars = []
+            shouldShowPeriodHistogram = false
+            return
+        }
         let included = activeRealPeriodCodes
         var bars = AverageCalculator.shared.computePeriodComparison(
             payload: payload,
@@ -455,29 +496,63 @@ final class AppState: ObservableObject {
                 )
             }
         }
-        return bars
+        periodComparisonBars = bars
+        updateHistogramVisibility()
     }
 
-    var shouldShowPeriodHistogram: Bool {
-        guard let firstCode = periodOptions.first?.code else { return false }
+    private func updateHistogramVisibility() {
+        guard let firstCode = periodOptions.first?.code else {
+            shouldShowPeriodHistogram = false
+            return
+        }
         let realBarsCount = periodComparisonBars.filter { $0.periodCode != AverageCalculator.shared.ANNUAL_PERIOD_CODE }.count
-        return selectedPeriodCode != firstCode && realBarsCount >= 2
+        shouldShowPeriodHistogram = selectedPeriodCode != firstCode && realBarsCount >= 2
     }
 
-    var sortedSubjects: [ComputedSubject] {
+    private func recomputePeriodSummary() {
+        guard let payload = notesPayload else {
+            currentSummary = nil
+            sortedSubjects = []
+            allPeriodGradesChrono = []
+            chronologicalGrades = []
+            annualPeriodBoundaries = []
+            evolutionStepIndexByDate = [:]
+            shouldShowPeriodHistogram = false
+            return
+        }
+        let included = activeRealPeriodCodes
+        let summary = AverageCalculator.shared.computePeriod(
+            payload: payload,
+            periodCode: selectedPeriodCode,
+            simulatedGrades: [],
+            includedPeriodCodes: included.isEmpty ? nil : included
+        )
+        currentSummary = summary
+        allPeriodGradesChrono = AverageCalculator.shared.allChronologicalGrades(summary: summary)
+        recomputeFilteredGrades()
+        recomputeSortedSubjects()
+        recomputeEvolutionLookups(summary: summary)
+        updateHistogramVisibility()
+    }
+
+    private func recomputeFilteredGrades() {
+        chronologicalGrades = allPeriodGradesChrono.filter { showNonSignificant || !$0.isHiddenNonCounted }
+    }
+
+    private func recomputeSortedSubjects() {
         let subjects = currentSummary?.subjects ?? []
         if customSubjectOrder.isEmpty {
-            // Défaut tant que l'utilisateur n'a pas réordonné : coefficients décroissants puis A-Z
-            return subjects.sorted { lhs, rhs in
+            sortedSubjects = subjects.sorted { lhs, rhs in
                 if lhs.coefficient != rhs.coefficient {
                     return lhs.coefficient > rhs.coefficient
                 }
                 return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
             }
+            return
         }
 
         let indexByCode = Dictionary(uniqueKeysWithValues: customSubjectOrder.enumerated().map { ($1, $0) })
-        return subjects.sorted { lhs, rhs in
+        sortedSubjects = subjects.sorted { lhs, rhs in
             let li = indexByCode[lhs.code] ?? Int.max
             let ri = indexByCode[rhs.code] ?? Int.max
             if li != ri {
@@ -485,6 +560,49 @@ final class AppState: ObservableObject {
             }
             return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
         }
+    }
+
+    private func recomputeEvolutionLookups(summary: PeriodSummary) {
+        var stepByDate: [String: Int] = [:]
+        for (idx, pt) in summary.evolution.enumerated() {
+            if stepByDate[pt.date] == nil {
+                stepByDate[pt.date] = idx
+            }
+        }
+        evolutionStepIndexByDate = stepByDate
+
+        guard selectedPeriodCode == AverageCalculator.shared.ANNUAL_PERIOD_CODE else {
+            annualPeriodBoundaries = []
+            return
+        }
+
+        var periodByDate: [String: (code: String, label: String)] = [:]
+        let counted = summary.subjects.flatMap { $0.grades }
+            .filter { $0.isCountedInAverage }
+            .sorted { ($0.date, $0.id) < ($1.date, $1.id) }
+        for g in counted {
+            periodByDate[g.date] = (g.periodCode, g.periodShortLabel)
+        }
+
+        var boundaries: [EvolutionPeriodBoundary] = []
+        var prevCode: String?
+        for (idx, pt) in summary.evolution.enumerated() {
+            guard let info = periodByDate[pt.date], !info.code.isEmpty else { continue }
+            if let prev = prevCode, info.code != prev, !info.label.isEmpty {
+                boundaries.append(EvolutionPeriodBoundary(x: Double(idx) - 0.5, label: info.label))
+            }
+            prevCode = info.code
+        }
+        annualPeriodBoundaries = boundaries
+    }
+
+    /// Recherche O(1) de l'index de courbe pour une date donnée (avec repli sur la date précédente).
+    func stepIndex(forDate date: String) -> Int? {
+        if let exact = evolutionStepIndexByDate[date] {
+            return exact
+        }
+        guard let evo = currentSummary?.evolution, !evo.isEmpty else { return nil }
+        return evo.lastIndex(where: { $0.date <= date }) ?? 0
     }
 
     func moveSubject(code: String, direction: Int) {
@@ -495,6 +613,7 @@ final class AppState: ObservableObject {
         order.swapAt(idx, target)
         customSubjectOrder = order
         UserDefaults.standard.set(order, forKey: subjectOrderDefaultsKey)
+        recomputeSortedSubjects()
     }
 
     func sortSubjectsAlphabetically() {
@@ -503,6 +622,7 @@ final class AppState: ObservableObject {
             .map(\.code)
         customSubjectOrder = order
         UserDefaults.standard.set(order, forKey: subjectOrderDefaultsKey)
+        recomputeSortedSubjects()
     }
 
     func sortSubjectsByCoefficientDescending() {
@@ -516,14 +636,19 @@ final class AppState: ObservableObject {
             .map(\.code)
         customSubjectOrder = order
         UserDefaults.standard.set(order, forKey: subjectOrderDefaultsKey)
+        recomputeSortedSubjects()
     }
 
     func subjectIcon(for subject: ComputedSubject) -> SubjectIconChoice {
-        if let raw = subjectIconOverrides[subject.code],
+        subjectIcon(forCode: subject.code, name: subject.name)
+    }
+
+    func subjectIcon(forCode code: String, name: String) -> SubjectIconChoice {
+        if let raw = subjectIconOverrides[code],
            let stored = SubjectIconChoice.fromStorage(raw) {
             return stored
         }
-        return SubjectIconCatalog.defaultIcon(code: subject.code, name: subject.name)
+        return SubjectIconCatalog.defaultIcon(code: code, name: name)
     }
 
     func setSubjectIcon(code: String, icon: SubjectIconChoice) {
@@ -532,22 +657,26 @@ final class AppState: ObservableObject {
     }
 
     func subjectColor(for subject: ComputedSubject) -> SubjectPaletteColor {
-        if let colorId = subjectColorOverrides[subject.code],
+        subjectColor(forCode: subject.code, name: subject.name)
+    }
+
+    func subjectColor(forCode code: String, name: String) -> SubjectPaletteColor {
+        if let colorId = subjectColorOverrides[code],
            let stored = SubjectIconCatalog.color(id: colorId) {
             return stored
         }
-        return SubjectIconCatalog.defaultColor(code: subject.code, name: subject.name)
+        return SubjectIconCatalog.defaultColor(code: code, name: name)
+    }
+
+    /// Couleur d'accent à appliquer à une barre de progression (ou `nil` pour suivre le thème).
+    func barAccentOverride(forSubjectCode code: String, name: String) -> Color? {
+        guard progressBarColorMode == .subject else { return nil }
+        return subjectColor(forCode: code, name: name).color
     }
 
     func setSubjectColor(code: String, colorId: String) {
         subjectColorOverrides[code] = colorId
         UserDefaults.standard.set(subjectColorOverrides, forKey: subjectColorsDefaultsKey)
-    }
-
-    var chronologicalGrades: [ComputedGrade] {
-        guard let summary = currentSummary else { return [] }
-        return AverageCalculator.shared.allChronologicalGrades(summary: summary)
-            .filter { showNonSignificant || !$0.isHiddenNonCounted }
     }
 
     var simulationComparison: SimulationComparison? {

@@ -1,9 +1,17 @@
 import SwiftUI
 import NotEdShared
 
-struct RadarChartView: View {
+struct RadarChartView: View, Equatable {
     let summary: PeriodSummary
     let theme: NotEdThemeID
+
+    static func == (lhs: RadarChartView, rhs: RadarChartView) -> Bool {
+        lhs.theme == rhs.theme
+            && lhs.summary.periodCode == rhs.summary.periodCode
+            && lhs.summary.generalAverage?.doubleValue == rhs.summary.generalAverage?.doubleValue
+            && lhs.summary.classGeneralAverage?.doubleValue == rhs.summary.classGeneralAverage?.doubleValue
+            && lhs.summary.subjects.count == rhs.summary.subjects.count
+    }
 
     private var subjects: [ComputedSubject] {
         Array(summary.subjects.filter { $0.average != nil }.prefix(14))

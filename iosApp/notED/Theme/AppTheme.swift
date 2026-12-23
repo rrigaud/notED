@@ -58,6 +58,19 @@ extension ComputedGrade {
     var isHiddenNonCounted: Bool {
         !isCountedInAverage && !isOfficialSpecialStatus
     }
+
+    /// Parseur Swift pur rapide (évite les allers-retours Kotlin `GradeParser` dans le scroll 120 Hz).
+    var fastRawValue: Double {
+        let cleaned = rawValue
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "\u{00A0}", with: "")
+            .replacingOccurrences(of: " ", with: "")
+            .replacingOccurrences(of: ",", with: ".")
+        if let parsed = Double(cleaned), parsed.isFinite {
+            return parsed
+        }
+        return valueOn20?.doubleValue ?? 0
+    }
 }
 
 enum NotEdThemeID: String, CaseIterable, Identifiable {

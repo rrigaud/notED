@@ -19,6 +19,7 @@ struct BubbleGradeBar: View {
     let size: BubbleBarSize
     let isAverage: Bool
     let theme: NotEdThemeID
+    var accentOverride: Color? = nil
 
     private var safeOutOf: Double { outOf > 0 ? outOf : 20 }
 
@@ -100,6 +101,8 @@ struct BubbleGradeBar: View {
 
     var body: some View {
         let p = theme.palette
+        let barAccent = accentOverride ?? p.accent
+        let barAccentSoft = accentOverride.map { $0.opacity(0.32) } ?? p.accentSoft
         let formattedValue = isAverage || size == .hero
             ? NumberFormatters.french2(value)
             : NumberFormatters.french(value, maxDecimals: 2)
@@ -131,7 +134,7 @@ struct BubbleGradeBar: View {
                         .background {
                             if p.isHighlighter {
                                 HighlighterStroke()
-                                    .fill(p.accentSoft)
+                                    .fill(barAccentSoft)
                                     .rotationEffect(.degrees(-1.6))
                             } else if p.isHandDrawn {
                                 Color.clear
@@ -143,18 +146,18 @@ struct BubbleGradeBar: View {
                         .overlay {
                             if p.isHandDrawn {
                                 HandDrawnLoop()
-                                    .stroke(p.accent, style: StrokeStyle(lineWidth: size == .hero ? 2.4 : 2.0, lineCap: .round, lineJoin: .round))
+                                    .stroke(barAccent, style: StrokeStyle(lineWidth: size == .hero ? 2.4 : 2.0, lineCap: .round, lineJoin: .round))
                                     .padding(.horizontal, -2)
                                     .padding(.vertical, -2)
                             } else if !p.isHighlighter {
                                 RoundedRectangle(cornerRadius: p.isRetro ? 4 : 8, style: .continuous)
-                                    .stroke(p.accent, lineWidth: 1.8)
+                                    .stroke(barAccent, lineWidth: 1.8)
                             }
                         }
                         .rotationEffect(.degrees(p.isHandDrawn ? -2.0 : (p.isHighlighter ? -1.0 : 0)))
 
                     BubblePointer()
-                        .fill(p.accent)
+                        .fill(barAccent)
                         .frame(width: 8, height: 5)
                 }
                 .position(x: bubbleX, y: size == .hero ? 21 : 15)
@@ -168,7 +171,7 @@ struct BubbleGradeBar: View {
                 // Remplissage élève jusqu'au centre exact de la bulle
                 if fillWidth > 0 {
                     Capsule()
-                        .fill(p.accent)
+                        .fill(barAccent)
                         .frame(width: max(barHeight, fillWidth), height: barHeight)
                         .offset(x: trackPad, y: rowCenterY - barHeight / 2)
                 }
