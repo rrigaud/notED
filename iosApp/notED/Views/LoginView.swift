@@ -25,13 +25,49 @@ struct LoginView: View {
                 VStack(spacing: 24) {
                     Spacer(minLength: 36)
 
-                    // Logo notED
-                    VStack(spacing: 8) {
+                    // Logo notED + 3 atouts clés
+                    VStack(spacing: 14) {
                         NotEdLogoView(theme: theme, size: 44)
-                        Text("Tes notes et moyennes EcoleDirecte, en un coup d’œil.")
-                            .font(theme.uiFont(size: 15))
-                            .foregroundStyle(p.muted)
-                            .multilineTextAlignment(.center)
+
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack(alignment: .center, spacing: 10) {
+                                Text("19")
+                                    .font(theme.numberFont(size: 12, weight: .bold))
+                                    .foregroundStyle(p.accent)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 2)
+                                    .overlay {
+                                        HandDrawnLoop()
+                                            .stroke(p.accent, style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
+                                            .padding(.horizontal, -2)
+                                            .padding(.vertical, -2)
+                                    }
+                                    .rotationEffect(.degrees(-2.5))
+                                    .frame(width: 28, height: 24)
+                                Text("Tes notes et moyennes EcoleDirecte, en un coup d’œil.")
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+
+                            HStack(alignment: .center, spacing: 10) {
+                                Image(systemName: "chart.line.uptrend.xyaxis")
+                                    .font(.system(size: 17, weight: .semibold))
+                                    .foregroundStyle(p.accent)
+                                    .frame(width: 28, height: 24)
+                                Text("Graphiques intuitifs et dynamiques.")
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+
+                            HStack(alignment: .center, spacing: 10) {
+                                Image(systemName: "paintpalette")
+                                    .font(.system(size: 17, weight: .semibold))
+                                    .foregroundStyle(p.accent)
+                                    .frame(width: 28, height: 24)
+                                Text("Personnalisation avancée (icônes, couleurs…).")
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        .font(theme.uiFont(size: 14))
+                        .foregroundStyle(p.muted)
                     }
 
                     // Formulaire sobre
@@ -142,12 +178,10 @@ struct LoginView: View {
                     .disabled(identifier.trimmingCharacters(in: .whitespaces).isEmpty || password.isEmpty || appState.isLoading)
                     .opacity((identifier.isEmpty || password.isEmpty) ? 0.55 : 1)
 
-                    // Garanties sobres et rassurantes
-                    VStack(spacing: 8) {
-                        HStack(spacing: 16) {
-                            Label("Sans pub", systemImage: "slash.circle")
-                            Label("100 % sur l’appareil", systemImage: "lock.shield")
-                        }
+                    // Garanties sobres et rassurantes (alignées l'une sous l'autre)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Label("Sans pub", systemImage: "slash.circle")
+                        Label("100 % sur l’appareil", systemImage: "lock.shield")
                         if let repoURL = URL(string: "https://github.com/rrigaud/notED") {
                             Link(destination: repoURL) {
                                 Label("Code source libre (MIT)", systemImage: "chevron.left.forwardslash.chevron.right")
