@@ -1,0 +1,35 @@
+{
+  "identifier" : "E73DDD49-0000-4000-8000-000000000001",
+  "nonRenewingSubscriptions" : [
+
+  ],
+  "products" : [
+    {
+      "displayPrice" : "0.99",
+      "familyShareable" : true,
+      "internalID" : "1000000001",
+      "localizations" : [
+        {
+          "description" : "Simulateur Et si…, calculateur d'objectifs et thèmes créatifs à vie.",
+          "displayName" : "notED Pack Pro",
+          "locale" : "fr_FR"
+        }
+      ],
+      "productID" : "noted_pro_lifetime",
+      "referenceName" : "notED Pack Pro",
+      "type" : "NonConsumable"
+    }
+  ],
+  "settings" : {
+    "_failTransactionsEnabled" : false,
+    "_locale" : "fr_FR",
+    "_storefront" : "FRA"
+  },
+  "subscriptionGroups" : [
+
+  ],
+  "version" : {
+    "major" : 4,
+    "minor" : 0
+  }
+}

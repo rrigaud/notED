@@ -1,0 +1,127 @@
+package app.noted.shared.demo
+
+import app.noted.shared.NotEdConfig
+import app.noted.shared.model.ApiEnvelope
+import app.noted.shared.model.DisciplineDto
+import app.noted.shared.model.EnsembleMatieresDto
+import app.noted.shared.model.GradeDto
+import app.noted.shared.model.NotesPayloadDto
+import app.noted.shared.model.PeriodDto
+import app.noted.shared.model.StudentSummary
+
+/**
+ * Profil fictif réaliste d'élève de collège (3 trimestres complets) pour le mode Démo
+ * et la validation App Store / Google Play sans identifiant scolaire privé.
+ */
+object DemoProfileProvider {
+    val demoStudent = StudentSummary(
+        id = 999001L,
+        firstName = "Camille",
+        lastName = "Martin",
+        className = "4ème B",
+        schoolName = "Collège Jules Verne (Démo)",
+    )
+
+    val demoSiblings = listOf(
+        demoStudent,
+        StudentSummary(
+            id = 999002L,
+            firstName = "Lucas",
+            lastName = "Martin",
+            className = "6ème A",
+            schoolName = "Collège Jules Verne (Démo)",
+        ),
+    )
+
+    fun createNotesPayload(): NotesPayloadDto {
+        val disciplines = listOf(
+            DisciplineDto(id = 1, codeMatiere = "MATH", discipline = "Mathématiques", coef = 4.0),
+            DisciplineDto(id = 2, codeMatiere = "FRAN", discipline = "Français", coef = 4.0),
+            DisciplineDto(id = 3, codeMatiere = "ANGL", discipline = "Anglais LV1", coef = 3.0),
+            DisciplineDto(id = 4, codeMatiere = "HIST", discipline = "Histoire-Géographie", coef = 3.0),
+            DisciplineDto(id = 5, codeMatiere = "SVT", discipline = "Sciences de la vie et de la Terre", coef = 2.0),
+            DisciplineDto(id = 6, codeMatiere = "PHYS", discipline = "Physique-Chimie", coef = 2.0),
+            DisciplineDto(id = 7, codeMatiere = "EPS", discipline = "Éducation physique et sportive", coef = 1.0),
+        )
+
+        val periods = listOf(
+            PeriodDto(
+                idPeriode = "A001",
+                codePeriode = "A001",
+                periode = "Trimestre 1",
+                dateDebut = "2026-09-01",
+                dateFin = "2026-11-30",
+                ensembleMatieres = EnsembleMatieresDto(disciplines = disciplines),
+            ),
+            PeriodDto(
+                idPeriode = "A002",
+                codePeriode = "A002",
+                periode = "Trimestre 2",
+                dateDebut = "2026-12-01",
+                dateFin = "2027-03-07",
+                ensembleMatieres = EnsembleMatieresDto(disciplines = disciplines),
+            ),
+            PeriodDto(
+                idPeriode = "A003",
+                codePeriode = "A003",
+                periode = "Trimestre 3",
+                dateDebut = "2027-03-08",
+                dateFin = "2027-06-30",
+                ensembleMatieres = EnsembleMatieresDto(disciplines = disciplines),
+            ),
+        )
+
+        val notes = listOf(
+            // Trimestre 1
+            GradeDto(id = 101, codePeriode = "A001", codeMatiere = "MATH", libelleMatiere = "Mathématiques", devoir = "Nombres relatifs", valeur = "15,5", noteSur = "20", coef = "2", moyenneClasse = "12,8", minClasse = "6,5", maxClasse = "19", date = "2026-09-18"),
+            GradeDto(id = 102, codePeriode = "A001", codeMatiere = "MATH", libelleMatiere = "Mathématiques", devoir = "Interrogation calcul littéral", valeur = "8,5", noteSur = "10", coef = "1", moyenneClasse = "6,8", minClasse = "3,5", maxClasse = "10", date = "2026-10-09"),
+            GradeDto(id = 103, codePeriode = "A001", codeMatiere = "MATH", libelleMatiere = "Mathématiques", devoir = "Contrôle Pythagore", valeur = "16", noteSur = "20", coef = "2", moyenneClasse = "13,1", minClasse = "7", maxClasse = "19,5", date = "2026-11-12"),
+            GradeDto(id = 104, codePeriode = "A001", codeMatiere = "FRAN", libelleMatiere = "Français", devoir = "Dictée préparée", valeur = "13,5", noteSur = "20", coef = "1", moyenneClasse = "11,9", minClasse = "5", maxClasse = "18,5", date = "2026-09-24"),
+            GradeDto(id = 105, codePeriode = "A001", codeMatiere = "FRAN", libelleMatiere = "Français", devoir = "Rédaction fantastique", valeur = "14,5", noteSur = "20", coef = "2", moyenneClasse = "12,7", minClasse = "8", maxClasse = "18", date = "2026-10-20"),
+            GradeDto(id = 106, codePeriode = "A001", codeMatiere = "FRAN", libelleMatiere = "Français", devoir = "Lecture cursive", valeur = "Abs", noteSur = "20", coef = "1", moyenneClasse = "13,2", minClasse = "7", maxClasse = "18", date = "2026-11-10"),
+            GradeDto(id = 107, codePeriode = "A001", codeMatiere = "ANGL", libelleMatiere = "Anglais LV1", devoir = "Compréhension orale", valeur = "17", noteSur = "20", coef = "1", moyenneClasse = "14,1", minClasse = "8,5", maxClasse = "19", date = "2026-09-29"),
+            GradeDto(id = 108, codePeriode = "A001", codeMatiere = "ANGL", libelleMatiere = "Anglais LV1", devoir = "Expression écrite", valeur = "15,5", noteSur = "20", coef = "2", moyenneClasse = "13,4", minClasse = "7,5", maxClasse = "18,5", date = "2026-11-05"),
+            GradeDto(id = 109, codePeriode = "A001", codeMatiere = "HIST", libelleMatiere = "Histoire-Géographie", devoir = "Les Lumières", valeur = "14", noteSur = "20", coef = "2", moyenneClasse = "12,2", minClasse = "6", maxClasse = "18", date = "2026-10-04"),
+            GradeDto(id = 110, codePeriode = "A001", codeMatiere = "HIST", libelleMatiere = "Histoire-Géographie", devoir = "Croquis métropoles", valeur = "16", noteSur = "20", coef = "1", moyenneClasse = "13,6", minClasse = "8", maxClasse = "19", date = "2026-11-16"),
+            GradeDto(id = 111, codePeriode = "A001", codeMatiere = "SVT", libelleMatiere = "Sciences de la vie et de la Terre", devoir = "Séismes et volcans", valeur = "15", noteSur = "20", coef = "2", moyenneClasse = "12,9", minClasse = "7", maxClasse = "18,5", date = "2026-10-14"),
+            GradeDto(id = 112, codePeriode = "A001", codeMatiere = "PHYS", libelleMatiere = "Physique-Chimie", devoir = "TP mélanges", valeur = "17,5", noteSur = "20", coef = "1", moyenneClasse = "14,2", minClasse = "9", maxClasse = "19", date = "2026-10-02"),
+            GradeDto(id = 113, codePeriode = "A001", codeMatiere = "PHYS", libelleMatiere = "Physique-Chimie", devoir = "Évaluation air & masse", valeur = "13,5", noteSur = "20", coef = "2", moyenneClasse = "11,8", minClasse = "6", maxClasse = "17,5", date = "2026-11-18"),
+            GradeDto(id = 114, codePeriode = "A001", codeMatiere = "EPS", libelleMatiere = "Éducation physique et sportive", devoir = "Demi-fond", valeur = "16,5", noteSur = "20", coef = "1", moyenneClasse = "14,0", minClasse = "9,5", maxClasse = "19,5", date = "2026-11-08"),
+
+            // Trimestre 2
+            GradeDto(id = 201, codePeriode = "A002", codeMatiere = "MATH", libelleMatiere = "Mathématiques", devoir = "Fractions", valeur = "16,5", noteSur = "20", coef = "2", moyenneClasse = "12,5", minClasse = "6", maxClasse = "19,5", date = "2026-12-14"),
+            GradeDto(id = 202, codePeriode = "A002", codeMatiere = "MATH", libelleMatiere = "Mathématiques", devoir = "Puissances", valeur = "17", noteSur = "20", coef = "2", moyenneClasse = "13,0", minClasse = "7", maxClasse = "20", date = "2027-01-22"),
+            GradeDto(id = 203, codePeriode = "A002", codeMatiere = "FRAN", libelleMatiere = "Français", devoir = "Commentaire poésie", valeur = "15", noteSur = "20", coef = "2", moyenneClasse = "12,9", minClasse = "7,5", maxClasse = "18,5", date = "2027-01-12"),
+            GradeDto(id = 204, codePeriode = "A002", codeMatiere = "FRAN", libelleMatiere = "Français", devoir = "Devoir non significatif", valeur = "10", noteSur = "20", coef = "1", nonSignificatif = true, moyenneClasse = "11,5", minClasse = "5", maxClasse = "17", date = "2027-01-28"),
+            GradeDto(id = 205, codePeriode = "A002", codeMatiere = "ANGL", libelleMatiere = "Anglais LV1", devoir = "Exposé oral", valeur = "18", noteSur = "20", coef = "1", moyenneClasse = "14,8", minClasse = "10", maxClasse = "19,5", date = "2027-01-18"),
+            GradeDto(id = 206, codePeriode = "A002", codeMatiere = "HIST", libelleMatiere = "Histoire-Géographie", devoir = "Révolution française", valeur = "15,5", noteSur = "20", coef = "2", moyenneClasse = "12,8", minClasse = "6,5", maxClasse = "18,5", date = "2027-01-25"),
+            GradeDto(id = 207, codePeriode = "A002", codeMatiere = "SVT", libelleMatiere = "Sciences de la vie et de la Terre", devoir = "Système nerveux", valeur = "16", noteSur = "20", coef = "2", moyenneClasse = "13,2", minClasse = "7", maxClasse = "19", date = "2027-02-05"),
+            GradeDto(id = 208, codePeriode = "A002", codeMatiere = "PHYS", libelleMatiere = "Physique-Chimie", devoir = "Circuits électriques", valeur = "15", noteSur = "20", coef = "2", moyenneClasse = "12,6", minClasse = "6", maxClasse = "18,5", date = "2027-02-11"),
+            GradeDto(id = 209, codePeriode = "A002", codeMatiere = "EPS", libelleMatiere = "Éducation physique et sportive", devoir = "Badminton", valeur = "17", noteSur = "20", coef = "1", moyenneClasse = "14,4", minClasse = "10", maxClasse = "19", date = "2027-02-19"),
+
+            // Trimestre 3
+            GradeDto(id = 301, codePeriode = "A003", codeMatiere = "MATH", libelleMatiere = "Mathématiques", devoir = "Statistiques", valeur = "18", noteSur = "20", coef = "2", moyenneClasse = "13,7", minClasse = "8", maxClasse = "20", date = "2027-04-02"),
+            GradeDto(id = 302, codePeriode = "A003", codeMatiere = "FRAN", libelleMatiere = "Français", devoir = "Théâtre - analyse", valeur = "16", noteSur = "20", coef = "2", moyenneClasse = "13,1", minClasse = "8", maxClasse = "19", date = "2027-04-15"),
+            GradeDto(id = 303, codePeriode = "A003", codeMatiere = "ANGL", libelleMatiere = "Anglais LV1", devoir = "Contrôle final", valeur = "17,5", noteSur = "20", coef = "2", moyenneClasse = "14,3", minClasse = "9", maxClasse = "19,5", date = "2027-05-06"),
+            GradeDto(id = 304, codePeriode = "A003", codeMatiere = "HIST", libelleMatiere = "Histoire-Géographie", devoir = "Mondialisation", valeur = "16,5", noteSur = "20", coef = "2", moyenneClasse = "13,5", minClasse = "7,5", maxClasse = "19", date = "2027-05-12"),
+            GradeDto(id = 305, codePeriode = "A003", codeMatiere = "SVT", libelleMatiere = "Sciences de la vie et de la Terre", devoir = "Reproduction", valeur = "17", noteSur = "20", coef = "2", moyenneClasse = "13,8", minClasse = "8,5", maxClasse = "19", date = "2027-05-18"),
+            GradeDto(id = 306, codePeriode = "A003", codeMatiere = "PHYS", libelleMatiere = "Physique-Chimie", devoir = "Lumière & vitesse", valeur = "16,5", noteSur = "20", coef = "2", moyenneClasse = "13,1", minClasse = "7", maxClasse = "19", date = "2027-05-21"),
+            GradeDto(id = 307, codePeriode = "A003", codeMatiere = "EPS", libelleMatiere = "Éducation physique et sportive", devoir = "Acrosport", valeur = "18", noteSur = "20", coef = "1", moyenneClasse = "14,9", minClasse = "10,5", maxClasse = "19,5", date = "2027-05-25"),
+        )
+
+        return NotesPayloadDto(periodes = periods, notes = notes)
+    }
+
+    fun createRawEnvelopeJson(): String {
+        val envelope = ApiEnvelope(
+            code = 200,
+            token = "",
+            message = "",
+            data = createNotesPayload(),
+        )
+        return NotEdConfig.prettyJson.encodeToString(
+            ApiEnvelope.serializer(NotesPayloadDto.serializer()),
+            envelope,
+        )
+    }
+}

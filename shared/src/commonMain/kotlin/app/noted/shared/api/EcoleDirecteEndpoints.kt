@@ -1,0 +1,27 @@
+package app.noted.shared.api
+
+object EcoleDirecteEndpoints {
+    const val BASE_URL = "https://api.ecoledirecte.com/v3"
+
+    /**
+     * Paramètre de version attendu par l'API EcoleDirecte.
+     * En cas de code retour 517, mettre à jour cette valeur.
+     */
+    const val DEFAULT_API_VERSION = "4.75.0"
+
+    const val DEFAULT_USER_AGENT =
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) " +
+            "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
+
+    fun gtkUrl(apiVersion: String = DEFAULT_API_VERSION): String =
+        "$BASE_URL/login.awp?gtk=1&v=$apiVersion"
+
+    fun loginUrl(apiVersion: String = DEFAULT_API_VERSION): String =
+        "$BASE_URL/login.awp?v=$apiVersion"
+
+    const val DOUBLE_AUTH_GET_URL = "$BASE_URL/connexion/doubleauth.awp?verbe=get"
+    const val DOUBLE_AUTH_POST_URL = "$BASE_URL/connexion/doubleauth.awp?verbe=post"
+
+    fun notesUrl(studentId: Long): String =
+        "$BASE_URL/eleves/$studentId/notes.awp?verbe=get"
+}
