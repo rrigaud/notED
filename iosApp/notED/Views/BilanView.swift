@@ -34,6 +34,12 @@ struct BilanView: View {
                         grades: allGrades,
                         activeGradeId: activeGradeId
                     )
+                    let activeGrade = resolveActiveGrade(
+                        summary: summary,
+                        grades: allGrades,
+                        activeGradeId: activeGradeId,
+                        stepIndex: activeStepIndex
+                    )
 
                     if isWide {
                         // Écran large (iPad / pliable ouvert) : colonne gauche fixe + notes scrollables à droite
@@ -46,7 +52,8 @@ struct BilanView: View {
                                         theme: theme,
                                         curveHeight: 112,
                                         includeHistogram: true,
-                                        activeStepIndex: activeStepIndex
+                                        activeStepIndex: activeStepIndex,
+                                        activeGrade: activeGrade
                                     ) { stepIdx in
                                         scrollToDate(stepIndex: stepIdx, summary: summary, grades: allGrades, proxy: scrollProxy)
                                     }
@@ -104,7 +111,8 @@ struct BilanView: View {
                                             theme: theme,
                                             curveHeight: 98,
                                             includeHistogram: false,
-                                            activeStepIndex: activeStepIndex
+                                            activeStepIndex: activeStepIndex,
+                                            activeGrade: activeGrade
                                         ) { stepIdx in
                                             scrollToDate(stepIndex: stepIdx, summary: summary, grades: allGrades, proxy: scrollProxy)
                                         }
@@ -169,6 +177,7 @@ struct BilanView: View {
         curveHeight: CGFloat,
         includeHistogram: Bool,
         activeStepIndex: Int?,
+        activeGrade: EvolutionActiveGrade?,
         onSelectStepIndex: @escaping (Int) -> Void
     ) -> some View {
         let p = theme.palette
@@ -197,6 +206,7 @@ struct BilanView: View {
                     periodBoundaries: boundaries,
                     showStaticAveragePoints: false,
                     activeStepIndex: activeStepIndex,
+                    activeGrade: activeGrade,
                     onSelectStepIndex: onSelectStepIndex
                 )
             }
@@ -260,6 +270,28 @@ struct BilanView: View {
                 activeGradeId = closest.key
             }
         }
+    }
+
+    private func resolveActiveGrade(
+        summary: PeriodSummary,
+        grades: [ComputedGrade],
+        activeGradeId: String?,
+        stepIndex: Int?
+    ) -> EvolutionActiveGrade? {
+        guard let step = stepIndex,
+              let activeId = activeGradeId,
+              let grade = grades.first(where: { $0.id == activeId }),
+              let valueOn20 = grade.valueOn20?.doubleValue else {
+            return nil
+        }
+        let rawCode = grade.subjectCode.trimmingCharacters(in: .whitespacesAndNewlines)
+        let shortCode = rawCode.isEmpty ? String(grade.subjectName.prefix(4)).uppercased() : rawCode.uppercased()
+        let formatted = NumberFormatters.french(valueOn20, maxDecimals: 2)
+        return EvolutionActiveGrade(
+            stepIndex: step,
+            valueOn20: valueOn20,
+            label: "\(shortCode) · \(formatted)"
+        )
     }
 
     private func resolveActiveStepIndex(

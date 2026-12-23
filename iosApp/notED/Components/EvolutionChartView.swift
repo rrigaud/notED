@@ -11,6 +11,13 @@ struct EvolutionGradePoint: Identifiable {
     let label: String
 }
 
+/// Note active affichée à sa hauteur réelle `/20` hors de la courbe générale (Bilan ↔ scroll).
+struct EvolutionActiveGrade: Equatable {
+    let stepIndex: Int
+    let valueOn20: Double
+    let label: String
+}
+
 /// Ligne verticale pointillée marquant le passage d'une période à une autre (vue Année).
 struct EvolutionPeriodBoundary: Identifiable {
     let x: Double
@@ -27,6 +34,7 @@ struct EvolutionChartView: View {
     var showAllGradeLabels: Bool = false
     var showStaticAveragePoints: Bool = true
     var activeStepIndex: Int? = nil
+    var activeGrade: EvolutionActiveGrade? = nil
     var selectedGradeId: String? = nil
     var onSelectGrade: ((String) -> Void)? = nil
     var onSelectStepIndex: ((Int) -> Void)? = nil
@@ -38,6 +46,9 @@ struct EvolutionChartView: View {
             return arr
         }
         allValues.append(contentsOf: gradePoints.map(\.valueOn20))
+        if let activeVal = activeGrade?.valueOn20 {
+            allValues.append(activeVal)
+        }
         guard let lo = allValues.min(), let hi = allValues.max() else {
             return 0...20
         }
@@ -114,10 +125,76 @@ struct EvolutionChartView: View {
                         }
                     }
 
-                    // Curseur dynamique sur la courbe générale (Bilan ↔ scroll des notes)
+                    // Curseur dynamique sur Bilan : note réelle hors de la courbe (avec dézoom/rezoom auto)
                     if gradePoints.isEmpty,
-                       let activeIdx = activeStepIndex,
-                       activeIdx >= 0, activeIdx < points.count {
+                       let active = activeGrade,
+                       active.stepIndex >= 0, active.stepIndex < points.count {
+                        let xPos = Double(active.stepIndex)
+                        let curveAvg = points[active.stepIndex].average
+                        let nearTop = active.valueOn20 > domain.upperBound - 2.4
+                        let pillAlign: Alignment = active.stepIndex == 0
+                            ? .leading
+                            : (active.stepIndex == points.count - 1 ? .trailing : .center)
+
+                        // Fin trait vertical reliant la moyenne générale à la note réelle
+                        LineMark(
+                            x: .value("Étape", xPos),
+                            y: .value("Élève", curveAvg),
+                            series: .value("Série", "Connecteur")
+                        )
+                        .foregroundStyle(highlight.opacity(0.45))
+                        .lineStyle(StrokeStyle(lineWidth: 1.3, dash: [3, 3]))
+
+                        LineMark(
+                            x: .value("Étape", xPos),
+                            y: .value("Élève", active.valueOn20),
+                            series: .value("Série", "Connecteur")
+                        )
+                        .foregroundStyle(highlight.opacity(0.45))
+                        .lineStyle(StrokeStyle(lineWidth: 1.3, dash: [3, 3]))
+
+                        // Petit repère discret sur la courbe de moyenne à cette date
+                        PointMark(
+                            x: .value("Étape", xPos),
+                            y: .value("Élève", curveAvg)
+                        )
+                        .symbol {
+                            Circle()
+                                .fill(p.cardFill)
+                                .overlay(Circle().stroke(highlight, lineWidth: 1.6))
+                                .frame(width: 7, height: 7)
+                        }
+
+                        // Point principal à la hauteur exacte de la note obtenue
+                        PointMark(
+                            x: .value("Étape", xPos),
+                            y: .value("Note", active.valueOn20)
+                        )
+                        .symbol {
+                            ZStack {
+                                Circle()
+                                    .fill(highlight.opacity(0.24))
+                                    .frame(width: 22, height: 22)
+                                Circle()
+                                    .fill(highlight)
+                                    .overlay(Circle().stroke(Color.white, lineWidth: 2.2))
+                                    .frame(width: 11, height: 11)
+                            }
+                            .animation(.snappy(duration: 0.2), value: active)
+                        }
+                        .annotation(position: nearTop ? .bottom : .top, alignment: pillAlign, spacing: 5) {
+                            Text(active.label)
+                                .font(.system(size: 10, weight: .bold, design: .rounded))
+                                .foregroundStyle(highlight)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Capsule().fill(p.cardFill.opacity(0.95)))
+                                .overlay(Capsule().stroke(highlight.opacity(0.50), lineWidth: 0.9))
+                                .animation(.snappy(duration: 0.2), value: active)
+                        }
+                    } else if gradePoints.isEmpty,
+                              let activeIdx = activeStepIndex,
+                              activeIdx >= 0, activeIdx < points.count {
                         let activePt = points[activeIdx]
                         let nearTop = activePt.average > domain.upperBound - 2.2
                         let dateShort = NumberFormatters.shortDate(activePt.date)
@@ -200,6 +277,8 @@ struct EvolutionChartView: View {
                     }
                 }
                 .chartYScale(domain: domain)
+                .animation(.easeInOut(duration: 0.28), value: domain.lowerBound)
+                .animation(.easeInOut(duration: 0.28), value: domain.upperBound)
                 .chartXAxis(.hidden)
                 .chartYAxis {
                     AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { value in
