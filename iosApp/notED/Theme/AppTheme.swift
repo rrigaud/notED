@@ -5,14 +5,18 @@ extension NotEdThemeID {
     /// Couleur contrastée utilisée pour mettre en avant la note active (courbe ↔ liste).
     var selectionHighlightColor: Color {
         switch self {
+        case .neon:
+            return Color(red: 0.133, green: 0.827, blue: 0.933) // Cyan électrique sur Néon Rose
         case .neonBlue:
-            return Color(red: 0.980, green: 0.750, blue: 0.140)
+            return Color(red: 0.980, green: 0.750, blue: 0.140) // Ambre lumineux sur Néon Bleu
         case .dark, .chalkboard:
-            return Color(red: 0.220, green: 0.741, blue: 0.973)
-        case .highlighterYellow, .highlighterGreen:
-            return Color(red: 0.145, green: 0.388, blue: 0.922)
+            return Color(red: 0.220, green: 0.741, blue: 0.973) // Bleu ciel lumineux sur fond sombre / tableau noir
+        case .retro:
+            return Color(red: 0.086, green: 0.227, blue: 0.106) // Vert encre Game Boy sur Rétro
+        case .cardboard:
+            return Color(red: 0.118, green: 0.227, blue: 0.541) // Bleu encre profond sur Carton kraft
         default:
-            return Color(red: 0.145, green: 0.388, blue: 0.922)
+            return Color(red: 0.145, green: 0.388, blue: 0.922) // Bleu stylo élève (Évaluation, Clair, Natif, Surligneurs)
         }
     }
 }

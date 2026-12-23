@@ -27,13 +27,13 @@ struct SettingsView: View {
                                     if !appState.sortedSubjects.isEmpty {
                                         subjectsCard(theme: theme)
                                     }
+                                }
+                                VStack(spacing: 14) {
                                     displayCard(theme: theme)
                                     themeCard(theme: theme)
                                     if storeKit.isProUnlocked {
                                         activeProCard(theme: theme)
                                     }
-                                }
-                                VStack(spacing: 14) {
                                     advancedSection(theme: theme)
                                 }
                             }

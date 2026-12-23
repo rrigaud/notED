@@ -164,25 +164,41 @@ struct SubjectsView: View {
     private func subjectsList(subjects: [ComputedSubject]) -> some View {
         let theme = appState.activeTheme
         let p = theme.palette
+        let isDark = (theme.preferredColorScheme ?? colorScheme) == .dark
         let activeCode = (subjects.first(where: { $0.code == selectedCode }) ?? subjects.first)?.code
 
         return ScrollView {
             LazyVStack(spacing: 10) {
                 ForEach(subjects, id: \.code) { subject in
                     let isSelected = activeCode == subject.code
+                    let subjectColor = appState.subjectColor(for: subject).color
                     Button {
-                        selectedCode = subject.code
+                        withAnimation(.snappy(duration: 0.18)) {
+                            selectedCode = subject.code
+                        }
                     } label: {
                         subjectRowCard(subject: subject, theme: theme)
                             .overlay(
                                 RoundedRectangle(cornerRadius: p.cornerRadius, style: .continuous)
-                                    .stroke(isSelected ? p.accent : .clear, lineWidth: 2)
+                                    .fill(isSelected ? subjectColor.opacity(isDark ? 0.22 : 0.13) : .clear)
+                                    .allowsHitTesting(false)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: p.cornerRadius, style: .continuous)
+                                    .stroke(isSelected ? subjectColor : .clear, lineWidth: 2.5)
+                                    .allowsHitTesting(false)
+                            )
+                            .shadow(
+                                color: isSelected ? subjectColor.opacity(isDark ? 0.34 : 0.24) : .clear,
+                                radius: isSelected ? 7 : 0,
+                                y: 2
                             )
                     }
                     .buttonStyle(.plain)
                 }
             }
             .padding(.horizontal, 16)
+            .padding(.top, 4)
             .padding(.bottom, 24)
         }
     }
@@ -229,6 +245,7 @@ struct SubjectsView: View {
 
 struct SubjectDetailView: View {
     @EnvironmentObject private var appState: AppState
+    @Environment(\.colorScheme) private var colorScheme
     let subject: ComputedSubject
     let periodShortLabel: String
     var embedBackground: Bool = true
@@ -402,6 +419,7 @@ struct SubjectDetailView: View {
 
     private func evaluationCard(grade: ComputedGrade, isHighlighted: Bool, theme: NotEdThemeID) -> some View {
         let p = theme.palette
+        let isDark = (theme.preferredColorScheme ?? colorScheme) == .dark
         let highlight = theme.selectionHighlightColor
         let isSpecialStatus = grade.isOfficialSpecialStatus
         let isNonCounted = grade.isHiddenNonCounted
@@ -458,13 +476,18 @@ struct SubjectDetailView: View {
         .notEdGradeCard(theme: theme, isNonCounted: isNonCounted)
         .overlay(
             RoundedRectangle(cornerRadius: p.cornerRadius, style: .continuous)
-                .fill(isHighlighted ? highlight.opacity(0.06) : .clear)
+                .fill(isHighlighted ? highlight.opacity(isDark ? 0.22 : 0.13) : .clear)
                 .allowsHitTesting(false)
         )
         .overlay(
             RoundedRectangle(cornerRadius: p.cornerRadius, style: .continuous)
-                .stroke(isHighlighted ? highlight : .clear, lineWidth: 2)
+                .stroke(isHighlighted ? highlight : .clear, lineWidth: 2.5)
                 .allowsHitTesting(false)
+        )
+        .shadow(
+            color: isHighlighted ? highlight.opacity(isDark ? 0.34 : 0.24) : .clear,
+            radius: isHighlighted ? 7 : 0,
+            y: 2
         )
         .animation(.snappy(duration: 0.18), value: isHighlighted)
     }
