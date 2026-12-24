@@ -394,7 +394,9 @@ class EcoleDirecteApi(
             if (aFaireObj != null) {
                 observedKeys.addAll(aFaireObj.keys.map { "aFaire.$it" })
             }
-            val sessionObj = matObj["contenuDeSeance"] as? JsonObject
+            // Selon les établissements, `contenuDeSeance` se trouve dans `aFaire` ou directement dans `matiere`
+            val sessionObj = (aFaireObj?.get("contenuDeSeance") as? JsonObject)
+                ?: (matObj["contenuDeSeance"] as? JsonObject)
             if (sessionObj != null) {
                 observedKeys.addAll(sessionObj.keys.map { "contenuDeSeance.$it" })
             }
@@ -408,6 +410,9 @@ class EcoleDirecteApi(
             val sessionDocs = parseHomeworkDocuments(sessionObj?.get("documents") as? JsonArray)
 
             val hwId = aFaireObj?.long("idDevoir")
+            val isEval = matObj.boolean("interrogation")
+                ?: aFaireObj?.boolean("interrogation")
+                ?: false
             val hasHw = hwText.isNotBlank() || hwDocs.isNotEmpty()
             val hasSession = sessionText.isNotBlank() || sessionDocs.isNotEmpty()
             if (!hasHw && !hasSession) continue
@@ -423,7 +428,7 @@ class EcoleDirecteApi(
                 assignedDate = aFaireObj?.string("donneLe").orEmpty(),
                 homeworkText = hwText,
                 isDone = aFaireObj?.boolean("effectue") ?: false,
-                isEvaluation = aFaireObj?.boolean("interrogation") ?: false,
+                isEvaluation = isEval,
                 turnInOnline = aFaireObj?.boolean("rendreEnLigne") ?: false,
                 homeworkDocuments = hwDocs,
                 sessionText = sessionText,
@@ -435,6 +440,36 @@ class EcoleDirecteApi(
 
         println("[notED API] homework day=$isoDate HTTP=${response.status.value} code=${envelope.code} matieres=${matieres.size} entries=${entries.size} keys=${observedKeys.sorted()}")
         return HomeworkDay(date = isoDate, entries = entries) to observedKeys
+    }
+
+    /**
+     * Tente de marquer un devoir comme fait / non fait sur EcoleDirecte (`cahierdetexte.awp?verbe=put`).
+     * Renvoie `true` si accepté (code 200), `false` si refusé (ex. compte Parent en lecture seule).
+     */
+    suspend fun setHomeworkDone(
+        token: String,
+        studentId: Long,
+        homeworkId: Long,
+        isDone: Boolean,
+    ): Boolean {
+        val url = EcoleDirecteEndpoints.homeworkUrl(studentId).replace("verbe=get", "verbe=put")
+        val body = if (isDone) {
+            """{"idDevoirsEffectues":[$homeworkId],"idDevoirsNonEffectues":[]}"""
+        } else {
+            """{"idDevoirsEffectues":[],"idDevoirsNonEffectues":[$homeworkId]}"""
+        }
+        val response = postFormResponse(
+            url = url,
+            dataJson = body,
+            token = token,
+            includeGtk = false,
+        )
+        val rawBody = response.bodyAsText()
+        val envelope = runCatching {
+            json.decodeFromString(RawApiEnvelope.serializer(), rawBody)
+        }.getOrNull()
+        println("[notED API] homework PUT id=$homeworkId done=$isDone HTTP=${response.status.value} code=${envelope?.code} msg='${envelope?.message.orEmpty()}'")
+        return envelope?.code == 200
     }
 
     private fun parseHomeworkDocuments(array: JsonArray?): List<HomeworkDocument> {

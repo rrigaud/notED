@@ -3,6 +3,12 @@ import SwiftUI
 import Combine
 import NotEdShared
 
+enum HomeworkSyncFeedback: Equatable {
+    case sending
+    case savedRemote
+    case savedLocalOnly
+}
+
 enum AppTab: Hashable {
     case notes
     case homework
@@ -30,6 +36,11 @@ final class AppState: ObservableObject {
     @Published var homeworkPayload: HomeworkPayload?
     @Published var isLoadingHomework = false
     @Published var homeworkError: String?
+    @Published var homeworkLastSyncedAt: Date?
+    @Published var homeworkSyncFeedback: HomeworkSyncFeedback?
+    @Published var localHomeworkDoneOverrides: [String: Bool] = [:]
+    private var syncedHomeworkDone: [String: Bool] = [:]
+    private var homeworkFeedbackTask: Task<Void, Never>?
 
     // Double authentification QCM (code 250)
     @Published var activeChallenge: DoubleAuthChallenge?
@@ -210,9 +221,11 @@ final class AppState: ObservableObject {
             selectedStudent = session.students.first
         }
 
-        if let student = selectedStudent,
-           let cached = repository.loadCachedNotes(studentId: student.id) {
-            applyNotesEntry(cached)
+        if let student = selectedStudent {
+            loadHomeworkDoneOverrides(for: student.id)
+            if let cached = repository.loadCachedNotes(studentId: student.id) {
+                applyNotesEntry(cached)
+            }
         }
 
         isAuthenticated = true
@@ -263,6 +276,9 @@ final class AppState: ObservableObject {
             accountType = auth.accountType
             students = auth.students
             selectedStudent = auth.students.first
+            if let student = selectedStudent {
+                loadHomeworkDoneOverrides(for: student.id)
+            }
             isAuthenticated = true
             await refreshNotes()
         case .requiresDoubleAuth(let challengeState):
@@ -284,6 +300,9 @@ final class AppState: ObservableObject {
         applyNotesEntry(entry)
         homeworkPayload = repository.loadDemoHomework()
         homeworkError = nil
+        homeworkLastSyncedAt = Date()
+        localHomeworkDoneOverrides = [:]
+        syncedHomeworkDone = [:]
         isAuthenticated = true
         activeTab = .notes
     }
@@ -294,6 +313,10 @@ final class AppState: ObservableObject {
         hasAutoSelectedPeriod = false
         homeworkPayload = nil
         homeworkError = nil
+        homeworkLastSyncedAt = nil
+        homeworkSyncFeedback = nil
+        syncedHomeworkDone = [:]
+        loadHomeworkDoneOverrides(for: student.id)
         if isDemoMode {
             let entry = repository.loadDemoNotes(nowEpochMillis: Int64(Date().timeIntervalSince1970 * 1000))
             applyNotesEntry(entry)
@@ -313,6 +336,7 @@ final class AppState: ObservableObject {
         if isDemoMode {
             homeworkPayload = repository.loadDemoHomework()
             homeworkError = nil
+            homeworkLastSyncedAt = Date()
             return
         }
 
@@ -328,6 +352,8 @@ final class AppState: ObservableObject {
             case .success(let ok):
                 homeworkError = nil
                 homeworkPayload = ok.payload
+                homeworkLastSyncedAt = Date()
+                syncedHomeworkDone = [:]
             case .requiresDoubleAuth(let challengeState):
                 activeChallenge = challengeState.challenge
             case .failure(let fail):
@@ -341,6 +367,79 @@ final class AppState: ObservableObject {
         } catch {
             homeworkError = "Erreur de chargement : \(error.localizedDescription)"
         }
+    }
+
+    func isHomeworkDone(_ entry: HomeworkEntry) -> Bool {
+        if let local = localHomeworkDoneOverrides[entry.id] {
+            return local
+        }
+        if let synced = syncedHomeworkDone[entry.id] {
+            return synced
+        }
+        return entry.isDone
+    }
+
+    func toggleHomeworkDone(_ entry: HomeworkEntry) {
+        let newValue = !isHomeworkDone(entry)
+        localHomeworkDoneOverrides[entry.id] = newValue
+        if let studentId = selectedStudent?.id {
+            saveHomeworkDoneOverrides(for: studentId)
+            if isDemoMode {
+                syncedHomeworkDone[entry.id] = newValue
+                localHomeworkDoneOverrides.removeValue(forKey: entry.id)
+                saveHomeworkDoneOverrides(for: studentId)
+                showHomeworkFeedback(.savedRemote)
+                return
+            }
+            if let hwId = entry.homeworkId?.int64Value {
+                homeworkFeedbackTask?.cancel()
+                homeworkSyncFeedback = .sending
+                Task { @MainActor in
+                    let ok = (try? await repository.setHomeworkDone(
+                        studentId: studentId,
+                        homeworkId: hwId,
+                        isDone: newValue
+                    ))?.boolValue ?? false
+                    if ok {
+                        syncedHomeworkDone[entry.id] = newValue
+                        localHomeworkDoneOverrides.removeValue(forKey: entry.id)
+                        saveHomeworkDoneOverrides(for: studentId)
+                        homeworkLastSyncedAt = Date()
+                        showHomeworkFeedback(.savedRemote)
+                    } else {
+                        showHomeworkFeedback(.savedLocalOnly)
+                    }
+                }
+            } else {
+                showHomeworkFeedback(.savedLocalOnly)
+            }
+        }
+    }
+
+    private func showHomeworkFeedback(_ feedback: HomeworkSyncFeedback) {
+        homeworkFeedbackTask?.cancel()
+        homeworkSyncFeedback = feedback
+        homeworkFeedbackTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            guard !Task.isCancelled else { return }
+            homeworkSyncFeedback = nil
+        }
+    }
+
+    private func homeworkOverridesKey(for studentId: Int64) -> String {
+        "noted.homeworkDone.\(studentId)"
+    }
+
+    private func loadHomeworkDoneOverrides(for studentId: Int64) {
+        if let saved = UserDefaults.standard.dictionary(forKey: homeworkOverridesKey(for: studentId)) as? [String: Bool] {
+            localHomeworkDoneOverrides = saved
+        } else {
+            localHomeworkDoneOverrides = [:]
+        }
+    }
+
+    private func saveHomeworkDoneOverrides(for studentId: Int64) {
+        UserDefaults.standard.set(localHomeworkDoneOverrides, forKey: homeworkOverridesKey(for: studentId))
     }
 
     func refreshNotes() async {
@@ -417,7 +516,12 @@ final class AppState: ObservableObject {
         allPeriodGradesChrono = []
         homeworkPayload = nil
         homeworkError = nil
+        homeworkLastSyncedAt = nil
+        homeworkSyncFeedback = nil
+        homeworkFeedbackTask?.cancel()
         isLoadingHomework = false
+        localHomeworkDoneOverrides = [:]
+        syncedHomeworkDone = [:]
         activeTab = .notes
         if clearError {
             errorMessage = nil

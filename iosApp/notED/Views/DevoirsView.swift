@@ -13,6 +13,15 @@ struct DevoirsView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     @State private var mode: DevoirsMode = .homework
+    @State private var selectedDocumentName: String?
+    @State private var hapticTick = 0
+
+    private static let timeFormatter: DateFormatter = {
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "fr_FR")
+        df.dateFormat = "HH:mm"
+        return df
+    }()
 
     var body: some View {
         let theme = appState.activeTheme
@@ -37,21 +46,105 @@ struct DevoirsView: View {
                     customSegmentPicker: modePicker
                 )
 
-                if let payload = appState.homeworkPayload {
-                    let groupedDays = filteredDays(from: payload, mode: mode)
-                    if groupedDays.isEmpty {
+                ZStack(alignment: .topTrailing) {
+                    if let payload = appState.homeworkPayload {
+                        let groupedDays = filteredDays(from: payload, mode: mode)
+                        if groupedDays.isEmpty {
+                            ScrollView {
+                                VStack(spacing: 10) {
+                                    Spacer(minLength: 90)
+                                    Image(systemName: mode == .homework ? "checkmark.circle" : "text.book.closed")
+                                        .font(.system(size: 36, weight: .light))
+                                        .foregroundStyle(p.muted.opacity(0.7))
+                                    Text(mode == .homework
+                                         ? "Aucun devoir à afficher pour le moment."
+                                         : "Aucun contenu de séance disponible.")
+                                        .font(theme.uiFont(size: 14))
+                                        .foregroundStyle(p.muted)
+                                        .multilineTextAlignment(.center)
+                                }
+                                .frame(maxWidth: .infinity)
+                                .padding(.horizontal, 24)
+                            }
+                            .refreshable {
+                                await appState.refreshHomework()
+                            }
+                        } else {
+                            ScrollView {
+                                LazyVStack(alignment: .leading, spacing: 18) {
+                                    ForEach(groupedDays, id: \.date) { day in
+                                        VStack(alignment: .leading, spacing: 10) {
+                                            Text(formattedDayHeader(day.date))
+                                                .font(theme.uiFont(size: 17, weight: .bold))
+                                                .foregroundStyle(p.text)
+                                                .padding(.horizontal, 4)
+
+                                            ForEach(day.entries, id: \.id) { entry in
+                                                let isDone = appState.isHomeworkDone(entry)
+                                                HomeworkEntryCard(
+                                                    entry: entry,
+                                                    mode: mode,
+                                                    isDone: isDone,
+                                                    theme: theme,
+                                                    subjectIcon: appState.subjectIcon(forCode: entry.subjectCode, name: entry.subjectName),
+                                                    subjectColor: appState.subjectColor(forCode: entry.subjectCode, name: entry.subjectName).color,
+                                                    isDark: isDark,
+                                                    onToggleDone: {
+                                                        hapticTick += 1
+                                                        withAnimation(.snappy(duration: 0.22)) {
+                                                            appState.toggleHomeworkDone(entry)
+                                                        }
+                                                    },
+                                                    onTapDocument: { doc in
+                                                        let name = doc.libelle.trimmingCharacters(in: .whitespacesAndNewlines)
+                                                        selectedDocumentName = name.isEmpty ? "ce document" : "« \(name) »"
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    Color.clear.frame(height: 120)
+                                }
+                                .padding(.horizontal, 16)
+                                .padding(.top, 6)
+                                .padding(.bottom, 24)
+                            }
+                            .sensoryFeedback(.impact(weight: .light), trigger: hapticTick)
+                            .refreshable {
+                                await appState.refreshHomework()
+                            }
+                        }
+                    } else if appState.isLoadingHomework {
+                        VStack {
+                            Spacer()
+                            ProgressView("Chargement du cahier de textes…")
+                                .font(theme.uiFont(size: 14))
+                            Spacer()
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
                         ScrollView {
-                            VStack(spacing: 10) {
+                            VStack(spacing: 12) {
                                 Spacer(minLength: 90)
-                                Image(systemName: mode == .homework ? "checkmark.circle" : "text.book.closed")
+                                Image(systemName: "text.book.closed")
                                     .font(.system(size: 36, weight: .light))
                                     .foregroundStyle(p.muted.opacity(0.7))
-                                Text(mode == .homework
-                                     ? "Aucun devoir à afficher pour le moment."
-                                     : "Aucun contenu de séance disponible.")
+                                Text(appState.homeworkError ?? "Tire vers le bas pour charger le cahier de textes.")
                                     .font(theme.uiFont(size: 14))
                                     .foregroundStyle(p.muted)
                                     .multilineTextAlignment(.center)
+                                Button {
+                                    Task { await appState.refreshHomework() }
+                                } label: {
+                                    Text("Charger")
+                                        .font(theme.uiFont(size: 13, weight: .semibold))
+                                        .foregroundStyle(p.onAccent)
+                                        .padding(.horizontal, 18)
+                                        .padding(.vertical, 8)
+                                        .background(Capsule().fill(p.accent))
+                                }
+                                .buttonStyle(.plain)
                             }
                             .frame(maxWidth: .infinity)
                             .padding(.horizontal, 24)
@@ -59,94 +152,98 @@ struct DevoirsView: View {
                         .refreshable {
                             await appState.refreshHomework()
                         }
-                    } else {
-                        ScrollView {
-                            LazyVStack(alignment: .leading, spacing: 14) {
-                                if let err = appState.homeworkError {
-                                    Text(err)
-                                        .font(theme.uiFont(size: 12))
-                                        .foregroundStyle(p.accent)
-                                        .padding(10)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .notEdCard(theme: theme)
-                                }
-
-                                ForEach(groupedDays, id: \.date) { day in
-                                    VStack(alignment: .leading, spacing: 8) {
-                                        Text(formattedDayHeader(day.date))
-                                            .font(theme.uiFont(size: 13, weight: .bold))
-                                            .foregroundStyle(p.muted)
-                                            .padding(.horizontal, 4)
-
-                                        ForEach(day.entries, id: \.id) { entry in
-                                            HomeworkEntryCard(
-                                                entry: entry,
-                                                mode: mode,
-                                                theme: theme,
-                                                subjectIcon: appState.subjectIcon(forCode: entry.subjectCode, name: entry.subjectName),
-                                                subjectColor: appState.subjectColor(forCode: entry.subjectCode, name: entry.subjectName).color,
-                                                pillMode: appState.subjectPillMode,
-                                                isDark: isDark
-                                            )
-                                        }
-                                    }
-                                }
-
-                                Color.clear.frame(height: 120)
-                            }
-                            .padding(.horizontal, 16)
-                            .padding(.top, 6)
-                            .padding(.bottom, 24)
-                        }
-                        .refreshable {
-                            await appState.refreshHomework()
-                        }
                     }
-                } else if appState.isLoadingHomework {
-                    Spacer()
-                    ProgressView("Chargement du cahier de textes…")
-                        .font(theme.uiFont(size: 14))
-                    Spacer()
-                } else {
-                    ScrollView {
-                        VStack(spacing: 12) {
-                            Spacer(minLength: 90)
-                            Image(systemName: "text.book.closed")
-                                .font(.system(size: 36, weight: .light))
-                                .foregroundStyle(p.muted.opacity(0.7))
-                            Text(appState.homeworkError ?? "Tire vers le bas pour charger le cahier de textes.")
-                                .font(theme.uiFont(size: 14))
-                                .foregroundStyle(p.muted)
-                                .multilineTextAlignment(.center)
-                            Button {
-                                Task { await appState.refreshHomework() }
-                            } label: {
-                                Text("Charger")
-                                    .font(theme.uiFont(size: 13, weight: .semibold))
-                                    .foregroundStyle(p.onAccent)
-                                    .padding(.horizontal, 18)
-                                    .padding(.vertical, 8)
-                                    .background(Capsule().fill(p.accent))
-                            }
-                            .buttonStyle(.plain)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.horizontal, 24)
-                    }
-                    .refreshable {
-                        await appState.refreshHomework()
-                    }
+
+                    // Pilule flottante de synchro en haut à droite (sous le menu élève, zéro hauteur perdue)
+                    syncStatusPill(theme: theme)
+                        .padding(.trailing, 16)
+                        .padding(.top, 4)
+                        .allowsHitTesting(false)
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .background {
                 ThemeBackgroundView(theme: theme)
             }
             .toolbar(.hidden, for: .navigationBar)
+            .alert(
+                "Document sur EcoleDirecte",
+                isPresented: Binding(
+                    get: { selectedDocumentName != nil },
+                    set: { if !$0 { selectedDocumentName = nil } }
+                )
+            ) {
+                Button("Compris", role: .cancel) {
+                    selectedDocumentName = nil
+                }
+            } message: {
+                Text("Pour consulter ou télécharger \(selectedDocumentName ?? "ce document"), ouvre l’application officielle EcoleDirecte.")
+            }
             .task {
                 if appState.homeworkPayload == nil && !appState.isLoadingHomework {
                     await appState.refreshHomework()
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private func syncStatusPill(theme: NotEdThemeID) -> some View {
+        let p = theme.palette
+        let green = Color(red: 0.086, green: 0.639, blue: 0.290)
+        let orange = Color.orange
+        let hasVisibleState = appState.homeworkSyncFeedback != nil
+            || appState.isLoadingHomework
+            || appState.homeworkError != nil
+            || appState.homeworkLastSyncedAt != nil
+
+        if hasVisibleState {
+            HStack(spacing: 5) {
+                if let feedback = appState.homeworkSyncFeedback {
+                    switch feedback {
+                    case .sending:
+                        ProgressView().controlSize(.mini)
+                        Text("Envoi…")
+                            .foregroundStyle(p.text)
+                    case .savedRemote:
+                        Image(systemName: "checkmark.icloud.fill")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(green)
+                        Text("Enregistré sur ED")
+                            .foregroundStyle(green)
+                    case .savedLocalOnly:
+                        Image(systemName: "exclamationmark.icloud.fill")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(orange)
+                        Text("Local uniquement")
+                            .foregroundStyle(orange)
+                    }
+                } else if appState.isLoadingHomework {
+                    ProgressView().controlSize(.mini)
+                    Text("Mise à jour…")
+                        .foregroundStyle(p.text)
+                } else if appState.homeworkError != nil {
+                    Image(systemName: "wifi.slash")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(orange)
+                    Text("Hors ligne")
+                        .foregroundStyle(orange)
+                } else if let synced = appState.homeworkLastSyncedAt {
+                    Circle()
+                        .fill(green)
+                        .frame(width: 6, height: 6)
+                    Text("À jour (\(Self.timeFormatter.string(from: synced)))")
+                        .foregroundStyle(p.muted)
+                        .monospacedDigit()
+                }
+            }
+            .font(theme.uiFont(size: 11, weight: .semibold))
+            .lineLimit(1)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .modifier(NativeSyncPillSurface(borderColor: p.cardBorder))
+            .animation(.snappy(duration: 0.22), value: appState.homeworkSyncFeedback)
+            .animation(.snappy(duration: 0.22), value: appState.isLoadingHomework)
         }
     }
 
@@ -171,7 +268,7 @@ struct DevoirsView: View {
     private static let frDayFormatter: DateFormatter = {
         let df = DateFormatter()
         df.locale = Locale(identifier: "fr_FR")
-        df.dateFormat = "EEEE d MMM"
+        df.dateFormat = "EEEE d MMMM"
         return df
     }()
 
@@ -189,34 +286,44 @@ struct DevoirsView: View {
 private struct HomeworkEntryCard: View {
     let entry: HomeworkEntry
     let mode: DevoirsMode
+    let isDone: Bool
     let theme: NotEdThemeID
     let subjectIcon: SubjectIconChoice
     let subjectColor: Color
-    let pillMode: SubjectPillDisplayMode
     let isDark: Bool
+    let onToggleDone: () -> Void
+    let onTapDocument: (HomeworkDocument) -> Void
+
+    private static let doneGreen = Color(red: 0.086, green: 0.639, blue: 0.290)
 
     var body: some View {
         let p = theme.palette
-        let rawCode = entry.subjectCode.trimmingCharacters(in: .whitespacesAndNewlines)
-        let pillLabel = rawCode.isEmpty ? entry.subjectName : rawCode
         let text = mode == .homework ? entry.homeworkText : entry.sessionText
         let docs = mode == .homework ? entry.homeworkDocuments : entry.sessionDocuments
+        let showDoneStyle = mode == .homework && isDone
+        let evalMatches: [EvaluationTextMatch] = mode == .homework
+            ? EvaluationKeywordDetector.shared.findMatches(text: text)
+            : []
+        let isEval = mode == .homework && (entry.isEvaluation || !evalMatches.isEmpty)
 
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .center, spacing: 6) {
-                SubjectPillBadge(
-                    label: pillLabel,
-                    icon: subjectIcon,
-                    color: subjectColor,
-                    pillMode: pillMode,
-                    theme: theme,
-                    isSelected: false,
-                    isDark: isDark,
-                    compact: true
-                )
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 8) {
+                // En-tête : icône + nom complet de la matière · Donné le … à droite
+                HStack(alignment: .center, spacing: 6) {
+                    SubjectPillBadge(
+                        label: entry.subjectName.isEmpty ? entry.subjectCode : entry.subjectName,
+                        icon: subjectIcon,
+                        color: subjectColor,
+                        pillMode: .iconAndText,
+                        theme: theme,
+                        isSelected: false,
+                        isDark: isDark,
+                        compact: true,
+                        allowTruncation: true
+                    )
+                    .opacity(showDoneStyle ? 0.65 : 1.0)
 
-                if mode == .homework {
-                    if entry.isEvaluation {
+                    if isEval {
                         Text("Évaluation")
                             .font(theme.uiFont(size: 10.5, weight: .bold))
                             .foregroundStyle(p.accent)
@@ -224,58 +331,134 @@ private struct HomeworkEntryCard: View {
                             .padding(.vertical, 2.5)
                             .background(Capsule().fill(p.accentSoft))
                             .fixedSize()
+                            .opacity(showDoneStyle ? 0.65 : 1.0)
                     }
-                    if entry.isDone {
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.system(size: 13))
-                            .foregroundStyle(Color.green)
+
+                    Spacer(minLength: 4)
+
+                    if mode == .homework && !entry.assignedDate.isEmpty {
+                        Text("Donné le \(NumberFormatters.shortDate(entry.assignedDate))")
+                            .font(theme.uiFont(size: 11.5))
+                            .foregroundStyle(p.muted)
+                            .lineLimit(1)
+                            .fixedSize()
+                    } else if mode == .content && !entry.teacherName.isEmpty {
+                        Text(entry.teacherName)
+                            .font(theme.uiFont(size: 11.5))
+                            .foregroundStyle(p.muted)
+                            .lineLimit(1)
                     }
-                } else if !entry.teacherName.isEmpty {
-                    Text(entry.teacherName)
-                        .font(theme.uiFont(size: 12))
-                        .foregroundStyle(p.muted)
-                        .lineLimit(1)
                 }
 
-                Spacer(minLength: 4)
+                // Travail à faire / contenu de séance (avec mots-clés d'évaluation surlignés dans le texte)
+                if !text.isEmpty {
+                    Text(highlightedText(text: text, matches: evalMatches, theme: theme, showDoneStyle: showDoneStyle))
+                        .font(theme.uiFont(size: 13.5))
+                        .foregroundStyle(showDoneStyle ? p.muted : p.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
 
-                if mode == .homework && !entry.assignedDate.isEmpty {
-                    Text("Donné \(NumberFormatters.shortDate(entry.assignedDate))")
-                        .font(theme.uiFont(size: 11))
-                        .foregroundStyle(p.muted)
-                        .fixedSize()
+                // Pièces jointes cliquables
+                if !docs.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(docs, id: \.id) { doc in
+                            Button {
+                                onTapDocument(doc)
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "paperclip")
+                                        .font(.system(size: 11, weight: .semibold))
+                                    Text(doc.libelle.isEmpty ? "Pièce jointe" : doc.libelle)
+                                        .font(theme.uiFont(size: 11.5, weight: .medium))
+                                        .lineLimit(1)
+                                }
+                                .foregroundStyle(p.muted)
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 5)
+                                .background(Capsule().fill(p.barTrack))
+                                .overlay(Capsule().stroke(p.cardBorder, lineWidth: 0.8))
+                            }
+                            .buttonStyle(.plain)
+                            .opacity(showDoneStyle ? 0.65 : 1.0)
+                        }
+                    }
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
 
-            if !text.isEmpty {
-                Text(text)
-                    .font(theme.uiFont(size: 13.5))
-                    .foregroundStyle(entry.isDone && mode == .homework ? p.muted : p.text)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            // Style B2 : gros rond avec coche fantôme + micro-libellé « Fait ? » / « Fait »
+            if mode == .homework {
+                Button(action: onToggleDone) {
+                    VStack(spacing: 4) {
+                        ZStack {
+                            Circle()
+                                .fill(isDone ? Self.doneGreen : p.cardFill)
+                                .frame(width: 40, height: 40)
+                            Circle()
+                                .stroke(isDone ? Self.doneGreen : p.muted.opacity(0.42), lineWidth: 2)
+                                .frame(width: 40, height: 40)
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 17, weight: .bold))
+                                .foregroundStyle(isDone ? Color.white : p.muted.opacity(0.35))
+                        }
 
-            if !docs.isEmpty {
-                HStack(spacing: 6) {
-                    Image(systemName: "paperclip")
-                        .font(.system(size: 11, weight: .semibold))
-                    Text(docs.count == 1 ? docs[0].libelle.ifEmpty("1 pièce jointe") : "\(docs.count) pièces jointes")
-                        .font(theme.uiFont(size: 11.5, weight: .medium))
-                        .lineLimit(1)
+                        Text(isDone ? "Fait" : "Fait ?")
+                            .font(theme.uiFont(size: 10.5, weight: .semibold))
+                            .foregroundStyle(isDone ? Self.doneGreen : p.muted)
+                    }
+                    .contentShape(Rectangle())
                 }
-                .foregroundStyle(p.muted)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(Capsule().fill(p.barTrack))
+                .buttonStyle(.plain)
             }
         }
-        .padding(12)
+        .padding(13)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .notEdCard(theme: theme)
+        .notEdGradeCard(theme: theme, isNonCounted: showDoneStyle)
+        .overlay(
+            RoundedRectangle(cornerRadius: p.cornerRadius, style: .continuous)
+                .stroke(isEval && !showDoneStyle ? p.accent.opacity(0.45) : .clear, lineWidth: 1.3)
+                .allowsHitTesting(false)
+        )
+        .opacity(showDoneStyle ? 0.82 : 1.0)
+        .animation(.snappy(duration: 0.2), value: showDoneStyle)
+    }
+
+    private func highlightedText(
+        text: String,
+        matches: [EvaluationTextMatch],
+        theme: NotEdThemeID,
+        showDoneStyle: Bool
+    ) -> AttributedString {
+        var attributed = AttributedString(text)
+        guard !showDoneStyle, !matches.isEmpty else { return attributed }
+
+        let p = theme.palette
+        let nsText = text as NSString
+        for match in matches {
+            let start = Int(match.startIndex)
+            let length = Int(match.endIndex - match.startIndex)
+            guard start >= 0, length > 0, start + length <= nsText.length else { continue }
+            let nsRange = NSRange(location: start, length: length)
+            guard let stringRange = Range(nsRange, in: text),
+                  let attrRange = Range(stringRange, in: attributed) else { continue }
+            attributed[attrRange].foregroundColor = p.accent
+            attributed[attrRange].backgroundColor = p.accentSoft
+            attributed[attrRange].font = theme.uiFont(size: 13.5, weight: .bold)
+        }
+        return attributed
     }
 }
 
-private extension String {
-    func ifEmpty(_ fallback: String) -> String {
-        trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? fallback : self
+private struct NativeSyncPillSurface: ViewModifier {
+    let borderColor: Color
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.glassEffect(.regular, in: Capsule())
+        } else {
+            content
+                .background(.ultraThinMaterial, in: Capsule())
+                .overlay(Capsule().stroke(borderColor, lineWidth: 0.8))
+        }
     }
 }

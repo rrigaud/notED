@@ -220,6 +220,25 @@ class NotEdRepository(
         DemoProfileProvider.createHomeworkPayload()
 
     /**
+     * Synchronise l'état Fait / Non fait d'un devoir avec EcoleDirecte si la session est active.
+     */
+    suspend fun setHomeworkDone(
+        studentId: Long,
+        homeworkId: Long,
+        isDone: Boolean,
+    ): Boolean {
+        val token = currentToken ?: secureStorage.getAuthToken() ?: return false
+        return runCatching {
+            api.setHomeworkDone(
+                token = token,
+                studentId = studentId,
+                homeworkId = homeworkId,
+                isDone = isDone,
+            )
+        }.getOrDefault(false)
+    }
+
+    /**
      * Charge le cahier de textes (vue globale + détail des jours les plus pertinents)
      * avec reconnexion silencieuse automatique si le jeton EcoleDirecte a expiré.
      */

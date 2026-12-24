@@ -963,6 +963,7 @@ struct SubjectPillBadge: View {
     var isSelected: Bool = false
     var isDark: Bool = false
     var compact: Bool = false
+    var allowTruncation: Bool = false
 
     var body: some View {
         let fontSize: CGFloat = compact ? 11 : 13
@@ -982,6 +983,7 @@ struct SubjectPillBadge: View {
                 Text(label)
                     .font(theme.uiFont(size: fontSize, weight: .semibold))
                     .lineLimit(1)
+                    .truncationMode(.tail)
             }
         }
         .foregroundStyle(isSelected ? .white : (isDark ? .white.opacity(0.92) : color))
@@ -993,7 +995,7 @@ struct SubjectPillBadge: View {
         .overlay(
             Capsule().stroke(color.opacity(isSelected ? 1.0 : 0.35), lineWidth: isSelected ? 1.5 : 1)
         )
-        .fixedSize(horizontal: true, vertical: false)
+        .fixedSize(horizontal: !allowTruncation, vertical: false)
     }
 }
 
