@@ -5,6 +5,10 @@ import app.noted.shared.model.ApiEnvelope
 import app.noted.shared.model.DisciplineDto
 import app.noted.shared.model.EnsembleMatieresDto
 import app.noted.shared.model.GradeDto
+import app.noted.shared.model.HomeworkDay
+import app.noted.shared.model.HomeworkDocument
+import app.noted.shared.model.HomeworkEntry
+import app.noted.shared.model.HomeworkPayload
 import app.noted.shared.model.NotesPayloadDto
 import app.noted.shared.model.PeriodDto
 import app.noted.shared.model.StudentSummary
@@ -124,6 +128,107 @@ object DemoProfileProvider {
         return NotEdConfig.prettyJson.encodeToString(
             ApiEnvelope.serializer(NotesPayloadDto.serializer()),
             envelope,
+        )
+    }
+
+    fun createHomeworkPayload(): HomeworkPayload {
+        val day1 = HomeworkDay(
+            date = "2027-01-04",
+            entries = listOf(
+                HomeworkEntry(
+                    id = "demo-hw-1",
+                    date = "2027-01-04",
+                    subjectCode = "MATH",
+                    subjectName = "Mathématiques",
+                    teacherName = "Mme Martin",
+                    homeworkId = 9001L,
+                    assignedDate = "2026-12-18",
+                    homeworkText = "Exercices 14, 15 et 18 page 124 (fractions et simplification).\nPenser à apporter la calculatrice.",
+                    isDone = false,
+                    isEvaluation = false,
+                    homeworkDocuments = listOf(
+                        HomeworkDocument(id = 1L, libelle = "Fiche_fractions.pdf", type = "FICHIER_CDT", taille = 184200L),
+                    ),
+                    sessionText = "Chapitre 5 : addition et soustraction de fractions.\nCorrection des exercices 9 et 10 au tableau.",
+                    hasHomework = true,
+                    hasSessionContent = true,
+                ),
+                HomeworkEntry(
+                    id = "demo-hw-2",
+                    date = "2027-01-04",
+                    subjectCode = "FRAN",
+                    subjectName = "Français",
+                    teacherName = "M. Lefèvre",
+                    homeworkId = 9002L,
+                    assignedDate = "2026-12-17",
+                    homeworkText = "Relire l'acte I de la pièce et préparer les 3 questions distribuées en classe.",
+                    isDone = true,
+                    isEvaluation = false,
+                    sessionText = "Étude du portrait moral du personnage principal et relevé des champs lexicaux.",
+                    hasHomework = true,
+                    hasSessionContent = true,
+                ),
+            ),
+        )
+        val day2 = HomeworkDay(
+            date = "2027-01-05",
+            entries = listOf(
+                HomeworkEntry(
+                    id = "demo-hw-3",
+                    date = "2027-01-05",
+                    subjectCode = "HIST",
+                    subjectName = "Histoire-Géographie",
+                    teacherName = "Mme Bernard",
+                    homeworkId = 9003L,
+                    assignedDate = "2026-12-19",
+                    homeworkText = "Évaluation sur la Révolution française (dates clés, définitions et étude de document).",
+                    isDone = false,
+                    isEvaluation = true,
+                    sessionText = "Bilan du chapitre et méthode pour analyser un texte historique.",
+                    hasHomework = true,
+                    hasSessionContent = true,
+                ),
+                HomeworkEntry(
+                    id = "demo-hw-4",
+                    date = "2027-01-05",
+                    subjectCode = "ANGL",
+                    subjectName = "Anglais LV1",
+                    teacherName = "Mrs Smith",
+                    homeworkId = 9004L,
+                    assignedDate = "2026-12-18",
+                    homeworkText = "Apprendre le vocabulaire p. 42 et rédiger 5 phrases au prétérit.",
+                    isDone = false,
+                    isEvaluation = false,
+                    sessionText = "Compréhension orale : London trip. Révision des verbes irréguliers.",
+                    hasHomework = true,
+                    hasSessionContent = true,
+                ),
+            ),
+        )
+        val day3 = HomeworkDay(
+            date = "2027-01-07",
+            entries = listOf(
+                HomeworkEntry(
+                    id = "demo-hw-5",
+                    date = "2027-01-07",
+                    subjectCode = "SVT",
+                    subjectName = "Sciences de la vie et de la Terre",
+                    teacherName = "M. Moreau",
+                    homeworkId = 9005L,
+                    assignedDate = "2026-12-20",
+                    homeworkText = "Terminer la légende du schéma du système nerveux et coller la fiche dans le cahier.",
+                    isDone = false,
+                    isEvaluation = false,
+                    sessionText = "Observation microscopique et construction du bilan sur le message nerveux.",
+                    hasHomework = true,
+                    hasSessionContent = true,
+                ),
+            ),
+        )
+        return HomeworkPayload(
+            days = listOf(day1, day2, day3),
+            availableDates = listOf("2027-01-04", "2027-01-05", "2027-01-07"),
+            rawDetailKeys = emptyList(),
         )
     }
 }

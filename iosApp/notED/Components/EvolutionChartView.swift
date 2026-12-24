@@ -41,10 +41,75 @@ struct EvolutionChartView: View {
     var onSelectStepIndex: ((Int) -> Void)? = nil
     var highlightOverride: Color? = nil
 
+    @State private var chartSize: CGSize = CGSize(width: 320, height: 98)
     @State private var isScrubbing = false
     @State private var hapticTick = 0
     @State private var lastEmittedStep: Int?
     @State private var lastEmittedGradeId: String?
+
+    /// Affiche toutes les notes sur les points tant qu'aucune paire d'étiquettes ne se chevauche en 2D (X et Y).
+    private var canShowAllGradeLabels: Bool {
+        guard showAllGradeLabels, !gradePoints.isEmpty else { return false }
+        let count = gradePoints.count
+        if count <= 1 { return true }
+
+        let plotWidth = max(120, chartSize.width - 28)
+        let plotHeight = max(44, chartSize.height - 10)
+        let span = max(0.1, domain.upperBound - domain.lowerBound)
+        let labelHeight: CGFloat = 12.0
+        let xGap: CGFloat = 2.5
+
+        var boxes: [CGRect] = []
+        boxes.reserveCapacity(count)
+
+        for gp in gradePoints {
+            let w = estimatedLabelWidth(gp.label)
+            let rawX = CGFloat(gp.index) / CGFloat(count - 1) * plotWidth
+            let minX: CGFloat
+            if gp.index == 0 {
+                minX = 0
+            } else if gp.index == count - 1 {
+                minX = plotWidth - w
+            } else {
+                minX = rawX - w / 2
+            }
+
+            let yRatio = CGFloat((domain.upperBound - gp.valueOn20) / span)
+            let pointY = yRatio * plotHeight
+            let nearTop = gp.valueOn20 > domain.upperBound - 2.2
+            let centerY = nearTop ? pointY + 11 : pointY - 11
+            let rect = CGRect(
+                x: minX - xGap / 2,
+                y: centerY - labelHeight / 2,
+                width: w + xGap,
+                height: labelHeight
+            )
+            boxes.append(rect)
+        }
+
+        for i in 0..<boxes.count {
+            for j in (i + 1)..<boxes.count {
+                if boxes[i].intersects(boxes[j]) {
+                    return false
+                }
+            }
+        }
+        return true
+    }
+
+    private func estimatedLabelWidth(_ label: String) -> CGFloat {
+        var width: CGFloat = 0
+        for ch in label {
+            if ch == "," || ch == "." {
+                width += 2.6
+            } else if ch == "1" {
+                width += 4.6
+            } else {
+                width += 5.9
+            }
+        }
+        return width + 2.0
+    }
 
     /// Index X actuel de la ligne verticale de timeline (commun à Bilan et Matières).
     private var timelineStepIndex: Int? {
@@ -280,12 +345,16 @@ struct EvolutionChartView: View {
                     }
 
                     // Points individuels non reliés (notes réelles ramenées sur /20)
+                    let showAllLabels = canShowAllGradeLabels
                     ForEach(gradePoints) { gp in
                         let isSelected = gp.id == selectedGradeId
                         let baseDiameter = min(11.0, max(7.0, 6.2 + gp.coefficient * 1.4))
                         let diameter = isSelected ? baseDiameter + 3.5 : baseDiameter
                         let nearTop = gp.valueOn20 > domain.upperBound - 2.2
-                        let showLabel = isSelected || showAllGradeLabels
+                        let showLabel = isSelected || showAllLabels
+                        let labelAlign: Alignment = gp.index == 0
+                            ? .leading
+                            : (gp.index == gradePoints.count - 1 ? .trailing : .center)
 
                         PointMark(
                             x: .value("Étape", Double(gp.index)),
@@ -308,7 +377,7 @@ struct EvolutionChartView: View {
                             }
                             .animation(.snappy(duration: 0.2), value: isSelected)
                         }
-                        .annotation(position: nearTop ? .bottom : .top, spacing: isSelected ? 5 : 3) {
+                        .annotation(position: nearTop ? .bottom : .top, alignment: labelAlign, spacing: isSelected ? 5 : 3) {
                             if showLabel {
                                 Text(gp.label)
                                     .font(.system(size: isSelected ? 11 : 9.5, weight: .bold, design: .rounded))
@@ -326,6 +395,13 @@ struct EvolutionChartView: View {
                     }
                 }
                 .chartYScale(domain: domain)
+                .onGeometryChange(for: CGSize.self) { proxy in
+                    proxy.size
+                } action: { newSize in
+                    if newSize.width > 40 && (abs(newSize.width - chartSize.width) > 2 || abs(newSize.height - chartSize.height) > 2) {
+                        chartSize = newSize
+                    }
+                }
                 .animation(.easeInOut(duration: 0.28), value: domain.lowerBound)
                 .animation(.easeInOut(duration: 0.28), value: domain.upperBound)
                 .chartXAxis(.hidden)
@@ -386,7 +462,7 @@ struct EvolutionChartView: View {
                                 .fill(p.cardFill)
                                 .overlay(Circle().stroke(p.accent, lineWidth: 1.6))
                                 .frame(width: 8, height: 8)
-                            Text("Note obtenue")
+                            Text("Notes obtenues (\(gradePoints.count))")
                         }
                         HStack(spacing: 4) {
                             HStack(spacing: 2) {

@@ -8,6 +8,11 @@ import app.noted.shared.model.DoubleAuthAnswerResponse
 import app.noted.shared.model.DoubleAuthChallenge
 import app.noted.shared.model.DoubleAuthFactor
 import app.noted.shared.model.DoubleAuthQuestionDto
+import app.noted.shared.model.HomeworkDay
+import app.noted.shared.model.HomeworkDocument
+import app.noted.shared.model.HomeworkEntry
+import app.noted.shared.model.HomeworkSummaryItem
+import app.noted.shared.model.HtmlTextCleaner
 import app.noted.shared.model.LoginData
 import app.noted.shared.model.LoginRequest
 import app.noted.shared.model.LoginResult
@@ -31,8 +36,13 @@ import io.ktor.http.formUrlEncode
 import io.ktor.http.setCookie
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.longOrNull
 
 class EcoleDirecteApiException(
     val code: Int,
@@ -296,6 +306,158 @@ class EcoleDirecteApi(
         val payload = json.decodeFromJsonElement(NotesPayloadDto.serializer(), dataObj)
         return rawBody to payload
     }
+
+    /**
+     * 1er appel Cahier de textes : liste des dates et résumés des devoirs (`cahierdetexte.awp?verbe=get`).
+     */
+    suspend fun fetchHomeworkOverview(
+        token: String,
+        studentId: Long,
+    ): Map<String, List<HomeworkSummaryItem>> {
+        val response = postFormResponse(
+            url = EcoleDirecteEndpoints.homeworkUrl(studentId),
+            dataJson = "{}",
+            token = token,
+            includeGtk = false,
+        )
+        val rawBody = response.bodyAsText()
+        val envelope = json.decodeFromString(RawApiEnvelope.serializer(), rawBody)
+        if (envelope.code != 200) {
+            throw EcoleDirecteApiException(
+                code = envelope.code,
+                message = mapErrorMessage(envelope.code, envelope.message),
+            )
+        }
+        val dataObj = envelope.data as? JsonObject ?: return emptyMap()
+        val result = linkedMapOf<String, List<HomeworkSummaryItem>>()
+        for ((date, element) in dataObj) {
+            val array = element as? JsonArray ?: continue
+            val items = array.mapNotNull { itemEl ->
+                val obj = itemEl as? JsonObject ?: return@mapNotNull null
+                HomeworkSummaryItem(
+                    idDevoir = obj.long("idDevoir") ?: 0L,
+                    matiere = obj.string("matiere"),
+                    codeMatiere = obj.string("codeMatiere"),
+                    aFaire = obj.boolean("aFaire") ?: false,
+                    effectue = obj.boolean("effectue") ?: false,
+                    interrogation = obj.boolean("interrogation") ?: false,
+                    donneLe = obj.string("donneLe"),
+                    documentsAFaire = obj.boolean("documentsAFaire") ?: false,
+                    rendreEnLigne = obj.boolean("rendreEnLigne") ?: false,
+                )
+            }
+            result[date] = items
+        }
+        println("[notED API] homework overview HTTP=${response.status.value} code=${envelope.code} dates=${result.size}")
+        return result
+    }
+
+    /**
+     * 2e appel Cahier de textes : détail complet d'une journée (`cahierdetexte/{YYYY-MM-DD}.awp?verbe=get`).
+     * Renvoie le `HomeworkDay` décodé et les noms de clés brutes observés (sans contenu personnel).
+     */
+    suspend fun fetchHomeworkDay(
+        token: String,
+        studentId: Long,
+        isoDate: String,
+    ): Pair<HomeworkDay, Set<String>> {
+        val response = postFormResponse(
+            url = EcoleDirecteEndpoints.homeworkDayUrl(studentId, isoDate),
+            dataJson = "{}",
+            token = token,
+            includeGtk = false,
+        )
+        val rawBody = response.bodyAsText()
+        val envelope = json.decodeFromString(RawApiEnvelope.serializer(), rawBody)
+        if (envelope.code != 200) {
+            throw EcoleDirecteApiException(
+                code = envelope.code,
+                message = mapErrorMessage(envelope.code, envelope.message),
+            )
+        }
+        val dataObj = envelope.data as? JsonObject ?: return HomeworkDay(date = isoDate) to emptySet()
+        val observedKeys = linkedSetOf<String>()
+        observedKeys.addAll(dataObj.keys.map { "data.$it" })
+
+        val matieres = (dataObj["matieres"] as? JsonArray).orEmpty()
+        val entries = mutableListOf<HomeworkEntry>()
+
+        for ((index, el) in matieres.withIndex()) {
+            val matObj = el as? JsonObject ?: continue
+            observedKeys.addAll(matObj.keys.map { "matiere.$it" })
+
+            val code = matObj.string("codeMatiere").ifBlank { matObj.string("entityCode") }
+            val name = matObj.string("matiere").ifBlank { matObj.string("entityLibelle") }
+            val teacher = matObj.string("nomProf")
+
+            val aFaireObj = matObj["aFaire"] as? JsonObject
+            if (aFaireObj != null) {
+                observedKeys.addAll(aFaireObj.keys.map { "aFaire.$it" })
+            }
+            val sessionObj = matObj["contenuDeSeance"] as? JsonObject
+            if (sessionObj != null) {
+                observedKeys.addAll(sessionObj.keys.map { "contenuDeSeance.$it" })
+            }
+
+            val hwRawContent = aFaireObj?.string("contenu").orEmpty()
+            val hwText = HtmlTextCleaner.decodeBase64Html(hwRawContent)
+            val hwDocs = parseHomeworkDocuments(aFaireObj?.get("documents") as? JsonArray)
+
+            val sessionRawContent = sessionObj?.string("contenu").orEmpty()
+            val sessionText = HtmlTextCleaner.decodeBase64Html(sessionRawContent)
+            val sessionDocs = parseHomeworkDocuments(sessionObj?.get("documents") as? JsonArray)
+
+            val hwId = aFaireObj?.long("idDevoir")
+            val hasHw = hwText.isNotBlank() || hwDocs.isNotEmpty()
+            val hasSession = sessionText.isNotBlank() || sessionDocs.isNotEmpty()
+            if (!hasHw && !hasSession) continue
+
+            val entryId = "${isoDate}_${hwId ?: "${code}_$index"}"
+            entries += HomeworkEntry(
+                id = entryId,
+                date = isoDate,
+                subjectCode = code,
+                subjectName = name,
+                teacherName = teacher,
+                homeworkId = hwId,
+                assignedDate = aFaireObj?.string("donneLe").orEmpty(),
+                homeworkText = hwText,
+                isDone = aFaireObj?.boolean("effectue") ?: false,
+                isEvaluation = aFaireObj?.boolean("interrogation") ?: false,
+                turnInOnline = aFaireObj?.boolean("rendreEnLigne") ?: false,
+                homeworkDocuments = hwDocs,
+                sessionText = sessionText,
+                sessionDocuments = sessionDocs,
+                hasHomework = hasHw,
+                hasSessionContent = hasSession,
+            )
+        }
+
+        println("[notED API] homework day=$isoDate HTTP=${response.status.value} code=${envelope.code} matieres=${matieres.size} entries=${entries.size} keys=${observedKeys.sorted()}")
+        return HomeworkDay(date = isoDate, entries = entries) to observedKeys
+    }
+
+    private fun parseHomeworkDocuments(array: JsonArray?): List<HomeworkDocument> {
+        if (array == null) return emptyList()
+        return array.mapNotNull { el ->
+            val obj = el as? JsonObject ?: return@mapNotNull null
+            HomeworkDocument(
+                id = obj.long("id") ?: 0L,
+                libelle = obj.string("libelle"),
+                type = obj.string("type"),
+                taille = obj.long("taille") ?: 0L,
+            )
+        }
+    }
+
+    private fun JsonObject.string(key: String): String =
+        (this[key] as? JsonPrimitive)?.contentOrNull.orEmpty()
+
+    private fun JsonObject.boolean(key: String): Boolean? =
+        (this[key] as? JsonPrimitive)?.booleanOrNull
+
+    private fun JsonObject.long(key: String): Long? =
+        (this[key] as? JsonPrimitive)?.longOrNull
 
     /**
      * Extrait la liste normalisée des élèves pour un compte Élève (`"E"`) ou Famille (`"1"`, `"2"`).

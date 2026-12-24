@@ -4,8 +4,8 @@ import Combine
 import NotEdShared
 
 enum AppTab: Hashable {
-    case bilan
-    case subjects
+    case notes
+    case homework
     case simulator
 }
 
@@ -21,18 +21,15 @@ final class AppState: ObservableObject {
     // Session & navigation
     @Published var isAuthenticated = false
     @Published var isDemoMode = false
-    @Published var activeTab: AppTab = .bilan
+    @Published var activeTab: AppTab = .notes
     @Published var isSettingsPresented = false
     @Published var isLoading = false
     @Published var errorMessage: String?
-    @Published var focusedSubjectCode: String?
-    @Published var focusedGradeId: String?
 
-    func openGradeInSubjects(subjectCode: String, gradeId: String) {
-        focusedSubjectCode = subjectCode
-        focusedGradeId = gradeId
-        activeTab = .subjects
-    }
+    // Cahier de textes (Contenu & Devoirs)
+    @Published var homeworkPayload: HomeworkPayload?
+    @Published var isLoadingHomework = false
+    @Published var homeworkError: String?
 
     // Double authentification QCM (code 250)
     @Published var activeChallenge: DoubleAuthChallenge?
@@ -285,23 +282,64 @@ final class AppState: ObservableObject {
         selectedStudent = DemoProfileProvider.shared.demoStudent
         let entry = repository.loadDemoNotes(nowEpochMillis: Int64(Date().timeIntervalSince1970 * 1000))
         applyNotesEntry(entry)
+        homeworkPayload = repository.loadDemoHomework()
+        homeworkError = nil
         isAuthenticated = true
-        activeTab = .bilan
+        activeTab = .notes
     }
 
     func selectStudent(_ student: StudentSummary) {
         guard student.id != selectedStudent?.id else { return }
         selectedStudent = student
         hasAutoSelectedPeriod = false
+        homeworkPayload = nil
+        homeworkError = nil
         if isDemoMode {
             let entry = repository.loadDemoNotes(nowEpochMillis: Int64(Date().timeIntervalSince1970 * 1000))
             applyNotesEntry(entry)
+            homeworkPayload = repository.loadDemoHomework()
         } else {
             repository.saveSelectedStudentId(studentId: student.id)
             if let cached = repository.loadCachedNotes(studentId: student.id) {
                 applyNotesEntry(cached)
             }
             Task { await refreshNotes() }
+            Task { await refreshHomework() }
+        }
+    }
+
+    func refreshHomework() async {
+        guard let student = selectedStudent else { return }
+        if isDemoMode {
+            homeworkPayload = repository.loadDemoHomework()
+            homeworkError = nil
+            return
+        }
+
+        isLoadingHomework = true
+        defer { isLoadingHomework = false }
+
+        do {
+            let outcome = try await repository.refreshHomeworkWithAutoReLogin(
+                studentId: student.id,
+                maxDaysToFetch: 14
+            )
+            switch onEnum(of: outcome) {
+            case .success(let ok):
+                homeworkError = nil
+                homeworkPayload = ok.payload
+            case .requiresDoubleAuth(let challengeState):
+                activeChallenge = challengeState.challenge
+            case .failure(let fail):
+                if fail.requiresLogin {
+                    logout(clearError: false)
+                    errorMessage = fail.message
+                } else {
+                    homeworkError = fail.message
+                }
+            }
+        } catch {
+            homeworkError = "Erreur de chargement : \(error.localizedDescription)"
         }
     }
 
@@ -367,8 +405,6 @@ final class AppState: ObservableObject {
         lastSyncedAt = nil
         allPeriodOptions = []
         hasAutoSelectedPeriod = false
-        focusedSubjectCode = nil
-        focusedGradeId = nil
         activeChallenge = nil
         isSettingsPresented = false
         currentSummary = nil
@@ -379,7 +415,10 @@ final class AppState: ObservableObject {
         annualPeriodBoundaries = []
         evolutionStepIndexByDate = [:]
         allPeriodGradesChrono = []
-        activeTab = .bilan
+        homeworkPayload = nil
+        homeworkError = nil
+        isLoadingHomework = false
+        activeTab = .notes
         if clearError {
             errorMessage = nil
         }

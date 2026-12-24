@@ -5,6 +5,8 @@ import app.noted.shared.api.EcoleDirecteApiException
 import app.noted.shared.demo.DemoProfileProvider
 import app.noted.shared.domain.Anonymizer
 import app.noted.shared.model.DoubleAuthChallenge
+import app.noted.shared.model.HomeworkDay
+import app.noted.shared.model.HomeworkPayload
 import app.noted.shared.model.LoginResult
 import app.noted.shared.model.StoredSession
 import app.noted.shared.model.StudentSummary
@@ -21,6 +23,12 @@ sealed interface FetchNotesOutcome {
     data class Success(val entry: CachedNotesEntry) : FetchNotesOutcome
     data class RequiresDoubleAuth(val challenge: DoubleAuthChallenge) : FetchNotesOutcome
     data class Failure(val message: String, val requiresLogin: Boolean = false) : FetchNotesOutcome
+}
+
+sealed interface FetchHomeworkOutcome {
+    data class Success(val payload: HomeworkPayload) : FetchHomeworkOutcome
+    data class RequiresDoubleAuth(val challenge: DoubleAuthChallenge) : FetchHomeworkOutcome
+    data class Failure(val message: String, val requiresLogin: Boolean = false) : FetchHomeworkOutcome
 }
 
 /**
@@ -207,6 +215,102 @@ class NotEdRepository(
             payload = DemoProfileProvider.createNotesPayload(),
             syncedAtEpochMillis = nowEpochMillis,
         )
+
+    fun loadDemoHomework(): HomeworkPayload =
+        DemoProfileProvider.createHomeworkPayload()
+
+    /**
+     * Charge le cahier de textes (vue globale + détail des jours les plus pertinents)
+     * avec reconnexion silencieuse automatique si le jeton EcoleDirecte a expiré.
+     */
+    @Throws(Exception::class)
+    suspend fun refreshHomeworkWithAutoReLogin(
+        studentId: Long,
+        maxDaysToFetch: Int = 14,
+    ): FetchHomeworkOutcome {
+        val token = currentToken ?: secureStorage.getAuthToken()
+        if (!token.isNullOrBlank()) {
+            try {
+                val payload = loadHomeworkDetails(token = token, studentId = studentId, maxDaysToFetch = maxDaysToFetch)
+                return FetchHomeworkOutcome.Success(payload)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: EcoleDirecteApiException) {
+                if (e.code != 520 && e.code != 525 && e.code != 401) {
+                    return FetchHomeworkOutcome.Failure(e.message, requiresLogin = false)
+                }
+            } catch (e: Exception) {
+                return FetchHomeworkOutcome.Failure(
+                    e.message ?: "Erreur réseau lors du chargement du cahier de textes.",
+                    requiresLogin = false,
+                )
+            }
+        }
+
+        val savedId = secureStorage.getIdentifier()
+        val savedPassword = secureStorage.getPassword()
+        if (savedId.isNullOrBlank() || savedPassword.isNullOrBlank()) {
+            return FetchHomeworkOutcome.Failure("Session expirée. Veuillez vous reconnecter.", requiresLogin = true)
+        }
+
+        return when (val loginResult = login(savedId, savedPassword)) {
+            is LoginResult.Authenticated -> {
+                try {
+                    val payload = loadHomeworkDetails(token = loginResult.token, studentId = studentId, maxDaysToFetch = maxDaysToFetch)
+                    FetchHomeworkOutcome.Success(payload)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    FetchHomeworkOutcome.Failure(
+                        e.message ?: "Erreur lors du chargement du cahier de textes.",
+                        requiresLogin = false,
+                    )
+                }
+            }
+
+            is LoginResult.RequiresDoubleAuth -> FetchHomeworkOutcome.RequiresDoubleAuth(loginResult.challenge)
+
+            is LoginResult.Failure -> FetchHomeworkOutcome.Failure(
+                message = loginResult.message,
+                requiresLogin = loginResult.code == 505,
+            )
+        }
+    }
+
+    private suspend fun loadHomeworkDetails(
+        token: String,
+        studentId: Long,
+        maxDaysToFetch: Int,
+    ): HomeworkPayload {
+        val overview = api.fetchHomeworkOverview(token = token, studentId = studentId)
+        val allDates = overview.keys.sorted()
+        // Prend les dates les plus récentes / à venir pour rester rapide et respectueux du serveur
+        val datesToFetch = if (allDates.size > maxDaysToFetch) {
+            allDates.takeLast(maxDaysToFetch)
+        } else {
+            allDates
+        }
+
+        val days = mutableListOf<HomeworkDay>()
+        val allKeys = linkedSetOf<String>()
+        for (date in datesToFetch) {
+            val (day, keys) = runCatching {
+                api.fetchHomeworkDay(token = token, studentId = studentId, isoDate = date)
+            }.getOrElse { err ->
+                if (err is CancellationException) throw err
+                continue
+            }
+            allKeys.addAll(keys)
+            if (day.entries.isNotEmpty()) {
+                days += day
+            }
+        }
+        return HomeworkPayload(
+            days = days.sortedBy { it.date },
+            availableDates = allDates,
+            rawDetailKeys = allKeys.sorted(),
+        )
+    }
 
     fun exportAnonymizedNotesJson(
         student: StudentSummary,

@@ -1,18 +1,19 @@
 import SwiftUI
 import NotEdShared
 
-/// En-tête global persistant et adaptatif selon la largeur réelle disponible :
-/// - Étroit (< 600 pt, ex. iPhone portrait / Split View fin) : 2 fines lignes.
-/// - Large (≥ 600 pt, ex. iPad, iPhone paysage, pliable ouvert) : 1 ligne centrée.
+/// En-tête global persistant et adaptatif sur 1 seule ligne :
+/// - Étroit (< 600 pt, ex. iPhone portrait) : picker de périodes + menu élève compact (prénom seul, sans logo).
+/// - Large (≥ 600 pt, ex. iPad, iPhone paysage, pliable ouvert) : logo + picker centré + menu élève (prénom · classe).
 struct SharedHeaderView: View {
     @ObservedObject var appState: AppState
     let showPeriodBar: Bool
+    var customSegmentPicker: AnyView? = nil
 
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var availableWidth: CGFloat = 390
     @State private var topSafeArea: CGFloat = 80
 
-    private var useSingleRow: Bool {
+    private var useWideLayout: Bool {
         availableWidth >= 600
     }
 
@@ -20,15 +21,19 @@ struct SharedHeaderView: View {
     /// répercutée dans `safeAreaInsets.top` lorsque la barre de navigation est masquée.
     /// On ajoute alors le dégagement manquant (0 si le système réserve déjà l'espace).
     private var iPadFloatingTabClearance: CGFloat {
-        guard sizeClass == .regular else { return 0 }
+        guard UIDevice.current.userInterfaceIdiom == .pad, sizeClass == .regular else { return 0 }
         return max(0, 76 - topSafeArea)
     }
 
     var body: some View {
+        let hasCenterControl = customSegmentPicker != nil || (showPeriodBar && !appState.periodOptions.isEmpty)
         Group {
-            if useSingleRow {
+            if useWideLayout {
                 ZStack {
-                    if showPeriodBar && !appState.periodOptions.isEmpty {
+                    if let customSegmentPicker {
+                        customSegmentPicker
+                            .frame(maxWidth: 320)
+                    } else if showPeriodBar && !appState.periodOptions.isEmpty {
                         periodBar
                             .frame(maxWidth: 320)
                     }
@@ -36,20 +41,25 @@ struct SharedHeaderView: View {
                     HStack {
                         NotEdLogoView(theme: appState.activeTheme, size: 22)
                         Spacer()
-                        studentMenu
+                        studentMenu(includeClass: true)
                     }
                 }
-            } else {
-                VStack(spacing: 8) {
-                    HStack {
-                        NotEdLogoView(theme: appState.activeTheme, size: 22)
-                        Spacer()
-                        studentMenu
-                    }
-
-                    if showPeriodBar && !appState.periodOptions.isEmpty {
+            } else if hasCenterControl {
+                HStack(spacing: 10) {
+                    if let customSegmentPicker {
+                        customSegmentPicker
+                            .frame(maxWidth: .infinity)
+                    } else {
                         periodBar
+                            .frame(maxWidth: .infinity)
                     }
+                    studentMenu(includeClass: false)
+                }
+            } else {
+                HStack {
+                    NotEdLogoView(theme: appState.activeTheme, size: 22)
+                    Spacer()
+                    studentMenu(includeClass: false)
                 }
             }
         }
@@ -73,7 +83,7 @@ struct SharedHeaderView: View {
     }
 
     @ViewBuilder
-    private var studentMenu: some View {
+    private func studentMenu(includeClass: Bool) -> some View {
         if let student = appState.selectedStudent {
             Menu {
                 ForEach(appState.students, id: \.id) { child in
@@ -106,7 +116,7 @@ struct SharedHeaderView: View {
                 HStack(spacing: 5) {
                     Image(systemName: "person.fill")
                         .font(.system(size: 12, weight: .semibold))
-                    Text(studentChipTitle(student))
+                    Text(studentChipTitle(student, includeClass: includeClass))
                         .font(.system(size: 13, weight: .semibold))
                         .lineLimit(1)
                     Image(systemName: "chevron.down")
@@ -114,6 +124,7 @@ struct SharedHeaderView: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            .fixedSize(horizontal: true, vertical: false)
             .tint(.primary)
             .modifier(NativeGlassMenuModifier())
         }
@@ -129,7 +140,8 @@ struct SharedHeaderView: View {
         .labelsHidden()
     }
 
-    private func studentChipTitle(_ student: StudentSummary) -> String {
+    private func studentChipTitle(_ student: StudentSummary, includeClass: Bool) -> String {
+        guard includeClass else { return student.firstName }
         let shortClass = shortClassLabel(for: student)
         return shortClass.isEmpty ? student.firstName : "\(student.firstName) · \(shortClass)"
     }

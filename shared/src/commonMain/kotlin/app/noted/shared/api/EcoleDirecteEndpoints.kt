@@ -24,4 +24,10 @@ object EcoleDirecteEndpoints {
 
     fun notesUrl(studentId: Long): String =
         "$BASE_URL/eleves/$studentId/notes.awp?verbe=get"
+
+    fun homeworkUrl(studentId: Long): String =
+        "$BASE_URL/Eleves/$studentId/cahierdetexte.awp?verbe=get"
+
+    fun homeworkDayUrl(studentId: Long, isoDate: String): String =
+        "$BASE_URL/Eleves/$studentId/cahierdetexte/$isoDate.awp?verbe=get"
 }
