@@ -4,9 +4,13 @@ import NotEdShared
 struct RadarChartView: View, Equatable {
     let summary: PeriodSummary
     let theme: NotEdThemeID
+    var isSimplified: Bool = false
+    var chartHeight: CGFloat? = 224
 
     static func == (lhs: RadarChartView, rhs: RadarChartView) -> Bool {
         lhs.theme == rhs.theme
+            && lhs.isSimplified == rhs.isSimplified
+            && lhs.chartHeight == rhs.chartHeight
             && lhs.summary.periodCode == rhs.summary.periodCode
             && lhs.summary.generalAverage?.doubleValue == rhs.summary.generalAverage?.doubleValue
             && lhs.summary.classGeneralAverage?.doubleValue == rhs.summary.classGeneralAverage?.doubleValue
@@ -22,8 +26,8 @@ struct RadarChartView: View, Equatable {
         GeometryReader { geo in
             let size = min(geo.size.width, geo.size.height)
             let center = CGPoint(x: geo.size.width / 2, y: geo.size.height / 2)
-            let maxR = size * 0.36
-            let minR = size * 0.16
+            let maxR = size * (isSimplified ? 0.47 : 0.36)
+            let minR: CGFloat = isSimplified ? 0 : size * 0.16
 
             ZStack {
                 Canvas { context, _ in
@@ -44,7 +48,7 @@ struct RadarChartView: View, Equatable {
                         context.stroke(
                             poly,
                             with: .color(p.cardBorder.opacity(isHalf ? 1.0 : 0.65)),
-                            style: StrokeStyle(lineWidth: isHalf ? 1.2 : 0.8, dash: isHalf ? [3, 3] : [])
+                            style: StrokeStyle(lineWidth: isSimplified ? (isHalf ? 0.9 : 0.6) : (isHalf ? 1.2 : 0.8), dash: isHalf ? [3, 3] : [])
                         )
                     }
 
@@ -55,7 +59,7 @@ struct RadarChartView: View, Equatable {
                         var axis = Path()
                         axis.move(to: p0)
                         axis.addLine(to: p1)
-                        context.stroke(axis, with: .color(p.cardBorder.opacity(0.65)), lineWidth: 0.8)
+                        context.stroke(axis, with: .color(p.cardBorder.opacity(0.65)), lineWidth: isSimplified ? 0.6 : 0.8)
                     }
 
                     // Contour moyenne de classe
@@ -70,7 +74,7 @@ struct RadarChartView: View, Equatable {
                     }
                     classPath.closeSubpath()
                     if hasClass {
-                        context.stroke(classPath, with: .color(p.classStroke.opacity(0.85)), lineWidth: 1.7)
+                        context.stroke(classPath, with: .color(p.classStroke.opacity(0.85)), lineWidth: isSimplified ? 1.3 : 1.7)
                     }
 
                     // Polygone élève
@@ -83,40 +87,47 @@ struct RadarChartView: View, Equatable {
                     }
                     studentPath.closeSubpath()
                     context.fill(studentPath, with: .color(p.accentSoft))
-                    context.stroke(studentPath, with: .color(p.accent), style: StrokeStyle(lineWidth: 2.2, lineJoin: .round))
+                    context.stroke(studentPath, with: .color(p.accent), style: StrokeStyle(lineWidth: isSimplified ? 1.7 : 2.2, lineJoin: .round))
 
+                    let dotRadius: CGFloat = isSimplified ? 2.0 : 3.0
                     for (i, item) in items.enumerated() {
                         let val = item.average?.doubleValue ?? 0.0
                         let r = minR + (min(20.0, max(0.0, val)) / 20.0) * (maxR - minR)
                         let pt = point(center: center, radius: r, index: i, count: count)
-                        let dot = CGRect(x: pt.x - 3, y: pt.y - 3, width: 6, height: 6)
+                        let dot = CGRect(x: pt.x - dotRadius, y: pt.y - dotRadius, width: dotRadius * 2, height: dotRadius * 2)
                         context.fill(Path(ellipseIn: dot), with: .color(p.accent))
                     }
 
-                    // Labels courts autour du radar
-                    for (i, item) in items.enumerated() {
-                        let labelPt = point(center: center, radius: maxR + 20, index: i, count: count)
-                        let label = Text(shortLabel(for: item))
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundColor(p.muted)
-                        context.draw(context.resolve(label), at: labelPt, anchor: .center)
+                    // Labels courts autour du radar (masqués en mode simplifié)
+                    if !isSimplified {
+                        for (i, item) in items.enumerated() {
+                            let labelPt = point(center: center, radius: maxR + 20, index: i, count: count)
+                            let label = Text(shortLabel(for: item))
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundColor(p.muted)
+                            context.draw(context.resolve(label), at: labelPt, anchor: .center)
+                        }
                     }
                 }
 
-                // Disque central dédié à la moyenne générale (sans "/20")
-                Circle()
-                    .fill(p.cardFill)
-                    .overlay(Circle().stroke(p.cardBorder, lineWidth: 1))
-                    .frame(width: minR * 2, height: minR * 2)
-                    .overlay {
-                        Text(summary.generalAverage.map { NumberFormatters.french2($0.doubleValue) } ?? "—")
-                            .font(theme.numberFont(size: 20, weight: .bold))
-                            .foregroundStyle(p.text)
-                            .minimumScaleFactor(0.75)
-                    }
+                // Disque central dédié à la moyenne générale (masqué en mode simplifié pour un radar classique pleine échelle)
+                if !isSimplified {
+                    Circle()
+                        .fill(p.cardFill)
+                        .overlay(Circle().stroke(p.cardBorder, lineWidth: 1))
+                        .frame(width: minR * 2, height: minR * 2)
+                        .overlay {
+                            Text(summary.generalAverage.map { NumberFormatters.french2($0.doubleValue) } ?? "—")
+                                .font(theme.numberFont(size: 20, weight: .bold))
+                                .foregroundStyle(p.text)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.55)
+                                .padding(.horizontal, 4)
+                        }
+                }
             }
         }
-        .frame(height: 224)
+        .frame(height: chartHeight)
     }
 
     private func point(center: CGPoint, radius: CGFloat, index: Int, count: Int) -> CGPoint {

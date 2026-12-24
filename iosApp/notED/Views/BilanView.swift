@@ -8,6 +8,12 @@ private struct BilanGradeTopKey: PreferenceKey {
     }
 }
 
+private enum BilanExpandedCard: String, Identifiable {
+    case radar
+    case generalBar
+    var id: String { rawValue }
+}
+
 struct BilanView: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -15,7 +21,7 @@ struct BilanView: View {
 
     @State private var activeGradeId: String?
     @State private var chartActiveGradeId: String?
-    @State private var pinnedHeaderHeight: CGFloat = 200
+    @State private var expandedCard: BilanExpandedCard?
     @State private var suppressScrollSync = false
     @State private var unlockTask: Task<Void, Never>?
     @State private var chartDebounceTask: Task<Void, Never>?
@@ -24,10 +30,12 @@ struct BilanView: View {
         let theme = appState.activeTheme
         let p = theme.palette
         let isWide = sizeClass == .regular
+        let isDark = (theme.preferredColorScheme ?? colorScheme) == .dark
 
         NavigationStack {
-            VStack(spacing: 0) {
-                SharedHeaderView(appState: appState, showPeriodBar: true)
+            ZStack {
+                VStack(spacing: 0) {
+                    SharedHeaderView(appState: appState, showPeriodBar: true)
 
                 if let summary = appState.currentSummary {
                     let allGrades = appState.chronologicalGrades
@@ -98,61 +106,81 @@ struct BilanView: View {
                             }
                         }
                     } else {
-                        // Écran fin (iPhone portrait) : Radar qui scrolle + encart Barre+Courbe figé nativement
+                        // Écran fin (iPhone portrait) : ligne fixe (Radar carré + Barre), courbe fixe, notes scrollables dessous
                         ScrollViewReader { scrollProxy in
-                            ScrollView {
-                                LazyVStack(alignment: .leading, spacing: 12, pinnedViews: [.sectionHeaders]) {
-                                    // Encart 1 : Radar (disparaît naturellement en scrollant)
-                                    radarCard(summary: summary, theme: theme)
-                                        .padding(.horizontal, 16)
-
-                                    // Section avec Encart 2 (Barre hero + Courbe) figé en haut nativement
-                                    Section {
-                                        VStack(alignment: .leading, spacing: 10) {
-                                            gradesListContent(allGrades: allGrades, theme: theme)
-                                            Color.clear.frame(height: 220)
+                            VStack(spacing: 10) {
+                                HStack(spacing: 10) {
+                                    Button {
+                                        withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
+                                            expandedCard = .radar
                                         }
-                                        .padding(.horizontal, 16)
-                                        .padding(.bottom, 24)
-                                    } header: {
-                                        statsAndCurveCard(
-                                            summary: summary,
-                                            theme: theme,
-                                            curveHeight: 98,
-                                            includeHistogram: false,
-                                            activeStepIndex: activeStepIndex,
-                                            activeGrade: activeGrade,
-                                            highlightOverride: activeHighlightOverride
-                                        ) { stepIdx in
-                                            scrollToDate(stepIndex: stepIdx, summary: summary, grades: allGrades, proxy: scrollProxy)
-                                        }
-                                        .padding(.horizontal, 16)
-                                        .padding(.bottom, 6)
-                                        .background {
-                                            ThemeBackgroundView(theme: theme)
-                                                .clipped()
-                                        }
-                                        .onGeometryChange(for: CGFloat.self) { proxy in
-                                            proxy.size.height
-                                        } action: { newHeight in
-                                            if newHeight > 40 && abs(newHeight - pinnedHeaderHeight) > 1 {
-                                                pinnedHeaderHeight = newHeight
-                                            }
-                                        }
+                                    } label: {
+                                        RadarChartView(summary: summary, theme: theme, isSimplified: true, chartHeight: nil)
+                                            .equatable()
+                                            .padding(6)
+                                            .frame(width: 96, height: 96)
+                                            .notEdCard(theme: theme)
                                     }
+                                    .buttonStyle(.plain)
+
+                                    Button {
+                                        withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
+                                            expandedCard = .generalBar
+                                        }
+                                    } label: {
+                                        generalBarContent(summary: summary, theme: theme)
+                                            .padding(.horizontal, 8)
+                                            .frame(maxWidth: .infinity)
+                                            .frame(height: 96)
+                                            .notEdCard(theme: theme)
+                                    }
+                                    .buttonStyle(.plain)
                                 }
-                            }
-                            .coordinateSpace(name: "bilanScroll")
-                            .onPreferenceChange(BilanGradeTopKey.self) { positions in
-                                updateActiveFromScroll(positions: positions, targetY: pinnedHeaderHeight + 12)
-                            }
-                            .refreshable {
-                                await appState.refreshNotes()
+                                .padding(.horizontal, 16)
+
+                                if summary.evolution.count >= 2 {
+                                    EvolutionChartView(
+                                        points: summary.evolution,
+                                        theme: theme,
+                                        height: 98,
+                                        periodBoundaries: appState.annualPeriodBoundaries,
+                                        showStaticAveragePoints: false,
+                                        activeStepIndex: activeStepIndex,
+                                        activeGrade: activeGrade,
+                                        onSelectStepIndex: { stepIdx in
+                                            scrollToDate(stepIndex: stepIdx, summary: summary, grades: allGrades, proxy: scrollProxy)
+                                        },
+                                        highlightOverride: activeHighlightOverride
+                                    )
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 10)
+                                    .notEdCard(theme: theme)
+                                    .padding(.horizontal, 16)
+                                }
+
+                                ScrollView {
+                                    LazyVStack(alignment: .leading, spacing: 10) {
+                                        gradesListContent(allGrades: allGrades, theme: theme)
+                                        Color.clear.frame(height: 220)
+                                    }
+                                    .padding(.horizontal, 16)
+                                    .padding(.top, 6)
+                                    .padding(.bottom, 24)
+                                }
+                                .clipped()
+                                .coordinateSpace(name: "bilanScroll")
+                                .onPreferenceChange(BilanGradeTopKey.self) { positions in
+                                    updateActiveFromScroll(positions: positions, targetY: 16)
+                                }
+                                .refreshable {
+                                    await appState.refreshNotes()
+                                }
                             }
                             .onAppear {
                                 initializeActiveGrade(grades: allGrades)
                             }
                             .onChange(of: appState.selectedPeriodCode) { _, _ in
+                                expandedCard = nil
                                 initializeActiveGrade(grades: appState.chronologicalGrades)
                             }
                         }
@@ -167,19 +195,120 @@ struct BilanView: View {
                         .foregroundStyle(p.muted)
                     Spacer()
                 }
-            }
-            .background {
-                ThemeBackgroundView(theme: theme)
+                }
+                .background {
+                    ThemeBackgroundView(theme: theme)
+                }
+
+                if let expanded = expandedCard, let summary = appState.currentSummary {
+                    ZStack {
+                        Rectangle()
+                            .fill(.ultraThinMaterial)
+                            .overlay(Color.black.opacity(isDark ? 0.28 : 0.14))
+                            .ignoresSafeArea()
+
+                        Group {
+                            switch expanded {
+                            case .radar:
+                                radarCard(summary: summary, theme: theme, chartHeight: 270, showLegend: true)
+                            case .generalBar:
+                                generalBarContent(summary: summary, theme: theme)
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 18)
+                                    .frame(maxWidth: .infinity)
+                                    .notEdCard(theme: theme)
+                            }
+                        }
+                        .shadow(color: .black.opacity(isDark ? 0.35 : 0.18), radius: 24, y: 10)
+                        .padding(.horizontal, 18)
+                        .transition(.scale(scale: 0.78).combined(with: .opacity))
+                    }
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) {
+                            expandedCard = nil
+                        }
+                    }
+                    .transition(.opacity)
+                    .zIndex(10)
+                }
             }
             .toolbar(.hidden, for: .navigationBar)
+            .onDisappear {
+                expandedCard = nil
+            }
         }
     }
 
-    private func radarCard(summary: PeriodSummary, theme: NotEdThemeID) -> some View {
-        RadarChartView(summary: summary, theme: theme)
-            .equatable()
-            .padding(14)
-            .notEdCard(theme: theme)
+    private func radarCard(
+        summary: PeriodSummary,
+        theme: NotEdThemeID,
+        chartHeight: CGFloat = 224,
+        showLegend: Bool = false
+    ) -> some View {
+        let p = theme.palette
+        return VStack(spacing: 10) {
+            RadarChartView(summary: summary, theme: theme, chartHeight: chartHeight)
+                .equatable()
+
+            if showLegend {
+                HStack(spacing: 18) {
+                    HStack(spacing: 6) {
+                        RoundedRectangle(cornerRadius: 2)
+                            .fill(p.accentSoft)
+                            .overlay(RoundedRectangle(cornerRadius: 2).stroke(p.accent, lineWidth: 1.8))
+                            .frame(width: 14, height: 10)
+                        if let avg = summary.generalAverage?.doubleValue {
+                            Text("Élève · \(NumberFormatters.french2(avg))")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(p.text)
+                        } else {
+                            Text("Élève")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(p.text)
+                        }
+                    }
+
+                    HStack(spacing: 6) {
+                        Capsule()
+                            .fill(p.classStroke.opacity(0.9))
+                            .frame(width: 14, height: 2.5)
+                        if let clsAvg = summary.classGeneralAverage?.doubleValue {
+                            Text("Classe · \(NumberFormatters.french(clsAvg))")
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(p.muted)
+                        } else {
+                            Text("Classe")
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(p.muted)
+                        }
+                    }
+                }
+                .padding(.bottom, 2)
+            }
+        }
+        .padding(14)
+        .notEdCard(theme: theme)
+    }
+
+    @ViewBuilder
+    private func generalBarContent(summary: PeriodSummary, theme: NotEdThemeID) -> some View {
+        if let genAvg = summary.generalAverage?.doubleValue {
+            BubbleGradeBar(
+                value: genAvg,
+                outOf: 20,
+                classAverage: summary.classGeneralAverage?.doubleValue,
+                classMin: summary.classGeneralMin?.doubleValue,
+                classMax: summary.classGeneralMax?.doubleValue,
+                size: .hero,
+                isAverage: true,
+                theme: theme
+            )
+        } else {
+            Text("—")
+                .font(theme.numberFont(size: 20, weight: .bold))
+                .foregroundStyle(theme.palette.muted)
+        }
     }
 
     private func statsAndCurveCard(
