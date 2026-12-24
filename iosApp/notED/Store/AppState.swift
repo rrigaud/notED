@@ -339,15 +339,21 @@ final class AppState: ObservableObject {
             homeworkLastSyncedAt = Date()
             return
         }
+        guard !isLoadingHomework else { return }
 
         isLoadingHomework = true
         defer { isLoadingHomework = false }
 
         do {
-            let outcome = try await repository.refreshHomeworkWithAutoReLogin(
-                studentId: student.id,
-                maxDaysToFetch: 14
-            )
+            // Exécute la requête dans une Task détachée pour éviter que SwiftUI `.refreshable`
+            // n'annule le téléchargement Ktor si le geste de tirage est relâché rapidement.
+            let outcome = try await Task { [repository] in
+                try await repository.refreshHomeworkWithAutoReLogin(
+                    studentId: student.id,
+                    maxDaysToFetch: 14
+                )
+            }.value
+
             switch onEnum(of: outcome) {
             case .success(let ok):
                 homeworkError = nil
@@ -357,6 +363,7 @@ final class AppState: ObservableObject {
             case .requiresDoubleAuth(let challengeState):
                 activeChallenge = challengeState.challenge
             case .failure(let fail):
+                print("[notED] refreshHomework failure (requiresLogin=\(fail.requiresLogin)): \(fail.message)")
                 if fail.requiresLogin {
                     logout(clearError: false)
                     errorMessage = fail.message
@@ -364,7 +371,19 @@ final class AppState: ObservableObject {
                     homeworkError = fail.message
                 }
             }
+        } catch is CancellationError {
+            print("[notED] refreshHomework cancelled (ignored)")
         } catch {
+            let nsErr = error as NSError
+            if nsErr.domain == NSURLErrorDomain && nsErr.code == NSURLErrorCancelled {
+                print("[notED] refreshHomework URL cancelled (ignored)")
+                return
+            }
+            if Task.isCancelled {
+                print("[notED] refreshHomework task cancelled (ignored)")
+                return
+            }
+            print("[notED] refreshHomework error: \(error.localizedDescription)")
             homeworkError = "Erreur de chargement : \(error.localizedDescription)"
         }
     }

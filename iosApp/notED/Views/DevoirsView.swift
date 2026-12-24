@@ -306,109 +306,111 @@ private struct HomeworkEntryCard: View {
             : []
         let isEval = mode == .homework && (entry.isEvaluation || !evalMatches.isEmpty)
 
-        HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 8) {
-                // En-tête : icône + nom complet de la matière · Donné le … à droite
-                HStack(alignment: .center, spacing: 6) {
-                    SubjectPillBadge(
-                        label: entry.subjectName.isEmpty ? entry.subjectCode : entry.subjectName,
-                        icon: subjectIcon,
-                        color: subjectColor,
-                        pillMode: .iconAndText,
-                        theme: theme,
-                        isSelected: false,
-                        isDark: isDark,
-                        compact: true,
-                        allowTruncation: true
-                    )
-                    .opacity(showDoneStyle ? 0.65 : 1.0)
+        VStack(alignment: .leading, spacing: 8) {
+            // Ligne 1 pleine largeur : pastille matière (+ icône évaluation éventuelle) · « Donné le … » collé à droite
+            HStack(alignment: .center, spacing: 6) {
+                SubjectPillBadge(
+                    label: entry.subjectName.isEmpty ? entry.subjectCode : entry.subjectName,
+                    icon: subjectIcon,
+                    color: subjectColor,
+                    pillMode: .iconAndText,
+                    theme: theme,
+                    isSelected: false,
+                    isDark: isDark,
+                    compact: true,
+                    allowTruncation: true
+                )
+                .opacity(showDoneStyle ? 0.65 : 1.0)
 
-                    if isEval {
+                if isEval {
+                    HStack(spacing: 3) {
+                        Image(systemName: "exclamationmark.circle.fill")
+                            .font(.system(size: 13, weight: .semibold))
                         Text("Évaluation")
-                            .font(theme.uiFont(size: 10.5, weight: .bold))
-                            .foregroundStyle(p.accent)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 2.5)
-                            .background(Capsule().fill(p.accentSoft))
-                            .fixedSize()
-                            .opacity(showDoneStyle ? 0.65 : 1.0)
-                    }
-
-                    Spacer(minLength: 4)
-
-                    if mode == .homework && !entry.assignedDate.isEmpty {
-                        Text("Donné le \(NumberFormatters.shortDate(entry.assignedDate))")
-                            .font(theme.uiFont(size: 11.5))
-                            .foregroundStyle(p.muted)
-                            .lineLimit(1)
-                            .fixedSize()
-                    } else if mode == .content && !entry.teacherName.isEmpty {
-                        Text(entry.teacherName)
-                            .font(theme.uiFont(size: 11.5))
-                            .foregroundStyle(p.muted)
+                            .font(theme.uiFont(size: 11, weight: .bold))
                             .lineLimit(1)
                     }
+                    .foregroundStyle(subjectColor)
+                    .opacity(showDoneStyle ? 0.55 : 1.0)
+                    .fixedSize()
                 }
 
-                // Travail à faire / contenu de séance (avec mots-clés d'évaluation surlignés dans le texte)
-                if !text.isEmpty {
-                    Text(highlightedText(text: text, matches: evalMatches, theme: theme, showDoneStyle: showDoneStyle))
-                        .font(theme.uiFont(size: 13.5))
-                        .foregroundStyle(showDoneStyle ? p.muted : p.text)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                Spacer(minLength: 6)
 
-                // Pièces jointes cliquables
-                if !docs.isEmpty {
-                    VStack(alignment: .leading, spacing: 6) {
-                        ForEach(docs, id: \.id) { doc in
-                            Button {
-                                onTapDocument(doc)
-                            } label: {
-                                HStack(spacing: 6) {
-                                    Image(systemName: "paperclip")
-                                        .font(.system(size: 11, weight: .semibold))
-                                    Text(doc.libelle.isEmpty ? "Pièce jointe" : doc.libelle)
-                                        .font(theme.uiFont(size: 11.5, weight: .medium))
-                                        .lineLimit(1)
-                                }
-                                .foregroundStyle(p.muted)
-                                .padding(.horizontal, 9)
-                                .padding(.vertical, 5)
-                                .background(Capsule().fill(p.barTrack))
-                                .overlay(Capsule().stroke(p.cardBorder, lineWidth: 0.8))
-                            }
-                            .buttonStyle(.plain)
-                            .opacity(showDoneStyle ? 0.65 : 1.0)
-                        }
-                    }
+                if mode == .homework && !entry.assignedDate.isEmpty {
+                    Text("Donné le \(NumberFormatters.shortDate(entry.assignedDate))")
+                        .font(theme.uiFont(size: 11.5))
+                        .foregroundStyle(p.muted)
+                        .lineLimit(1)
+                        .fixedSize()
+                } else if mode == .content && !entry.teacherName.isEmpty {
+                    Text(entry.teacherName)
+                        .font(theme.uiFont(size: 11.5))
+                        .foregroundStyle(p.muted)
+                        .lineLimit(1)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
 
-            // Style B2 : gros rond avec coche fantôme + micro-libellé « Fait ? » / « Fait »
-            if mode == .homework {
-                Button(action: onToggleDone) {
-                    VStack(spacing: 4) {
-                        ZStack {
-                            Circle()
-                                .fill(isDone ? Self.doneGreen : p.cardFill)
-                                .frame(width: 40, height: 40)
-                            Circle()
-                                .stroke(isDone ? Self.doneGreen : p.muted.opacity(0.42), lineWidth: 2)
-                                .frame(width: 40, height: 40)
-                            Image(systemName: "checkmark")
-                                .font(.system(size: 17, weight: .bold))
-                                .foregroundStyle(isDone ? Color.white : p.muted.opacity(0.35))
-                        }
-
-                        Text(isDone ? "Fait" : "Fait ?")
-                            .font(theme.uiFont(size: 10.5, weight: .semibold))
-                            .foregroundStyle(isDone ? Self.doneGreen : p.muted)
+            // Ligne 2 : contenu + pièces jointes à gauche · check « Fait ? » centré sur la hauteur restante à droite
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 8) {
+                    if !text.isEmpty {
+                        Text(highlightedText(text: text, matches: evalMatches, theme: theme, accentColor: subjectColor, isDark: isDark, showDoneStyle: showDoneStyle))
+                            .font(theme.uiFont(size: 13.5))
+                            .foregroundStyle(showDoneStyle ? p.muted : p.text)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    .contentShape(Rectangle())
+
+                    if !docs.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            ForEach(docs, id: \.id) { doc in
+                                Button {
+                                    onTapDocument(doc)
+                                } label: {
+                                    HStack(spacing: 6) {
+                                        Image(systemName: "paperclip")
+                                            .font(.system(size: 11, weight: .semibold))
+                                        Text(doc.libelle.isEmpty ? "Pièce jointe" : doc.libelle)
+                                            .font(theme.uiFont(size: 11.5, weight: .medium))
+                                            .lineLimit(1)
+                                    }
+                                    .foregroundStyle(p.muted)
+                                    .padding(.horizontal, 9)
+                                    .padding(.vertical, 5)
+                                    .overlay(Capsule().stroke(p.cardBorder, lineWidth: 0.9))
+                                }
+                                .buttonStyle(.plain)
+                                .opacity(showDoneStyle ? 0.65 : 1.0)
+                            }
+                        }
+                    }
                 }
-                .buttonStyle(.plain)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                // Style B2 : gros rond avec coche fantôme + micro-libellé « Fait ? » / « Fait »
+                if mode == .homework {
+                    Button(action: onToggleDone) {
+                        VStack(spacing: 4) {
+                            ZStack {
+                                Circle()
+                                    .fill(isDone ? Self.doneGreen : p.cardFill)
+                                    .frame(width: 40, height: 40)
+                                Circle()
+                                    .stroke(isDone ? Self.doneGreen : p.muted.opacity(0.42), lineWidth: 2)
+                                    .frame(width: 40, height: 40)
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 17, weight: .bold))
+                                    .foregroundStyle(isDone ? Color.white : p.muted.opacity(0.35))
+                            }
+
+                            Text(isDone ? "Fait" : "Fait ?")
+                                .font(theme.uiFont(size: 10.5, weight: .semibold))
+                                .foregroundStyle(isDone ? Self.doneGreen : p.muted)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
             }
         }
         .padding(13)
@@ -416,7 +418,17 @@ private struct HomeworkEntryCard: View {
         .notEdGradeCard(theme: theme, isNonCounted: showDoneStyle)
         .overlay(
             RoundedRectangle(cornerRadius: p.cornerRadius, style: .continuous)
-                .stroke(isEval && !showDoneStyle ? p.accent.opacity(0.45) : .clear, lineWidth: 1.3)
+                .fill(isEval && !showDoneStyle ? subjectColor.opacity(isDark ? 0.16 : 0.09) : .clear)
+                .allowsHitTesting(false)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: p.cornerRadius, style: .continuous)
+                .stroke(
+                    showDoneStyle
+                        ? .clear
+                        : subjectColor.opacity(isEval ? (isDark ? 0.90 : 0.80) : (isDark ? 0.50 : 0.42)),
+                    lineWidth: isEval ? 2.2 : 1.1
+                )
                 .allowsHitTesting(false)
         )
         .opacity(showDoneStyle ? 0.82 : 1.0)
@@ -427,12 +439,13 @@ private struct HomeworkEntryCard: View {
         text: String,
         matches: [EvaluationTextMatch],
         theme: NotEdThemeID,
+        accentColor: Color,
+        isDark: Bool,
         showDoneStyle: Bool
     ) -> AttributedString {
         var attributed = AttributedString(text)
         guard !showDoneStyle, !matches.isEmpty else { return attributed }
 
-        let p = theme.palette
         let nsText = text as NSString
         for match in matches {
             let start = Int(match.startIndex)
@@ -441,8 +454,8 @@ private struct HomeworkEntryCard: View {
             let nsRange = NSRange(location: start, length: length)
             guard let stringRange = Range(nsRange, in: text),
                   let attrRange = Range(stringRange, in: attributed) else { continue }
-            attributed[attrRange].foregroundColor = p.accent
-            attributed[attrRange].backgroundColor = p.accentSoft
+            attributed[attrRange].foregroundColor = accentColor
+            attributed[attrRange].backgroundColor = accentColor.opacity(isDark ? 0.28 : 0.16)
             attributed[attrRange].font = theme.uiFont(size: 13.5, weight: .bold)
         }
         return attributed
