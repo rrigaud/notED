@@ -46,7 +46,7 @@ struct DevoirsView: View {
                     customSegmentPicker: modePicker
                 )
 
-                ZStack(alignment: .topTrailing) {
+                ZStack(alignment: .top) {
                     if let payload = appState.homeworkPayload {
                         let groupedDays = filteredDays(from: payload, mode: mode)
                         if groupedDays.isEmpty {
@@ -154,11 +154,9 @@ struct DevoirsView: View {
                         }
                     }
 
-                    // Pilule flottante de synchro en haut à droite (sous le menu élève, zéro hauteur perdue)
-                    syncStatusPill(theme: theme)
-                        .padding(.trailing, 16)
-                        .padding(.top, 4)
-                        .allowsHitTesting(false)
+                    HomeworkSyncToastView(appState: appState, theme: theme)
+                        .padding(.top, 8)
+                        .zIndex(30)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -184,66 +182,6 @@ struct DevoirsView: View {
                     await appState.refreshHomework()
                 }
             }
-        }
-    }
-
-    @ViewBuilder
-    private func syncStatusPill(theme: NotEdThemeID) -> some View {
-        let p = theme.palette
-        let green = Color(red: 0.086, green: 0.639, blue: 0.290)
-        let orange = Color.orange
-        let hasVisibleState = appState.homeworkSyncFeedback != nil
-            || appState.isLoadingHomework
-            || appState.homeworkError != nil
-            || appState.homeworkLastSyncedAt != nil
-
-        if hasVisibleState {
-            HStack(spacing: 5) {
-                if let feedback = appState.homeworkSyncFeedback {
-                    switch feedback {
-                    case .sending:
-                        ProgressView().controlSize(.mini)
-                        Text("Envoi…")
-                            .foregroundStyle(p.text)
-                    case .savedRemote:
-                        Image(systemName: "checkmark.icloud.fill")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(green)
-                        Text("Enregistré sur ED")
-                            .foregroundStyle(green)
-                    case .savedLocalOnly:
-                        Image(systemName: "exclamationmark.icloud.fill")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(orange)
-                        Text("Local uniquement")
-                            .foregroundStyle(orange)
-                    }
-                } else if appState.isLoadingHomework {
-                    ProgressView().controlSize(.mini)
-                    Text("Mise à jour…")
-                        .foregroundStyle(p.text)
-                } else if appState.homeworkError != nil {
-                    Image(systemName: "wifi.slash")
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(orange)
-                    Text("Hors ligne")
-                        .foregroundStyle(orange)
-                } else if let synced = appState.homeworkLastSyncedAt {
-                    Circle()
-                        .fill(green)
-                        .frame(width: 6, height: 6)
-                    Text("À jour (\(Self.timeFormatter.string(from: synced)))")
-                        .foregroundStyle(p.muted)
-                        .monospacedDigit()
-                }
-            }
-            .font(theme.uiFont(size: 11, weight: .semibold))
-            .lineLimit(1)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .modifier(NativeSyncPillSurface(borderColor: p.cardBorder))
-            .animation(.snappy(duration: 0.22), value: appState.homeworkSyncFeedback)
-            .animation(.snappy(duration: 0.22), value: appState.isLoadingHomework)
         }
     }
 
@@ -283,7 +221,7 @@ struct DevoirsView: View {
     }
 }
 
-private struct HomeworkEntryCard: View {
+struct HomeworkEntryCard: View {
     let entry: HomeworkEntry
     let mode: DevoirsMode
     let isDone: Bool
@@ -459,6 +397,106 @@ private struct HomeworkEntryCard: View {
             attributed[attrRange].font = theme.uiFont(size: 13.5, weight: .bold)
         }
         return attributed
+    }
+}
+
+struct NotesSyncToastView: View {
+    @ObservedObject var appState: AppState
+    let theme: NotEdThemeID
+
+    var body: some View {
+        let p = theme.palette
+        let green = Color(red: 0.086, green: 0.639, blue: 0.290)
+        let orange = Color.orange
+
+        Group {
+            if let feedback = appState.notesSyncFeedback {
+                HStack(spacing: 6) {
+                    switch feedback {
+                    case .refreshed(let time):
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(green)
+                        Text("À jour - \(time)")
+                            .foregroundStyle(green)
+                            .monospacedDigit()
+                    case .refreshFailed:
+                        Image(systemName: "wifi.slash")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(orange)
+                        Text("Hors ligne")
+                            .foregroundStyle(orange)
+                    }
+                }
+                .font(theme.uiFont(size: 12, weight: .semibold))
+                .lineLimit(1)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .modifier(NativeSyncPillSurface(borderColor: p.cardBorder))
+                .shadow(color: .black.opacity(0.14), radius: 10, y: 4)
+                .allowsHitTesting(false)
+                .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .animation(.snappy(duration: 0.22), value: appState.notesSyncFeedback)
+    }
+}
+
+struct HomeworkSyncToastView: View {
+    @ObservedObject var appState: AppState
+    let theme: NotEdThemeID
+
+    var body: some View {
+        let p = theme.palette
+        let green = Color(red: 0.086, green: 0.639, blue: 0.290)
+        let orange = Color.orange
+
+        Group {
+            if let feedback = appState.homeworkSyncFeedback {
+                HStack(spacing: 6) {
+                    switch feedback {
+                    case .sending:
+                        ProgressView().controlSize(.mini)
+                        Text("Envoi…")
+                            .foregroundStyle(p.text)
+                    case .savedRemote:
+                        Image(systemName: "checkmark.icloud.fill")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(green)
+                        Text("Enregistré sur ED")
+                            .foregroundStyle(green)
+                    case .savedLocalOnly:
+                        Image(systemName: "exclamationmark.icloud.fill")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(orange)
+                        Text("Local uniquement")
+                            .foregroundStyle(orange)
+                    case .refreshed(let time):
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(green)
+                        Text("À jour - \(time)")
+                            .foregroundStyle(green)
+                            .monospacedDigit()
+                    case .refreshFailed:
+                        Image(systemName: "wifi.slash")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(orange)
+                        Text("Hors ligne")
+                            .foregroundStyle(orange)
+                    }
+                }
+                .font(theme.uiFont(size: 12, weight: .semibold))
+                .lineLimit(1)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .modifier(NativeSyncPillSurface(borderColor: p.cardBorder))
+                .shadow(color: .black.opacity(0.14), radius: 10, y: 4)
+                .allowsHitTesting(false)
+                .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .animation(.snappy(duration: 0.22), value: appState.homeworkSyncFeedback)
     }
 }
 

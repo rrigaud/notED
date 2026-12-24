@@ -117,7 +117,32 @@ struct NotesView: View {
             .onDisappear {
                 expandedCard = nil
             }
+            .onAppear {
+                applyPendingNotesNavigation()
+            }
+            .onChange(of: appState.pendingNotesGradeId) { _, _ in
+                applyPendingNotesNavigation()
+            }
+            .onChange(of: appState.pendingResetNotesToGeneral) { _, _ in
+                applyPendingNotesNavigation()
+            }
             .toolbar(.hidden, for: .navigationBar)
+        }
+    }
+
+    private func applyPendingNotesNavigation() {
+        if appState.pendingResetNotesToGeneral {
+            appState.pendingResetNotesToGeneral = false
+            selectedSubjectCode = nil
+            pendingGradeId = nil
+            return
+        }
+        if let subj = appState.pendingNotesSubjectCode,
+           let gId = appState.pendingNotesGradeId {
+            appState.pendingNotesSubjectCode = nil
+            appState.pendingNotesGradeId = nil
+            pendingGradeId = gId
+            selectedSubjectCode = subj
         }
     }
 
@@ -306,7 +331,7 @@ private func radarCard(
     .notEdCard(theme: theme)
 }
 
-private func moyGenBarCard(
+func moyGenBarCard(
     summary: PeriodSummary,
     theme: NotEdThemeID,
     isDark: Bool = false,
@@ -436,22 +461,28 @@ private struct GeneralNotesPane: View {
                         }
                         .frame(maxWidth: .infinity)
 
-                        ScrollView {
-                            LazyVStack(alignment: .leading, spacing: 10) {
-                                gradesListContent(allGrades: allGrades, theme: theme)
-                                Color.clear.frame(height: 260)
+                        ZStack(alignment: .top) {
+                            ScrollView {
+                                LazyVStack(alignment: .leading, spacing: 10) {
+                                    gradesListContent(allGrades: allGrades, theme: theme)
+                                    Color.clear.frame(height: 260)
+                                }
+                                .padding(.leading, 8)
+                                .padding(.trailing, 16)
+                                .padding(.top, 6)
+                                .padding(.bottom, 24)
                             }
-                            .padding(.leading, 8)
-                            .padding(.trailing, 16)
-                            .padding(.top, 6)
-                            .padding(.bottom, 24)
-                        }
-                        .coordinateSpace(name: "notesScroll")
-                        .onPreferenceChange(NotesGradeTopKey.self) { positions in
-                            updateActiveFromScroll(positions: positions, targetY: 16)
-                        }
-                        .refreshable {
-                            await appState.refreshNotes()
+                            .coordinateSpace(name: "notesScroll")
+                            .onPreferenceChange(NotesGradeTopKey.self) { positions in
+                                updateActiveFromScroll(positions: positions, targetY: 16)
+                            }
+                            .refreshable {
+                                await appState.refreshNotes()
+                            }
+
+                            NotesSyncToastView(appState: appState, theme: theme)
+                                .padding(.top, 8)
+                                .zIndex(20)
                         }
                         .frame(maxWidth: .infinity)
                     }
@@ -498,21 +529,27 @@ private struct GeneralNotesPane: View {
                             .padding(.horizontal, 16)
                         }
 
-                        ScrollView {
-                            LazyVStack(alignment: .leading, spacing: 10) {
-                                gradesListContent(allGrades: allGrades, theme: theme)
-                                Color.clear.frame(height: 220)
+                        ZStack(alignment: .top) {
+                            ScrollView {
+                                LazyVStack(alignment: .leading, spacing: 10) {
+                                    gradesListContent(allGrades: allGrades, theme: theme)
+                                    Color.clear.frame(height: 220)
+                                }
+                                .padding(.horizontal, 16)
+                                .padding(.top, 6)
+                                .padding(.bottom, 24)
                             }
-                            .padding(.horizontal, 16)
-                            .padding(.top, 6)
-                            .padding(.bottom, 24)
-                        }
-                        .coordinateSpace(name: "notesScroll")
-                        .onPreferenceChange(NotesGradeTopKey.self) { positions in
-                            updateActiveFromScroll(positions: positions, targetY: 16)
-                        }
-                        .refreshable {
-                            await appState.refreshNotes()
+                            .coordinateSpace(name: "notesScroll")
+                            .onPreferenceChange(NotesGradeTopKey.self) { positions in
+                                updateActiveFromScroll(positions: positions, targetY: 16)
+                            }
+                            .refreshable {
+                                await appState.refreshNotes()
+                            }
+
+                            NotesSyncToastView(appState: appState, theme: theme)
+                                .padding(.top, 8)
+                                .zIndex(20)
                         }
                     }
                 }
@@ -750,22 +787,28 @@ private struct SubjectNotesPane: View {
                         }
                         .frame(maxWidth: .infinity)
 
-                        ScrollView {
-                            LazyVStack(alignment: .leading, spacing: 10) {
-                                subjectGradesList(theme: theme, accentOverride: accentOverride, isDark: isDark, proxy: scrollProxy)
-                                Color.clear.frame(height: 260)
+                        ZStack(alignment: .top) {
+                            ScrollView {
+                                LazyVStack(alignment: .leading, spacing: 10) {
+                                    subjectGradesList(theme: theme, accentOverride: accentOverride, isDark: isDark, proxy: scrollProxy)
+                                    Color.clear.frame(height: 260)
+                                }
+                                .padding(.leading, 8)
+                                .padding(.trailing, 16)
+                                .padding(.top, 6)
+                                .padding(.bottom, 24)
                             }
-                            .padding(.leading, 8)
-                            .padding(.trailing, 16)
-                            .padding(.top, 6)
-                            .padding(.bottom, 24)
-                        }
-                        .coordinateSpace(name: "subjectNotesScroll")
-                        .onPreferenceChange(NotesGradeTopKey.self) { positions in
-                            updateActiveFromScroll(positions: positions, targetY: 16)
-                        }
-                        .refreshable {
-                            await appState.refreshNotes()
+                            .coordinateSpace(name: "subjectNotesScroll")
+                            .onPreferenceChange(NotesGradeTopKey.self) { positions in
+                                updateActiveFromScroll(positions: positions, targetY: 16)
+                            }
+                            .refreshable {
+                                await appState.refreshNotes()
+                            }
+
+                            NotesSyncToastView(appState: appState, theme: theme)
+                                .padding(.top, 8)
+                                .zIndex(20)
                         }
                         .frame(maxWidth: .infinity)
                     }
@@ -794,21 +837,27 @@ private struct SubjectNotesPane: View {
                             .padding(.horizontal, 16)
                         }
 
-                        ScrollView {
-                            LazyVStack(alignment: .leading, spacing: 10) {
-                                subjectGradesList(theme: theme, accentOverride: accentOverride, isDark: isDark, proxy: scrollProxy)
-                                Color.clear.frame(height: 220)
+                        ZStack(alignment: .top) {
+                            ScrollView {
+                                LazyVStack(alignment: .leading, spacing: 10) {
+                                    subjectGradesList(theme: theme, accentOverride: accentOverride, isDark: isDark, proxy: scrollProxy)
+                                    Color.clear.frame(height: 220)
+                                }
+                                .padding(.horizontal, 16)
+                                .padding(.top, 6)
+                                .padding(.bottom, 24)
                             }
-                            .padding(.horizontal, 16)
-                            .padding(.top, 6)
-                            .padding(.bottom, 24)
-                        }
-                        .coordinateSpace(name: "subjectNotesScroll")
-                        .onPreferenceChange(NotesGradeTopKey.self) { positions in
-                            updateActiveFromScroll(positions: positions, targetY: 16)
-                        }
-                        .refreshable {
-                            await appState.refreshNotes()
+                            .coordinateSpace(name: "subjectNotesScroll")
+                            .onPreferenceChange(NotesGradeTopKey.self) { positions in
+                                updateActiveFromScroll(positions: positions, targetY: 16)
+                            }
+                            .refreshable {
+                                await appState.refreshNotes()
+                            }
+
+                            NotesSyncToastView(appState: appState, theme: theme)
+                                .padding(.top, 8)
+                                .zIndex(20)
                         }
                     }
                 }

@@ -54,17 +54,23 @@ struct RootView: View {
     private var mainInterface: some View {
         let p = appState.activeTheme.palette
         return TabView(selection: $appState.activeTab) {
-            NotesView()
+            AccueilView()
                 .tabItem {
-                    Label("Notes", systemImage: "chart.bar.fill")
+                    Label("Accueil", systemImage: "square.grid.2x2.fill")
                 }
-                .tag(AppTab.notes)
+                .tag(AppTab.home)
 
             DevoirsView()
                 .tabItem {
                     Label("Devoirs", systemImage: "text.book.closed.fill")
                 }
                 .tag(AppTab.homework)
+
+            NotesView()
+                .tabItem {
+                    Label("Notes", systemImage: "chart.bar.fill")
+                }
+                .tag(AppTab.notes)
 
             SimulatorView()
                 .tabItem {

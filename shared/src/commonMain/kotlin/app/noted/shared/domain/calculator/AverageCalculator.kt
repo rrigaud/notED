@@ -250,18 +250,18 @@ object AverageCalculator {
             null
         }
 
-        val classGeneralMin = if (!isAnnual) {
+        val classGeneralMin = (if (!isAnnual) {
             GradeParser.parseNumber(period?.ensembleMatieres?.moyenneMin)
                 ?.let { GradeParser.roundTo2Decimals(it) }
         } else {
             null
-        }
-        val classGeneralMax = if (!isAnnual) {
+        }) ?: computeGeneralAverage(computedSubjects) { it.classMin }
+        val classGeneralMax = (if (!isAnnual) {
             GradeParser.parseNumber(period?.ensembleMatieres?.moyenneMax)
                 ?.let { GradeParser.roundTo2Decimals(it) }
         } else {
             null
-        }
+        }) ?: computeGeneralAverage(computedSubjects) { it.classMax }
 
         val evolution = computeGeneralEvolution(
             periodCode = periodCode,

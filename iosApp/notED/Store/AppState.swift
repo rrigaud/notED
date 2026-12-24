@@ -7,9 +7,17 @@ enum HomeworkSyncFeedback: Equatable {
     case sending
     case savedRemote
     case savedLocalOnly
+    case refreshed(String)
+    case refreshFailed
+}
+
+enum NotesSyncFeedback: Equatable {
+    case refreshed(String)
+    case refreshFailed
 }
 
 enum AppTab: Hashable {
+    case home
     case notes
     case homework
     case simulator
@@ -27,10 +35,39 @@ final class AppState: ObservableObject {
     // Session & navigation
     @Published var isAuthenticated = false
     @Published var isDemoMode = false
-    @Published var activeTab: AppTab = .notes
+    @Published var activeTab: AppTab = .home
     @Published var isSettingsPresented = false
     @Published var isLoading = false
     @Published var errorMessage: String?
+    @Published var notesSyncFeedback: NotesSyncFeedback?
+    private var notesFeedbackTask: Task<Void, Never>?
+
+    // Navigation directe depuis Accueil -> Notes (sur une matière/note ou mode MOY)
+    @Published var pendingNotesSubjectCode: String?
+    @Published var pendingNotesGradeId: String?
+    @Published var pendingResetNotesToGeneral = false
+
+    // Synthèse figée sur la période en cours (pour la page Accueil, indépendante de Notes)
+    @Published var currentPeriodCodeForHome: String = ""
+    @Published var homePeriodSummary: PeriodSummary?
+    @Published var homeRecentGrades: [ComputedGrade] = []
+
+    func openNotesGeneral() {
+        if !currentPeriodCodeForHome.isEmpty {
+            selectedPeriodCode = currentPeriodCodeForHome
+        }
+        pendingResetNotesToGeneral = true
+        activeTab = .notes
+    }
+
+    func openGradeInNotes(subjectCode: String, gradeId: String) {
+        if !currentPeriodCodeForHome.isEmpty {
+            selectedPeriodCode = currentPeriodCodeForHome
+        }
+        pendingNotesSubjectCode = subjectCode
+        pendingNotesGradeId = gradeId
+        activeTab = .notes
+    }
 
     // Cahier de textes (Contenu & Devoirs)
     @Published var homeworkPayload: HomeworkPayload?
@@ -304,7 +341,7 @@ final class AppState: ObservableObject {
         localHomeworkDoneOverrides = [:]
         syncedHomeworkDone = [:]
         isAuthenticated = true
-        activeTab = .notes
+        activeTab = .home
     }
 
     func selectStudent(_ student: StudentSummary) {
@@ -331,16 +368,26 @@ final class AppState: ObservableObject {
         }
     }
 
+    private static let syncTimeFormatter: DateFormatter = {
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "fr_FR")
+        df.dateFormat = "HH'h'mm"
+        return df
+    }()
+
     func refreshHomework() async {
         guard let student = selectedStudent else { return }
         if isDemoMode {
             homeworkPayload = repository.loadDemoHomework()
             homeworkError = nil
-            homeworkLastSyncedAt = Date()
+            let now = Date()
+            homeworkLastSyncedAt = now
+            showHomeworkFeedback(.refreshed(Self.syncTimeFormatter.string(from: now)))
             return
         }
         guard !isLoadingHomework else { return }
 
+        let hadExistingPayload = homeworkPayload != nil
         isLoadingHomework = true
         defer { isLoadingHomework = false }
 
@@ -358,8 +405,12 @@ final class AppState: ObservableObject {
             case .success(let ok):
                 homeworkError = nil
                 homeworkPayload = ok.payload
-                homeworkLastSyncedAt = Date()
+                let now = Date()
+                homeworkLastSyncedAt = now
                 syncedHomeworkDone = [:]
+                if hadExistingPayload {
+                    showHomeworkFeedback(.refreshed(Self.syncTimeFormatter.string(from: now)))
+                }
             case .requiresDoubleAuth(let challengeState):
                 activeChallenge = challengeState.challenge
             case .failure(let fail):
@@ -369,6 +420,9 @@ final class AppState: ObservableObject {
                     errorMessage = fail.message
                 } else {
                     homeworkError = fail.message
+                    if hadExistingPayload {
+                        showHomeworkFeedback(.refreshFailed)
+                    }
                 }
             }
         } catch is CancellationError {
@@ -385,6 +439,9 @@ final class AppState: ObservableObject {
             }
             print("[notED] refreshHomework error: \(error.localizedDescription)")
             homeworkError = "Erreur de chargement : \(error.localizedDescription)"
+            if hadExistingPayload {
+                showHomeworkFeedback(.refreshFailed)
+            }
         }
     }
 
@@ -466,17 +523,23 @@ final class AppState: ObservableObject {
         if isDemoMode {
             let entry = repository.loadDemoNotes(nowEpochMillis: Int64(Date().timeIntervalSince1970 * 1000))
             applyNotesEntry(entry)
+            showNotesFeedback(.refreshed(Self.syncTimeFormatter.string(from: Date())))
             return
         }
+        guard !isLoading else { return }
 
+        let hadExistingPayload = notesPayload != nil
         isLoading = true
         defer { isLoading = false }
 
         do {
-            let outcome = try await repository.refreshNotesWithAutoReLogin(
-                studentId: student.id,
-                nowEpochMillis: Int64(Date().timeIntervalSince1970 * 1000)
-            )
+            let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+            let outcome = try await Task { [repository] in
+                try await repository.refreshNotesWithAutoReLogin(
+                    studentId: student.id,
+                    nowEpochMillis: nowMs
+                )
+            }.value
             switch onEnum(of: outcome) {
             case .success(let ok):
                 errorMessage = nil
@@ -486,9 +549,13 @@ final class AppState: ObservableObject {
                     students = session.students
                 }
                 applyNotesEntry(ok.entry)
+                if hadExistingPayload {
+                    showNotesFeedback(.refreshed(Self.syncTimeFormatter.string(from: Date())))
+                }
             case .requiresDoubleAuth(let challengeState):
                 activeChallenge = challengeState.challenge
             case .failure(let fail):
+                print("[notED] refreshNotes failure (requiresLogin=\(fail.requiresLogin)): \(fail.message)")
                 if fail.requiresLogin {
                     logout(clearError: false)
                     errorMessage = fail.message
@@ -497,15 +564,39 @@ final class AppState: ObservableObject {
                     errorMessage = "Hors ligne : affichage des dernières notes enregistrées."
                 } else {
                     errorMessage = fail.message
+                    if hadExistingPayload {
+                        showNotesFeedback(.refreshFailed)
+                    }
                 }
             }
+        } catch is CancellationError {
+            print("[notED] refreshNotes cancelled (ignored)")
         } catch {
+            let nsErr = error as NSError
+            if (nsErr.domain == NSURLErrorDomain && nsErr.code == NSURLErrorCancelled) || Task.isCancelled {
+                print("[notED] refreshNotes URL/task cancelled (ignored)")
+                return
+            }
+            print("[notED] refreshNotes error: \(error.localizedDescription)")
             if let cached = repository.loadCachedNotes(studentId: student.id), notesPayload == nil {
                 applyNotesEntry(cached)
                 errorMessage = "Hors ligne : affichage des dernières notes enregistrées."
             } else {
                 errorMessage = "Erreur de chargement : \(error.localizedDescription)"
+                if hadExistingPayload {
+                    showNotesFeedback(.refreshFailed)
+                }
             }
+        }
+    }
+
+    private func showNotesFeedback(_ feedback: NotesSyncFeedback) {
+        notesFeedbackTask?.cancel()
+        notesSyncFeedback = feedback
+        notesFeedbackTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            guard !Task.isCancelled else { return }
+            notesSyncFeedback = nil
         }
     }
 
@@ -520,6 +611,8 @@ final class AppState: ObservableObject {
         selectedStudent = nil
         notesPayload = nil
         rawNotesJson = nil
+        notesSyncFeedback = nil
+        notesFeedbackTask?.cancel()
         lastSyncedAt = nil
         allPeriodOptions = []
         hasAutoSelectedPeriod = false
@@ -541,7 +634,13 @@ final class AppState: ObservableObject {
         isLoadingHomework = false
         localHomeworkDoneOverrides = [:]
         syncedHomeworkDone = [:]
-        activeTab = .notes
+        pendingNotesSubjectCode = nil
+        pendingNotesGradeId = nil
+        pendingResetNotesToGeneral = false
+        currentPeriodCodeForHome = ""
+        homePeriodSummary = nil
+        homeRecentGrades = []
+        activeTab = .home
         if clearError {
             errorMessage = nil
         }
@@ -573,18 +672,34 @@ final class AppState: ObservableObject {
         allPeriodOptions = options
 
         let visibleOptions = periodOptions
+        let activeByDate = detectActivePeriodCode(payload: entry.payload, visibleOptions: visibleOptions)
+        let included = activeRealPeriodCodes
+        let comparison = AverageCalculator.shared.computePeriodComparison(
+            payload: entry.payload,
+            includedPeriodCodes: included.isEmpty ? nil : included
+        )
+            .filter { bar in visibleOptions.contains(where: { $0.code == bar.periodCode }) }
+        let resolvedHomeCode = activeByDate
+            ?? comparison.last?.periodCode
+            ?? visibleOptions.first?.code
+            ?? AverageCalculator.shared.ANNUAL_PERIOD_CODE
+        currentPeriodCodeForHome = resolvedHomeCode
+
+        let homeSummary = AverageCalculator.shared.computePeriod(
+            payload: entry.payload,
+            periodCode: resolvedHomeCode,
+            simulatedGrades: [],
+            includedPeriodCodes: included.isEmpty ? nil : included
+        )
+        homePeriodSummary = homeSummary
+        homeRecentGrades = Array(
+            AverageCalculator.shared.allChronologicalGrades(summary: homeSummary)
+                .filter { $0.isCountedInAverage && $0.valueOn20 != nil }
+                .prefix(10)
+        )
+
         if !hasAutoSelectedPeriod || !visibleOptions.contains(where: { $0.code == selectedPeriodCode }) {
-            let activeByDate = detectActivePeriodCode(payload: entry.payload, visibleOptions: visibleOptions)
-            let included = activeRealPeriodCodes
-            let comparison = AverageCalculator.shared.computePeriodComparison(
-                payload: entry.payload,
-                includedPeriodCodes: included.isEmpty ? nil : included
-            )
-                .filter { bar in visibleOptions.contains(where: { $0.code == bar.periodCode }) }
-            selectedPeriodCode = activeByDate
-                ?? comparison.last?.periodCode
-                ?? visibleOptions.first?.code
-                ?? AverageCalculator.shared.ANNUAL_PERIOD_CODE
+            selectedPeriodCode = resolvedHomeCode
             hasAutoSelectedPeriod = true
         }
 
