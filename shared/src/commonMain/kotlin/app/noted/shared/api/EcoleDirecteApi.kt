@@ -309,6 +309,7 @@ class EcoleDirecteApi(
                     firstName = account.prenom,
                     lastName = account.nom,
                     className = account.profile?.classe?.libelle.orEmpty(),
+                    classCode = account.profile?.classe?.code.orEmpty(),
                     schoolName = account.nomEtablissement,
                 )
 
@@ -320,6 +321,7 @@ class EcoleDirecteApi(
                             firstName = child.prenom,
                             lastName = child.nom,
                             className = child.classe?.libelle.orEmpty(),
+                            classCode = child.classe?.code.orEmpty(),
                             schoolName = child.nomEtablissement.ifBlank { account.nomEtablissement },
                         )
                     }

@@ -82,7 +82,7 @@ Sources communautaires de référence : `EduWireApps/ecoledirecte-api-docs`, `Pa
 - **En-tête persistant en 2 fines lignes** (sur les vues de données) :
   - *Ligne 1 :* logo **`notED`** à gauche · pastille sélecteur d'élève **`Prénom · Classe ▾`** à droite (100 % gratuit pour toute la fratrie).
   - *Ligne 2 :* sélecteur segmenté **dynamique** en pleine largeur (`T1 | T2 | T3 | Année` ou `S1 | S2 | Année`).
-- **4 onglets en bas** (barre flottante Liquid Glass sur iPhone, Navigation Bar Material 3 sur Android) : **`Bilan`**, **`Matières`**, **`Et si…`**, **`Réglages`**.
+- **4 onglets en bas** (barre flottante Liquid Glass sur iPhone, Navigation Bar Material 3 sur Android) : **`Bilan`**, **`Matières`**, **`Et si…`**, **`Réglages`** *(nommé **`Paramètres`** sur Android pour respecter les conventions natives Apple / Google)*.
 - **Mode Paysage / téléphone pliable / iPad :** 2 colonnes automatiques (Bilan : carte principale | dernières notes ; Matières : liste | détail ; Et si… : simulateur | objectif ; Réglages : thèmes | réglages avancés).
 
 ### Détail des écrans

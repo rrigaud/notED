@@ -19,6 +19,7 @@ object DemoProfileProvider {
         firstName = "Camille",
         lastName = "Martin",
         className = "4ème B",
+        classCode = "4B",
         schoolName = "Collège Jules Verne (Démo)",
     )
 
@@ -29,6 +30,7 @@ object DemoProfileProvider {
             firstName = "Lucas",
             lastName = "Martin",
             className = "6ème A",
+            classCode = "6A",
             schoolName = "Collège Jules Verne (Démo)",
         ),
     )

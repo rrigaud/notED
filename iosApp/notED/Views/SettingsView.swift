@@ -5,6 +5,8 @@ struct SettingsView: View {
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var storeKit: StoreKitManager
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.dismiss) private var dismiss
+    var isModal: Bool = false
     @State private var showAdvanced = false
     @State private var stylePickerSubject: ComputedSubject?
 
@@ -14,7 +16,27 @@ struct SettingsView: View {
 
         NavigationStack {
             VStack(spacing: 0) {
-                SharedHeaderView(appState: appState, showPeriodBar: false)
+                if isModal {
+                    HStack {
+                        Text("Réglages")
+                            .font(theme.uiFont(size: 20, weight: .bold))
+                            .foregroundStyle(theme.palette.text)
+                        Spacer()
+                        Button("OK") {
+                            dismiss()
+                        }
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(theme.palette.onAccent)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 7)
+                        .background(Capsule().fill(theme.palette.accent))
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 18)
+                    .padding(.bottom, 12)
+                } else {
+                    SharedHeaderView(appState: appState, showPeriodBar: false)
+                }
 
                 ScrollView {
                     Group {

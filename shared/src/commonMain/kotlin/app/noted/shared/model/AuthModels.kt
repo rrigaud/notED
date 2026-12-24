@@ -106,6 +106,7 @@ data class StudentSummary(
     val firstName: String,
     val lastName: String,
     val className: String = "",
+    val classCode: String = "",
     val schoolName: String = "",
 ) {
     val fullName: String

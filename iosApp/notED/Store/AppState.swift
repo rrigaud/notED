@@ -7,7 +7,6 @@ enum AppTab: Hashable {
     case bilan
     case subjects
     case simulator
-    case settings
 }
 
 struct PeriodOption: Identifiable, Equatable {
@@ -23,6 +22,7 @@ final class AppState: ObservableObject {
     @Published var isAuthenticated = false
     @Published var isDemoMode = false
     @Published var activeTab: AppTab = .bilan
+    @Published var isSettingsPresented = false
     @Published var isLoading = false
     @Published var errorMessage: String?
     @Published var focusedSubjectCode: String?
@@ -370,6 +370,7 @@ final class AppState: ObservableObject {
         focusedSubjectCode = nil
         focusedGradeId = nil
         activeChallenge = nil
+        isSettingsPresented = false
         currentSummary = nil
         periodComparisonBars = []
         shouldShowPeriodHistogram = false

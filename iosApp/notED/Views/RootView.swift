@@ -71,14 +71,16 @@ struct RootView: View {
                     Label("Et si…", systemImage: "plus.forwardslash.minus")
                 }
                 .tag(AppTab.simulator)
-
-            SettingsView()
-                .tabItem {
-                    Label("Réglages", systemImage: "gearshape")
-                }
-                .tag(AppTab.settings)
         }
         .tint(p.accent)
+        .sheet(isPresented: $appState.isSettingsPresented) {
+            SettingsView(isModal: true)
+                .environmentObject(appState)
+                .environmentObject(storeKit)
+                .preferredColorScheme(appState.activeTheme.preferredColorScheme)
+                .modifier(OptionalThemeFontModifier(font: appState.activeTheme.uiBaseFont))
+                .presentationDragIndicator(.visible)
+        }
         .overlay(alignment: .top) {
             // Pilule de décompte de la preview live de thème (20 s)
             if let remaining = appState.previewSecondsRemaining, !storeKit.isProUnlocked {

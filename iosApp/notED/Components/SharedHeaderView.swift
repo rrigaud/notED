@@ -78,19 +78,42 @@ struct SharedHeaderView: View {
         if let student = appState.selectedStudent {
             Menu {
                 ForEach(appState.students, id: \.id) { child in
+                    let label = shortClassLabel(for: child)
+                    let title = label.isEmpty ? child.fullName : "\(child.fullName) · \(label)"
                     Button {
                         appState.selectStudent(child)
                     } label: {
-                        HStack {
-                            Text(child.className.isEmpty ? child.fullName : "\(child.fullName) · \(child.className)")
-                            if child.id == student.id {
-                                Image(systemName: "checkmark")
-                            }
-                        }
+                        Label(
+                            title,
+                            systemImage: child.id == student.id ? "person.fill" : "person"
+                        )
+                        .symbolRenderingMode(.monochrome)
+                        .foregroundStyle(p.text)
                     }
+                    .tint(p.text)
+                }
+
+                Divider()
+
+                Button {
+                    appState.isSettingsPresented = true
+                } label: {
+                    Label("Réglages", systemImage: "gearshape")
+                        .symbolRenderingMode(.monochrome)
+                        .foregroundStyle(p.text)
+                }
+                .tint(p.text)
+
+                Button(role: .destructive) {
+                    appState.logout()
+                } label: {
+                    Label("Se déconnecter", systemImage: "rectangle.portrait.and.arrow.right")
                 }
             } label: {
-                HStack(spacing: 4) {
+                HStack(spacing: 5) {
+                    Image(systemName: "person.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(p.muted)
                     Text(studentChipTitle(student))
                         .font(.system(size: 13, weight: .semibold))
                         .lineLimit(1)
@@ -137,10 +160,26 @@ struct SharedHeaderView: View {
     }
 
     private func studentChipTitle(_ student: StudentSummary) -> String {
-        let shortClass = student.className
+        let shortClass = shortClassLabel(for: student)
+        return shortClass.isEmpty ? student.firstName : "\(student.firstName) · \(shortClass)"
+    }
+
+    private func shortClassLabel(for student: StudentSummary) -> String {
+        let code = student.classCode.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !code.isEmpty {
+            return code
+        }
+        return student.className
+            .replacingOccurrences(of: "Sixième", with: "6e")
+            .replacingOccurrences(of: "Cinquième", with: "5e")
+            .replacingOccurrences(of: "Quatrième", with: "4e")
+            .replacingOccurrences(of: "Troisième", with: "3e")
+            .replacingOccurrences(of: "Seconde", with: "2nde")
+            .replacingOccurrences(of: "Première", with: "1re")
+            .replacingOccurrences(of: "Terminale", with: "Tle")
             .replacingOccurrences(of: "ème", with: "e")
             .replacingOccurrences(of: "ère", with: "re")
-        return shortClass.isEmpty ? student.firstName : "\(student.firstName) · \(shortClass)"
+            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
 
