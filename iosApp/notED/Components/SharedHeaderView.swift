@@ -74,7 +74,6 @@ struct SharedHeaderView: View {
 
     @ViewBuilder
     private var studentMenu: some View {
-        let p = appState.activeTheme.palette
         if let student = appState.selectedStudent {
             Menu {
                 ForEach(appState.students, id: \.id) { child in
@@ -87,10 +86,7 @@ struct SharedHeaderView: View {
                             title,
                             systemImage: child.id == student.id ? "person.fill" : "person"
                         )
-                        .symbolRenderingMode(.monochrome)
-                        .foregroundStyle(p.text)
                     }
-                    .tint(p.text)
                 }
 
                 Divider()
@@ -99,10 +95,7 @@ struct SharedHeaderView: View {
                     appState.isSettingsPresented = true
                 } label: {
                     Label("Réglages", systemImage: "gearshape")
-                        .symbolRenderingMode(.monochrome)
-                        .foregroundStyle(p.text)
                 }
-                .tint(p.text)
 
                 Button(role: .destructive) {
                     appState.logout()
@@ -112,51 +105,28 @@ struct SharedHeaderView: View {
             } label: {
                 HStack(spacing: 5) {
                     Image(systemName: "person.fill")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(p.muted)
+                        .font(.system(size: 12, weight: .semibold))
                     Text(studentChipTitle(student))
                         .font(.system(size: 13, weight: .semibold))
                         .lineLimit(1)
                     Image(systemName: "chevron.down")
                         .font(.system(size: 10, weight: .bold))
-                        .opacity(0.6)
+                        .foregroundStyle(.secondary)
                 }
-                .foregroundStyle(p.text)
-                .padding(.horizontal, 11)
-                .padding(.vertical, 6)
-                .background(Capsule().fill(p.cardFill))
-                .overlay(Capsule().stroke(p.cardBorder, lineWidth: 1))
             }
+            .tint(.primary)
+            .modifier(NativeGlassMenuModifier())
         }
     }
 
     private var periodBar: some View {
-        let p = appState.activeTheme.palette
-        return HStack(spacing: 2) {
+        Picker("Période", selection: $appState.selectedPeriodCode) {
             ForEach(appState.periodOptions) { option in
-                let isSelected = option.code == appState.selectedPeriodCode
-                Button {
-                    withAnimation(.snappy(duration: 0.2)) {
-                        appState.selectedPeriodCode = option.code
-                    }
-                } label: {
-                    Text(option.shortLabel)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(isSelected ? p.onAccent : p.muted)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
-                        .background {
-                            if isSelected {
-                                Capsule().fill(p.accent)
-                            }
-                        }
-                }
-                .buttonStyle(.plain)
+                Text(option.shortLabel).tag(option.code)
             }
         }
-        .padding(3)
-        .background(Capsule().fill(p.cardFill))
-        .overlay(Capsule().stroke(p.cardBorder, lineWidth: 1))
+        .pickerStyle(.segmented)
+        .labelsHidden()
     }
 
     private func studentChipTitle(_ student: StudentSummary) -> String {
@@ -225,5 +195,17 @@ struct PeriodDividerView: View {
                 .clipped()
         }
         .padding(.vertical, 4)
+    }
+}
+
+private struct NativeGlassMenuModifier: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.buttonStyle(.glass)
+        } else {
+            content
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+        }
     }
 }
