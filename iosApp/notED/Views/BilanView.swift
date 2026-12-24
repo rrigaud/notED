@@ -167,7 +167,6 @@ struct BilanView: View {
                                     .padding(.top, 6)
                                     .padding(.bottom, 24)
                                 }
-                                .clipped()
                                 .coordinateSpace(name: "bilanScroll")
                                 .onPreferenceChange(BilanGradeTopKey.self) { positions in
                                     updateActiveFromScroll(positions: positions, targetY: 16)
