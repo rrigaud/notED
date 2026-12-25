@@ -218,29 +218,100 @@ struct NotesView: View {
         theme: NotEdThemeID,
         isDark: Bool
     ) -> some View {
-        ZStack {
+        let p = theme.palette
+        let subjectsWithAvg = appState.sortedSubjects.filter { $0.average != nil }
+
+        return ZStack {
             Rectangle()
                 .fill(.ultraThinMaterial)
                 .overlay(Color.black.opacity(isDark ? 0.28 : 0.14))
                 .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) {
+                        expandedCard = nil
+                    }
+                }
 
             Group {
                 switch expanded {
                 case .radar:
-                    radarCard(summary: summary, theme: theme, chartHeight: 270, showLegend: true)
+                    VStack(spacing: 10) {
+                        radarCardContent(summary: summary, theme: theme, chartHeight: 205, showLegend: true)
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) {
+                                    expandedCard = nil
+                                }
+                            }
+
+                        if !subjectsWithAvg.isEmpty {
+                            Divider().overlay(p.cardBorder)
+
+                            ScrollView(showsIndicators: false) {
+                                VStack(spacing: 8) {
+                                    ForEach(subjectsWithAvg, id: \.code) { subject in
+                                        let avg = subject.average?.doubleValue ?? 0
+                                        let icon = appState.subjectIcon(for: subject)
+                                        let subjectColor = appState.subjectColor(for: subject).color
+                                        let barColor = appState.barAccentOverride(forSubjectCode: subject.code, name: subject.name) ?? subjectColor
+                                        let rawCode = subject.code.trimmingCharacters(in: .whitespacesAndNewlines)
+                                        let pillLabel = rawCode.isEmpty ? subject.name : rawCode
+
+                                        Button {
+                                            withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                                                expandedCard = nil
+                                                selectedSubjectCode = subject.code
+                                            }
+                                        } label: {
+                                            CompactWeatherGradeBar(
+                                                value: avg,
+                                                outOf: 20,
+                                                classAverage: subject.classAverage?.doubleValue,
+                                                classMin: subject.classMin?.doubleValue,
+                                                classMax: subject.classMax?.doubleValue,
+                                                barColor: barColor,
+                                                theme: theme,
+                                                isDark: isDark,
+                                                isAverage: true,
+                                                isHero: false,
+                                                showClassLabels: false
+                                            ) {
+                                                SubjectPillBadge(
+                                                    label: pillLabel,
+                                                    icon: icon,
+                                                    color: subjectColor,
+                                                    pillMode: appState.subjectPillMode,
+                                                    theme: theme,
+                                                    isSelected: false,
+                                                    isDark: isDark,
+                                                    compact: true
+                                                )
+                                            }
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+                                .padding(.vertical, 2)
+                            }
+                            .frame(maxHeight: 420)
+                        }
+                    }
+                    .padding(14)
+                    .notEdCard(theme: theme)
                 case .generalBar:
-                    moyGenBarCard(summary: summary, theme: theme, isDark: isDark, height: 108, horizontalPadding: 14)
+                    moyGenBarCard(summary: summary, theme: theme, isDark: isDark, height: 82, horizontalPadding: 14)
+                        .onTapGesture {
+                            withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) {
+                                expandedCard = nil
+                            }
+                        }
                 }
             }
             .shadow(color: .black.opacity(isDark ? 0.35 : 0.18), radius: 24, y: 10)
             .padding(.horizontal, 18)
+            .padding(.vertical, 16)
             .transition(.scale(scale: 0.78).combined(with: .opacity))
-        }
-        .contentShape(Rectangle())
-        .onTapGesture {
-            withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) {
-                expandedCard = nil
-            }
         }
         .transition(.opacity)
         .zIndex(10)
@@ -280,7 +351,7 @@ private struct NativeMoyButtonModifier: ViewModifier {
 
 // MARK: - Cartes partagées (Radar & Barre MOY-GEN)
 
-private func radarCard(
+private func radarCardContent(
     summary: PeriodSummary,
     theme: NotEdThemeID,
     chartHeight: CGFloat = 224,
@@ -327,59 +398,63 @@ private func radarCard(
             .padding(.bottom, 2)
         }
     }
-    .padding(14)
-    .notEdCard(theme: theme)
+}
+
+private func radarCard(
+    summary: PeriodSummary,
+    theme: NotEdThemeID,
+    chartHeight: CGFloat = 224,
+    showLegend: Bool = false
+) -> some View {
+    radarCardContent(summary: summary, theme: theme, chartHeight: chartHeight, showLegend: showLegend)
+        .padding(14)
+        .notEdCard(theme: theme)
 }
 
 func moyGenBarCard(
     summary: PeriodSummary,
     theme: NotEdThemeID,
     isDark: Bool = false,
-    height: CGFloat = 96,
-    horizontalPadding: CGFloat = 8
+    height: CGFloat = 68,
+    horizontalPadding: CGFloat = 10
 ) -> some View {
     let p = theme.palette
-    return ZStack(alignment: .topLeading) {
-        // Pastille uniforme (non cliquable) teintée accent en haut à gauche ; la bulle reste au-dessus (zIndex 1)
-        HStack(spacing: 4) {
-            Image(systemName: "square.grid.2x2")
-                .font(.system(size: 10, weight: .semibold))
-            Text("MOY-GEN")
-                .font(theme.uiFont(size: 11, weight: .semibold))
-                .lineLimit(1)
-        }
-        .foregroundStyle(isDark ? .white.opacity(0.92) : p.accent)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 3.5)
-        .background(Capsule().fill(p.accent.opacity(isDark ? 0.22 : 0.14)))
-        .overlay(Capsule().stroke(p.accent.opacity(0.35), lineWidth: 1))
-        .fixedSize(horizontal: true, vertical: false)
-        .padding(.top, 8)
-        .padding(.leading, 10)
-        .zIndex(0)
-
-        Group {
-            if let genAvg = summary.generalAverage?.doubleValue {
-                BubbleGradeBar(
-                    value: genAvg,
-                    outOf: 20,
-                    classAverage: summary.classGeneralAverage?.doubleValue,
-                    classMin: summary.classGeneralMin?.doubleValue,
-                    classMax: summary.classGeneralMax?.doubleValue,
-                    size: .hero,
-                    isAverage: true,
-                    theme: theme
-                )
-            } else {
-                Text("—")
-                    .font(theme.numberFont(size: 20, weight: .bold))
-                    .foregroundStyle(p.muted)
+    return Group {
+        if let genAvg = summary.generalAverage?.doubleValue {
+            CompactWeatherGradeBar(
+                value: genAvg,
+                outOf: 20,
+                classAverage: summary.classGeneralAverage?.doubleValue,
+                classMin: summary.classGeneralMin?.doubleValue,
+                classMax: summary.classGeneralMax?.doubleValue,
+                barColor: p.accent,
+                theme: theme,
+                isDark: isDark,
+                isAverage: true,
+                isHero: true,
+                showClassLabels: true
+            ) {
+                HStack(spacing: 4) {
+                    Image(systemName: "square.grid.2x2")
+                        .font(.system(size: 10, weight: .semibold))
+                    Text("MOY-GEN")
+                        .font(theme.uiFont(size: 11, weight: .semibold))
+                        .lineLimit(1)
+                }
+                .foregroundStyle(isDark ? .white.opacity(0.92) : p.accent)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(Capsule().fill(p.cardFill))
+                .overlay(Capsule().stroke(p.accent.opacity(0.55), lineWidth: 1.2))
+                .fixedSize(horizontal: true, vertical: false)
             }
+        } else {
+            Text("—")
+                .font(theme.numberFont(size: 18, weight: .bold))
+                .foregroundStyle(p.muted)
         }
-        .padding(.horizontal, horizontalPadding)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-        .zIndex(1)
     }
+    .padding(.horizontal, horizontalPadding)
     .frame(maxWidth: .infinity)
     .frame(height: height)
     .notEdCard(theme: theme)
@@ -420,7 +495,7 @@ private struct GeneralNotesPane: View {
                         ScrollView(showsIndicators: false) {
                             VStack(spacing: 12) {
                                 radarCard(summary: summary, theme: theme)
-                                moyGenBarCard(summary: summary, theme: theme, isDark: (theme.preferredColorScheme ?? colorScheme) == .dark, height: 96, horizontalPadding: 14)
+                                moyGenBarCard(summary: summary, theme: theme, isDark: (theme.preferredColorScheme ?? colorScheme) == .dark, height: 68, horizontalPadding: 14)
 
                                 if summary.evolution.count >= 2 || appState.shouldShowPeriodHistogram {
                                     VStack(spacing: 8) {
@@ -463,14 +538,22 @@ private struct GeneralNotesPane: View {
 
                         ZStack(alignment: .top) {
                             ScrollView {
-                                LazyVStack(alignment: .leading, spacing: 10) {
-                                    gradesListContent(allGrades: allGrades, theme: theme)
-                                    Color.clear.frame(height: 260)
+                                VStack(spacing: 0) {
+                                    gradesListContent(allGrades: allGrades, theme: theme, proxy: scrollProxy)
                                 }
+                                .background(
+                                    RoundedRectangle(cornerRadius: theme.palette.cornerRadius, style: .continuous)
+                                        .fill(theme.palette.cardFill)
+                                )
+                                .clipShape(RoundedRectangle(cornerRadius: theme.palette.cornerRadius, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: theme.palette.cornerRadius, style: .continuous)
+                                        .stroke(theme.palette.cardBorder, lineWidth: 1)
+                                )
                                 .padding(.leading, 8)
                                 .padding(.trailing, 16)
                                 .padding(.top, 6)
-                                .padding(.bottom, 24)
+                                .padding(.bottom, 220)
                             }
                             .coordinateSpace(name: "notesScroll")
                             .onPreferenceChange(NotesGradeTopKey.self) { positions in
@@ -494,8 +577,8 @@ private struct GeneralNotesPane: View {
                             } label: {
                                 RadarChartView(summary: summary, theme: theme, isSimplified: true, chartHeight: nil)
                                     .equatable()
-                                    .padding(6)
-                                    .frame(width: 96, height: 96)
+                                    .padding(4)
+                                    .frame(width: 68, height: 68)
                                     .notEdCard(theme: theme)
                             }
                             .buttonStyle(.plain)
@@ -503,7 +586,7 @@ private struct GeneralNotesPane: View {
                             Button {
                                 onExpandCard(.generalBar)
                             } label: {
-                                moyGenBarCard(summary: summary, theme: theme, isDark: (theme.preferredColorScheme ?? colorScheme) == .dark, height: 96, horizontalPadding: 8)
+                                moyGenBarCard(summary: summary, theme: theme, isDark: (theme.preferredColorScheme ?? colorScheme) == .dark, height: 68, horizontalPadding: 10)
                             }
                             .buttonStyle(.plain)
                         }
@@ -531,13 +614,21 @@ private struct GeneralNotesPane: View {
 
                         ZStack(alignment: .top) {
                             ScrollView {
-                                LazyVStack(alignment: .leading, spacing: 10) {
-                                    gradesListContent(allGrades: allGrades, theme: theme)
-                                    Color.clear.frame(height: 220)
+                                VStack(spacing: 0) {
+                                    gradesListContent(allGrades: allGrades, theme: theme, proxy: scrollProxy)
                                 }
+                                .background(
+                                    RoundedRectangle(cornerRadius: theme.palette.cornerRadius, style: .continuous)
+                                        .fill(theme.palette.cardFill)
+                                )
+                                .clipShape(RoundedRectangle(cornerRadius: theme.palette.cornerRadius, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: theme.palette.cornerRadius, style: .continuous)
+                                        .stroke(theme.palette.cardBorder, lineWidth: 1)
+                                )
                                 .padding(.horizontal, 16)
                                 .padding(.top, 6)
-                                .padding(.bottom, 24)
+                                .padding(.bottom, 220)
                             }
                             .coordinateSpace(name: "notesScroll")
                             .onPreferenceChange(NotesGradeTopKey.self) { positions in
@@ -564,7 +655,7 @@ private struct GeneralNotesPane: View {
     }
 
     @ViewBuilder
-    private func gradesListContent(allGrades: [ComputedGrade], theme: NotEdThemeID) -> some View {
+    private func gradesListContent(allGrades: [ComputedGrade], theme: NotEdThemeID, proxy: ScrollViewProxy) -> some View {
         let isAnnual = appState.selectedPeriodCode == AverageCalculator.shared.ANNUAL_PERIOD_CODE
         let isDark = (theme.preferredColorScheme ?? colorScheme) == .dark
 
@@ -572,18 +663,35 @@ private struct GeneralNotesPane: View {
             let previousPeriod = index > 0 ? allGrades[index - 1].periodCode : nil
             if isAnnual && index > 0 && grade.periodCode != previousPeriod && !grade.periodShortLabel.isEmpty {
                 PeriodDividerView(label: grade.periodShortLabel, theme: theme)
+                    .padding(.horizontal, 12)
             }
+            let isSelected = grade.id == activeGradeId
             Button {
-                onTapGrade(grade)
+                if isSelected {
+                    onTapGrade(grade)
+                } else {
+                    suppressScrollSync = true
+                    unlockTask?.cancel()
+                    chartDebounceTask?.cancel()
+                    withAnimation(.snappy(duration: 0.22)) {
+                        activeGradeId = grade.id
+                        chartActiveGradeId = grade.id
+                        proxy.scrollTo(grade.id, anchor: .top)
+                    }
+                    unlockTask = Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 380_000_000)
+                        suppressScrollSync = false
+                    }
+                }
             } label: {
-                TwoLineGradeCard(
+                CompactGradeSheetRow(
                     grade: grade,
                     theme: theme,
                     subjectIcon: appState.subjectIcon(forCode: grade.subjectCode, name: grade.subjectName),
                     subjectColor: appState.subjectColor(forCode: grade.subjectCode, name: grade.subjectName).color,
                     pillMode: appState.subjectPillMode,
                     barAccentOverride: appState.barAccentOverride(forSubjectCode: grade.subjectCode, name: grade.subjectName),
-                    isHighlighted: grade.id == activeGradeId,
+                    isSelected: isSelected,
                     isDark: isDark
                 )
             }
@@ -789,14 +897,22 @@ private struct SubjectNotesPane: View {
 
                         ZStack(alignment: .top) {
                             ScrollView {
-                                LazyVStack(alignment: .leading, spacing: 10) {
+                                VStack(spacing: 0) {
                                     subjectGradesList(theme: theme, accentOverride: accentOverride, isDark: isDark, proxy: scrollProxy)
-                                    Color.clear.frame(height: 260)
                                 }
+                                .background(
+                                    RoundedRectangle(cornerRadius: theme.palette.cornerRadius, style: .continuous)
+                                        .fill(theme.palette.cardFill)
+                                )
+                                .clipShape(RoundedRectangle(cornerRadius: theme.palette.cornerRadius, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: theme.palette.cornerRadius, style: .continuous)
+                                        .stroke(theme.palette.cardBorder, lineWidth: 1)
+                                )
                                 .padding(.leading, 8)
                                 .padding(.trailing, 16)
                                 .padding(.top, 6)
-                                .padding(.bottom, 24)
+                                .padding(.bottom, 220)
                             }
                             .coordinateSpace(name: "subjectNotesScroll")
                             .onPreferenceChange(NotesGradeTopKey.self) { positions in
@@ -839,13 +955,21 @@ private struct SubjectNotesPane: View {
 
                         ZStack(alignment: .top) {
                             ScrollView {
-                                LazyVStack(alignment: .leading, spacing: 10) {
+                                VStack(spacing: 0) {
                                     subjectGradesList(theme: theme, accentOverride: accentOverride, isDark: isDark, proxy: scrollProxy)
-                                    Color.clear.frame(height: 220)
                                 }
+                                .background(
+                                    RoundedRectangle(cornerRadius: theme.palette.cornerRadius, style: .continuous)
+                                        .fill(theme.palette.cardFill)
+                                )
+                                .clipShape(RoundedRectangle(cornerRadius: theme.palette.cornerRadius, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: theme.palette.cornerRadius, style: .continuous)
+                                        .stroke(theme.palette.cardBorder, lineWidth: 1)
+                                )
                                 .padding(.horizontal, 16)
                                 .padding(.top, 6)
-                                .padding(.bottom, 24)
+                                .padding(.bottom, 220)
                             }
                             .coordinateSpace(name: "subjectNotesScroll")
                             .onPreferenceChange(NotesGradeTopKey.self) { positions in
@@ -889,52 +1013,45 @@ private struct SubjectNotesPane: View {
         let subjectColor = appState.subjectColor(for: subject)
         let rawCode = subject.code.trimmingCharacters(in: .whitespacesAndNewlines)
         let shortTitle = rawCode.isEmpty ? subject.name : rawCode
+        let coefText = NumberFormatters.coef(subject.coefficient)
+        let barColor = accentOverride ?? subjectColor.color
 
-        return ZStack(alignment: .topLeading) {
-            // Même design que MOY-GEN : pastille courte + badge coeff en haut à gauche, bulle prioritaire (zIndex 1)
-            HStack(spacing: 6) {
-                SubjectPillBadge(
-                    label: shortTitle,
-                    icon: icon,
-                    color: subjectColor.color,
-                    pillMode: .iconAndText,
+        return Group {
+            if let avg = subject.average?.doubleValue {
+                CompactWeatherGradeBar(
+                    value: avg,
+                    outOf: 20,
+                    classAverage: subject.classAverage?.doubleValue,
+                    classMin: subject.classMin?.doubleValue,
+                    classMax: subject.classMax?.doubleValue,
+                    barColor: barColor,
                     theme: theme,
-                    isSelected: false,
                     isDark: isDark,
-                    compact: true
-                )
-
-                CoefBadge(value: subject.coefficient, theme: theme)
-            }
-            .padding(.top, 8)
-            .padding(.leading, 10)
-            .zIndex(0)
-
-            Group {
-                if let avg = subject.average?.doubleValue {
-                    BubbleGradeBar(
-                        value: avg,
-                        outOf: 20,
-                        classAverage: subject.classAverage?.doubleValue,
-                        classMin: subject.classMin?.doubleValue,
-                        classMax: subject.classMax?.doubleValue,
-                        size: .hero,
-                        isAverage: true,
+                    isAverage: true,
+                    isHero: true,
+                    showClassLabels: true
+                ) {
+                    // Nom court + (coeff) directement dans la pastille au début de la barre
+                    SubjectPillBadge(
+                        label: "\(shortTitle) (\(coefText))",
+                        icon: icon,
+                        color: subjectColor.color,
+                        pillMode: .iconAndText,
                         theme: theme,
-                        accentOverride: accentOverride
+                        isSelected: false,
+                        isDark: isDark,
+                        compact: true
                     )
-                } else {
-                    Text("—")
-                        .font(theme.numberFont(size: 20, weight: .bold))
-                        .foregroundStyle(p.muted)
                 }
+            } else {
+                Text("—")
+                    .font(theme.numberFont(size: 18, weight: .bold))
+                    .foregroundStyle(p.muted)
             }
-            .padding(.horizontal, horizontalPadding)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-            .zIndex(1)
         }
+        .padding(.horizontal, horizontalPadding)
         .frame(maxWidth: .infinity)
-        .frame(height: 96)
+        .frame(height: 68)
         .notEdCard(theme: theme)
     }
 
@@ -952,15 +1069,16 @@ private struct SubjectNotesPane: View {
             let previousPeriod = index > 0 ? grades[index - 1].periodCode : nil
             if isAnnual && index > 0 && grade.periodCode != previousPeriod && !grade.periodShortLabel.isEmpty {
                 PeriodDividerView(label: grade.periodShortLabel, theme: theme)
+                    .padding(.horizontal, 12)
             }
-            TwoLineGradeCard(
+            CompactGradeSheetRow(
                 grade: grade,
                 theme: theme,
                 subjectIcon: icon,
                 subjectColor: color,
                 pillMode: appState.subjectPillMode,
                 barAccentOverride: accentOverride,
-                isHighlighted: grade.id == activeGradeId,
+                isSelected: grade.id == activeGradeId,
                 isDark: isDark
             )
             .id(grade.id)
@@ -1064,118 +1182,141 @@ struct CoefBadge: View {
     }
 }
 
-// MARK: - Encart note unifié (MOY & Matières)
+// MARK: - Ligne d'évaluation compacte « Météo » (Variante C : unique encart sans séparateurs)
 
-struct TwoLineGradeCard: View {
+struct CompactGradeSheetRow: View {
     let grade: ComputedGrade
     let theme: NotEdThemeID
     let subjectIcon: SubjectIconChoice
     let subjectColor: Color
     let pillMode: SubjectPillDisplayMode
     let barAccentOverride: Color?
-    var isHighlighted: Bool = false
+    var isSelected: Bool = false
     var isDark: Bool = false
 
     var body: some View {
         let p = theme.palette
-        let highlight = barAccentOverride ?? theme.selectionHighlightColor
+        let rowColor = barAccentOverride ?? subjectColor
         let isNonCounted = grade.isHiddenNonCounted
         let showsNoBar = grade.isExcludedStatus || grade.valueOn20 == nil
         let rawCode = grade.subjectCode.trimmingCharacters(in: .whitespacesAndNewlines)
         let pillLabel = rawCode.isEmpty ? grade.subjectName : rawCode
 
-        VStack(alignment: .leading, spacing: 6) {
-            // Ligne unique : pastille matière (non cliquable) · titre · badge coeff · date tout à droite
-            HStack(alignment: .center, spacing: 6) {
-                SubjectPillBadge(
-                    label: pillLabel,
-                    icon: subjectIcon,
-                    color: subjectColor,
-                    pillMode: pillMode,
-                    theme: theme,
-                    isSelected: false,
-                    isDark: isDark,
-                    compact: true
-                )
-
-                Text(grade.title)
-                    .font(theme.uiFont(size: 13, weight: .medium))
-                    .foregroundStyle(p.text)
-                    .lineLimit(1)
-
-                CoefBadge(value: grade.coefficient, theme: theme)
-
-                Spacer(minLength: 4)
-
-                if isNonCounted && !showsNoBar {
-                    NonCountedBadge(theme: theme)
-                }
-
-                Text(NumberFormatters.shortDate(grade.date))
-                    .font(theme.uiFont(size: 12))
-                    .foregroundStyle(p.muted)
-                    .fixedSize()
-            }
-
-            gradeVisual
-        }
-        .padding(12)
-        .notEdGradeCard(theme: theme, isNonCounted: isNonCounted)
-        .overlay(
-            RoundedRectangle(cornerRadius: p.cornerRadius, style: .continuous)
-                .fill(isHighlighted ? highlight.opacity(isDark ? 0.22 : 0.13) : .clear)
-                .allowsHitTesting(false)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: p.cornerRadius, style: .continuous)
-                .stroke(isHighlighted ? highlight : .clear, lineWidth: 2.5)
-                .allowsHitTesting(false)
-        )
-        .shadow(
-            color: isHighlighted ? highlight.opacity(isDark ? 0.34 : 0.24) : .clear,
-            radius: isHighlighted ? 7 : 0,
-            y: 2
-        )
-        .animation(.snappy(duration: 0.18), value: isHighlighted)
-    }
-
-    @ViewBuilder
-    private var gradeVisual: some View {
-        let p = theme.palette
-        if grade.isExcludedStatus || grade.valueOn20 == nil {
-            let trimmed = grade.rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
-            let isSpecialStatus = grade.isOfficialSpecialStatus
-            HStack {
-                Text(isSpecialStatus ? grade.officialStatusLabel : (trimmed.isEmpty ? "—" : trimmed))
-                    .font(.caption.bold())
-                    .foregroundStyle(isSpecialStatus ? p.accent : p.muted)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(Capsule().fill(isSpecialStatus ? p.accentSoft : p.barTrack))
-                Spacer()
-                Text(isSpecialStatus ? "Hors moyenne" : "Non comptée")
-                    .font(.caption2)
-                    .foregroundStyle(p.muted)
-            }
-            .padding(.top, 4)
-        } else {
-            let rawVal = grade.fastRawValue
-            let outOf = grade.outOf > 0 ? grade.outOf : 20
-            let clsRaw = grade.classAverageOn20.map { ($0.doubleValue / 20.0) * outOf }
-            let minRaw = grade.classMinOn20.map { ($0.doubleValue / 20.0) * outOf }
-            let maxRaw = grade.classMaxOn20.map { ($0.doubleValue / 20.0) * outOf }
-
-            BubbleGradeBar(
-                value: rawVal,
-                outOf: outOf,
-                classAverage: clsRaw,
-                classMin: minRaw,
-                classMax: maxRaw,
-                size: .compact,
-                isAverage: false,
+        let leadingPill = {
+            SubjectPillBadge(
+                label: pillLabel,
+                icon: subjectIcon,
+                color: subjectColor,
+                pillMode: pillMode,
                 theme: theme,
-                accentOverride: barAccentOverride
+                isSelected: false,
+                isDark: isDark,
+                compact: true
             )
         }
+
+        VStack(alignment: .leading, spacing: 6) {
+            if isSelected {
+                // Ligne de détail AU-DESSUS de la barre quand la note est sélectionnée
+                HStack(alignment: .center, spacing: 6) {
+                    Text(grade.title)
+                        .font(theme.uiFont(size: 13, weight: .bold))
+                        .foregroundStyle(p.text)
+                        .lineLimit(1)
+
+                    CoefBadge(value: grade.coefficient, theme: theme)
+
+                    Spacer(minLength: 4)
+
+                    if isNonCounted && !showsNoBar {
+                        NonCountedBadge(theme: theme)
+                    }
+
+                    Text(NumberFormatters.shortDate(grade.date))
+                        .font(theme.uiFont(size: 11.5))
+                        .foregroundStyle(p.muted)
+                        .fixedSize()
+                }
+            }
+
+            if showsNoBar {
+                let trimmed = grade.rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                let isSpecialStatus = grade.isOfficialSpecialStatus
+                HStack(spacing: 8) {
+                    leadingPill()
+                    Text(isSpecialStatus ? grade.officialStatusLabel : (trimmed.isEmpty ? "—" : trimmed))
+                        .font(theme.uiFont(size: 11.5, weight: .bold))
+                        .foregroundStyle(isSpecialStatus ? p.accent : p.muted)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 3)
+                        .background(Capsule().fill(isSpecialStatus ? p.accentSoft : p.barTrack))
+                    Spacer()
+                    if isSelected {
+                        Text(isSpecialStatus ? "Hors moyenne" : "Non comptée")
+                            .font(theme.uiFont(size: 11))
+                            .foregroundStyle(p.muted)
+                    }
+                }
+                .frame(height: 28)
+            } else {
+                let rawVal = grade.fastRawValue
+                let outOf = grade.outOf > 0 ? grade.outOf : 20
+                let clsRaw = grade.classAverageOn20.map { ($0.doubleValue / 20.0) * outOf }
+                let minRaw = grade.classMinOn20.map { ($0.doubleValue / 20.0) * outOf }
+                let maxRaw = grade.classMaxOn20.map { ($0.doubleValue / 20.0) * outOf }
+
+                CompactWeatherGradeBar(
+                    value: rawVal,
+                    outOf: outOf,
+                    classAverage: clsRaw,
+                    classMin: minRaw,
+                    classMax: maxRaw,
+                    barColor: rowColor,
+                    theme: theme,
+                    isDark: isDark,
+                    isAverage: false,
+                    isHero: false,
+                    showClassLabels: isSelected,
+                    leadingPill: leadingPill
+                )
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, isSelected ? 10 : 6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            ZStack {
+                if isNonCounted {
+                    DiagonalHatchPattern(color: p.muted.opacity(isDark ? 0.14 : 0.10))
+                }
+                if isSelected {
+                    rowColor.opacity(isDark ? 0.20 : 0.11)
+                }
+            }
+        }
+        .overlay(alignment: .leading) {
+            if isSelected {
+                Rectangle()
+                    .fill(rowColor)
+                    .frame(width: 4)
+            }
+        }
+        .overlay(alignment: .top) {
+            if isSelected {
+                Rectangle()
+                    .fill(rowColor.opacity(0.32))
+                    .frame(height: 1)
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if isSelected {
+                Rectangle()
+                    .fill(rowColor.opacity(0.32))
+                    .frame(height: 1)
+            }
+        }
+        .opacity(isNonCounted && !isSelected ? 0.78 : 1.0)
+        .contentShape(Rectangle())
+        .animation(.snappy(duration: 0.2), value: isSelected)
     }
 }

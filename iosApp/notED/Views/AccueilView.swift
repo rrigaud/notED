@@ -336,11 +336,11 @@ struct AccueilView: View {
                         Divider().overlay(p.cardBorder)
 
                         HStack(spacing: 8) {
-                            Image(systemName: "clock")
+                            Image(systemName: "flame.fill")
                                 .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(p.muted)
+                                .foregroundStyle(p.accent)
                                 .frame(width: 32, height: 32)
-                                .background(Circle().fill(p.barTrack))
+                                .background(Circle().fill(p.accentSoft))
 
                             Rectangle()
                                 .fill(p.cardBorder)

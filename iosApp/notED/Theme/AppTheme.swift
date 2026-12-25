@@ -759,7 +759,7 @@ struct NotEdLogoView: View {
 }
 
 /// Hachures diagonales discrètes pour distinguer visuellement les notes non comptées.
-private struct DiagonalHatchPattern: View {
+struct DiagonalHatchPattern: View {
     let color: Color
     var spacing: CGFloat = 12
     var lineWidth: CGFloat = 1.2
