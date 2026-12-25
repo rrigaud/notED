@@ -141,7 +141,7 @@ struct NotesView: View {
            let gId = appState.pendingNotesGradeId {
             appState.pendingNotesSubjectCode = nil
             appState.pendingNotesGradeId = nil
-            pendingGradeId = gId
+            pendingGradeId = gId.isEmpty ? nil : gId
             selectedSubjectCode = subj
         }
     }
@@ -351,15 +351,16 @@ private struct NativeMoyButtonModifier: ViewModifier {
 
 // MARK: - Cartes partagées (Radar & Barre MOY-GEN)
 
-private func radarCardContent(
+func radarCardContent(
     summary: PeriodSummary,
     theme: NotEdThemeID,
     chartHeight: CGFloat = 224,
-    showLegend: Bool = false
+    showLegend: Bool = false,
+    showCenterAverage: Bool = true
 ) -> some View {
     let p = theme.palette
     return VStack(spacing: 10) {
-        RadarChartView(summary: summary, theme: theme, chartHeight: chartHeight)
+        RadarChartView(summary: summary, theme: theme, showCenterAverage: showCenterAverage, chartHeight: chartHeight)
             .equatable()
 
         if showLegend {

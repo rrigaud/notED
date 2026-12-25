@@ -60,6 +60,15 @@ final class AppState: ObservableObject {
         activeTab = .notes
     }
 
+    func openSubjectInNotes(subjectCode: String) {
+        if !currentPeriodCodeForHome.isEmpty {
+            selectedPeriodCode = currentPeriodCodeForHome
+        }
+        pendingNotesSubjectCode = subjectCode
+        pendingNotesGradeId = ""
+        activeTab = .notes
+    }
+
     func openGradeInNotes(subjectCode: String, gradeId: String) {
         if !currentPeriodCodeForHome.isEmpty {
             selectedPeriodCode = currentPeriodCodeForHome

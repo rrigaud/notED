@@ -23,6 +23,7 @@ struct AccueilView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     @State private var expandedBucket: AccueilHomeworkBucket?
+    @State private var isSummaryExpanded = false
     @State private var selectedDocumentName: String?
     @State private var availableWidth: CGFloat = 390
     @State private var hapticTick = 0
@@ -126,6 +127,11 @@ struct AccueilView: View {
                         theme: theme,
                         isDark: isDark
                     )
+                }
+
+                // Overlay flouté : MOY-GEN + Radar + moyennes de toutes les matières
+                if isSummaryExpanded, let summary = appState.homePeriodSummary {
+                    summaryOverviewOverlay(summary: summary, theme: theme, isDark: isDark)
                 }
 
                 // Toast discret en haut au centre (synchro des coches depuis l'overlay)
@@ -313,89 +319,148 @@ struct AccueilView: View {
         .buttonStyle(.plain)
     }
 
-    // MARK: - Widget Moyenne & Radar (isolé : sans barre hero + 10 dernières notes scrollables)
+    // MARK: - Widget Notes (MOY-GEN + bouton agrandir + 5 dernières notes compactes)
 
     @ViewBuilder
     private func summaryWidgetCard(theme: NotEdThemeID, isDark: Bool) -> some View {
         let p = theme.palette
         ZStack(alignment: .topLeading) {
             if let summary = appState.homePeriodSummary {
-                let recentGrades = appState.homeRecentGrades
+                let recentGrades = Array(appState.homeRecentGrades.prefix(5))
 
                 VStack(alignment: .leading, spacing: 12) {
-                    Button {
-                        appState.openNotesGeneral()
-                    } label: {
-                        RadarChartView(summary: summary, theme: theme, chartHeight: 224)
-                            .equatable()
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
+                    // Ligne 1 : MOY-GEN compact hybride + gros bouton pour ouvrir radar & matières
+                    HStack(alignment: .center, spacing: 10) {
+                        Button {
+                            withAnimation(.spring(response: 0.32, dampingFraction: 0.84)) {
+                                isSummaryExpanded = true
+                            }
+                        } label: {
+                            if let genAvg = summary.generalAverage?.doubleValue {
+                                CompactWeatherGradeBar(
+                                    value: genAvg,
+                                    outOf: 20,
+                                    classAverage: summary.classGeneralAverage?.doubleValue,
+                                    classMin: summary.classGeneralMin?.doubleValue,
+                                    classMax: summary.classGeneralMax?.doubleValue,
+                                    barColor: p.accent,
+                                    theme: theme,
+                                    isDark: isDark,
+                                    isAverage: true,
+                                    isHero: true,
+                                    showClassLabels: true
+                                ) {
+                                    HStack(spacing: 4) {
+                                        Image(systemName: "square.grid.2x2")
+                                            .font(.system(size: 10, weight: .semibold))
+                                        Text("MOY-GEN")
+                                            .font(theme.uiFont(size: 11, weight: .semibold))
+                                            .lineLimit(1)
+                                    }
+                                    .foregroundStyle(isDark ? .white.opacity(0.92) : p.accent)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 4)
+                                    .background(Capsule().fill(p.cardFill))
+                                    .overlay(Capsule().stroke(p.accent.opacity(0.55), lineWidth: 1.2))
+                                    .fixedSize(horizontal: true, vertical: false)
+                                }
+                            } else {
+                                Text("—")
+                                    .font(theme.numberFont(size: 18, weight: .bold))
+                                    .foregroundStyle(p.muted)
+                                    .frame(maxWidth: .infinity, minHeight: 44)
+                            }
+                        }
+                        .buttonStyle(.plain)
 
-                    if !recentGrades.isEmpty {
-                        Divider().overlay(p.cardBorder)
-
-                        HStack(spacing: 8) {
-                            Image(systemName: "flame.fill")
-                                .font(.system(size: 15, weight: .semibold))
+                        Button {
+                            withAnimation(.spring(response: 0.32, dampingFraction: 0.84)) {
+                                isSummaryExpanded = true
+                            }
+                        } label: {
+                            Image(systemName: "arrow.up.left.and.arrow.down.right")
+                                .font(.system(size: 16, weight: .bold))
                                 .foregroundStyle(p.accent)
-                                .frame(width: 32, height: 32)
+                                .frame(width: 42, height: 42)
                                 .background(Circle().fill(p.accentSoft))
+                                .overlay(Circle().stroke(p.accent.opacity(0.32), lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Voir le radar et toutes les matières")
+                    }
+                    .padding(.top, 10)
+
+                    // Séparateur avec titre « Dernières notes »
+                    if !recentGrades.isEmpty {
+                        HStack(spacing: 8) {
+                            Text("Dernières notes")
+                                .font(theme.uiFont(size: 12, weight: .bold))
+                                .foregroundStyle(p.muted)
+                                .fixedSize()
 
                             Rectangle()
                                 .fill(p.cardBorder)
-                                .frame(width: 1, height: 26)
+                                .frame(height: 1)
+                        }
+                        .padding(.top, 2)
 
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(spacing: 8) {
-                                    ForEach(recentGrades, id: \.id) { grade in
-                                        let icon = appState.subjectIcon(forCode: grade.subjectCode, name: grade.subjectName)
-                                        let color = appState.subjectColor(forCode: grade.subjectCode, name: grade.subjectName).color
-                                        let rawText = NumberFormatters.french(grade.fastRawValue, maxDecimals: 2)
-                                        let outOfText = NumberFormatters.french(grade.outOf > 0 ? grade.outOf : 20, maxDecimals: 0)
+                        VStack(spacing: 8) {
+                            ForEach(recentGrades, id: \.id) { grade in
+                                let icon = appState.subjectIcon(forCode: grade.subjectCode, name: grade.subjectName)
+                                let subjectColor = appState.subjectColor(forCode: grade.subjectCode, name: grade.subjectName).color
+                                let barColor = appState.barAccentOverride(forSubjectCode: grade.subjectCode, name: grade.subjectName) ?? subjectColor
+                                let rawCode = grade.subjectCode.trimmingCharacters(in: .whitespacesAndNewlines)
+                                let pillLabel = rawCode.isEmpty ? grade.subjectName : rawCode
+                                let rawVal = grade.fastRawValue
+                                let outOf = grade.outOf > 0 ? grade.outOf : 20
+                                let clsRaw = grade.classAverageOn20.map { ($0.doubleValue / 20.0) * outOf }
+                                let minRaw = grade.classMinOn20.map { ($0.doubleValue / 20.0) * outOf }
+                                let maxRaw = grade.classMaxOn20.map { ($0.doubleValue / 20.0) * outOf }
 
-                                        Button {
-                                            appState.openGradeInNotes(subjectCode: grade.subjectCode, gradeId: grade.id)
-                                        } label: {
-                                            // Même gabarit que les pastilles matières du haut de Notes, icône + note uniquement
-                                            HStack(spacing: 6) {
-                                                SubjectIconGlyph(icon: icon, size: 13)
-                                                Text("\(rawText)/\(outOfText)")
-                                                    .font(theme.numberFont(size: 13, weight: .bold))
-                                                    .lineLimit(1)
-                                            }
-                                            .foregroundStyle(isDark ? .white.opacity(0.92) : color)
-                                            .padding(.horizontal, 12)
-                                            .padding(.vertical, 7)
-                                            .background(Capsule().fill(color.opacity(isDark ? 0.22 : 0.14)))
-                                            .overlay(Capsule().stroke(color.opacity(0.35), lineWidth: 1))
-                                            .fixedSize(horizontal: true, vertical: false)
+                                Button {
+                                    appState.openGradeInNotes(subjectCode: grade.subjectCode, gradeId: grade.id)
+                                } label: {
+                                    HStack(alignment: .center, spacing: 8) {
+                                        Text(NumberFormatters.shortDate(grade.date))
+                                            .font(theme.uiFont(size: 11.5))
+                                            .foregroundStyle(p.muted)
+                                            .frame(width: 44, alignment: .leading)
+                                            .lineLimit(1)
+
+                                        CompactWeatherGradeBar(
+                                            value: rawVal,
+                                            outOf: outOf,
+                                            classAverage: clsRaw,
+                                            classMin: minRaw,
+                                            classMax: maxRaw,
+                                            barColor: barColor,
+                                            theme: theme,
+                                            isDark: isDark,
+                                            isAverage: false,
+                                            isHero: false,
+                                            showClassLabels: false
+                                        ) {
+                                            SubjectPillBadge(
+                                                label: pillLabel,
+                                                icon: icon,
+                                                color: subjectColor,
+                                                pillMode: appState.subjectPillMode,
+                                                theme: theme,
+                                                isSelected: false,
+                                                isDark: isDark,
+                                                compact: true
+                                            )
                                         }
-                                        .buttonStyle(.plain)
                                     }
-
-                                    Button {
-                                        appState.openNotesGeneral()
-                                    } label: {
-                                        HStack(spacing: 4) {
-                                            Text("Voir plus")
-                                                .font(theme.uiFont(size: 13, weight: .semibold))
-                                            Image(systemName: "chevron.right")
-                                                .font(.system(size: 10.5, weight: .bold))
-                                        }
-                                        .foregroundStyle(p.muted)
-                                        .padding(.horizontal, 12)
-                                        .padding(.vertical, 7)
-                                        .overlay(Capsule().stroke(p.cardBorder, lineWidth: 1))
-                                    }
-                                    .buttonStyle(.plain)
+                                    .contentShape(Rectangle())
                                 }
-                                .padding(.vertical, 1)
+                                .buttonStyle(.plain)
                             }
                         }
                     }
                 }
                 .padding(14)
+                .padding(.top, 6)
                 .notEdCard(theme: theme)
                 .modifier(WidgetRefreshOverlay(
                     isLoading: appState.isLoading,
@@ -449,6 +514,146 @@ struct AccueilView: View {
             )
             .padding(.leading, 12)
         }
+    }
+
+    private func summaryOverviewOverlay(
+        summary: PeriodSummary,
+        theme: NotEdThemeID,
+        isDark: Bool
+    ) -> some View {
+        let p = theme.palette
+        let subjectsWithAvg = summary.subjects
+            .filter { $0.average != nil }
+            .sorted { lhs, rhs in
+                if lhs.coefficient != rhs.coefficient { return lhs.coefficient > rhs.coefficient }
+                return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+            }
+
+        return ZStack {
+            Rectangle()
+                .fill(.ultraThinMaterial)
+                .overlay(Color.black.opacity(isDark ? 0.30 : 0.16))
+                .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) {
+                        isSummaryExpanded = false
+                    }
+                }
+
+            VStack(spacing: 10) {
+                // En haut : barre MOY-GEN complète
+                if let genAvg = summary.generalAverage?.doubleValue {
+                    CompactWeatherGradeBar(
+                        value: genAvg,
+                        outOf: 20,
+                        classAverage: summary.classGeneralAverage?.doubleValue,
+                        classMin: summary.classGeneralMin?.doubleValue,
+                        classMax: summary.classGeneralMax?.doubleValue,
+                        barColor: p.accent,
+                        theme: theme,
+                        isDark: isDark,
+                        isAverage: true,
+                        isHero: true,
+                        showClassLabels: true
+                    ) {
+                        HStack(spacing: 4) {
+                            Image(systemName: "square.grid.2x2")
+                                .font(.system(size: 10, weight: .semibold))
+                            Text("MOY-GEN")
+                                .font(theme.uiFont(size: 11, weight: .semibold))
+                                .lineLimit(1)
+                        }
+                        .foregroundStyle(isDark ? .white.opacity(0.92) : p.accent)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(Capsule().fill(p.cardFill))
+                        .overlay(Capsule().stroke(p.accent.opacity(0.55), lineWidth: 1.2))
+                        .fixedSize(horizontal: true, vertical: false)
+                    }
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) {
+                            isSummaryExpanded = false
+                        }
+                    }
+                }
+
+                // Radar complet pleine échelle (sans centre ni légende, la barre MOY-GEN est déjà au-dessus)
+                radarCardContent(
+                    summary: summary,
+                    theme: theme,
+                    chartHeight: 205,
+                    showLegend: false,
+                    showCenterAverage: false
+                )
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) {
+                            isSummaryExpanded = false
+                        }
+                    }
+
+                // Toutes les moyennes des matières en mode compact
+                if !subjectsWithAvg.isEmpty {
+                    Divider().overlay(p.cardBorder)
+
+                    ScrollView(showsIndicators: false) {
+                        VStack(spacing: 8) {
+                            ForEach(subjectsWithAvg, id: \.code) { subject in
+                                let avg = subject.average?.doubleValue ?? 0
+                                let icon = appState.subjectIcon(for: subject)
+                                let subjectColor = appState.subjectColor(for: subject).color
+                                let barColor = appState.barAccentOverride(forSubjectCode: subject.code, name: subject.name) ?? subjectColor
+                                let rawCode = subject.code.trimmingCharacters(in: .whitespacesAndNewlines)
+                                let pillLabel = rawCode.isEmpty ? subject.name : rawCode
+
+                                Button {
+                                    isSummaryExpanded = false
+                                    appState.openSubjectInNotes(subjectCode: subject.code)
+                                } label: {
+                                    CompactWeatherGradeBar(
+                                        value: avg,
+                                        outOf: 20,
+                                        classAverage: subject.classAverage?.doubleValue,
+                                        classMin: subject.classMin?.doubleValue,
+                                        classMax: subject.classMax?.doubleValue,
+                                        barColor: barColor,
+                                        theme: theme,
+                                        isDark: isDark,
+                                        isAverage: true,
+                                        isHero: false,
+                                        showClassLabels: false
+                                    ) {
+                                        SubjectPillBadge(
+                                            label: pillLabel,
+                                            icon: icon,
+                                            color: subjectColor,
+                                            pillMode: appState.subjectPillMode,
+                                            theme: theme,
+                                            isSelected: false,
+                                            isDark: isDark,
+                                            compact: true
+                                        )
+                                    }
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.vertical, 2)
+                    }
+                    .frame(maxHeight: 370)
+                }
+            }
+            .padding(14)
+            .notEdCard(theme: theme)
+            .shadow(color: .black.opacity(isDark ? 0.35 : 0.20), radius: 24, y: 10)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 16)
+            .transition(.scale(scale: 0.85).combined(with: .opacity))
+        }
+        .transition(.opacity)
+        .zIndex(15)
     }
 
     // MARK: - Overlay flouté Devoirs

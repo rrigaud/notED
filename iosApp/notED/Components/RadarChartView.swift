@@ -5,11 +5,13 @@ struct RadarChartView: View, Equatable {
     let summary: PeriodSummary
     let theme: NotEdThemeID
     var isSimplified: Bool = false
+    var showCenterAverage: Bool = true
     var chartHeight: CGFloat? = 224
 
     static func == (lhs: RadarChartView, rhs: RadarChartView) -> Bool {
         lhs.theme == rhs.theme
             && lhs.isSimplified == rhs.isSimplified
+            && lhs.showCenterAverage == rhs.showCenterAverage
             && lhs.chartHeight == rhs.chartHeight
             && lhs.summary.periodCode == rhs.summary.periodCode
             && lhs.summary.generalAverage?.doubleValue == rhs.summary.generalAverage?.doubleValue
@@ -26,8 +28,9 @@ struct RadarChartView: View, Equatable {
         GeometryReader { geo in
             let size = min(geo.size.width, geo.size.height)
             let center = CGPoint(x: geo.size.width / 2, y: geo.size.height / 2)
-            let maxR = size * (isSimplified ? 0.47 : 0.36)
-            let minR: CGFloat = isSimplified ? 0 : size * 0.16
+            let hasCenter = !isSimplified && showCenterAverage
+            let maxR = size * (isSimplified ? 0.47 : (hasCenter ? 0.36 : 0.38))
+            let minR: CGFloat = hasCenter ? size * 0.16 : 0
 
             ZStack {
                 Canvas { context, _ in
@@ -110,8 +113,8 @@ struct RadarChartView: View, Equatable {
                     }
                 }
 
-                // Disque central dédié à la moyenne générale (masqué en mode simplifié pour un radar classique pleine échelle)
-                if !isSimplified {
+                // Disque central dédié à la moyenne générale (masqué en mode simplifié ou si déjà affiché au-dessus)
+                if hasCenter {
                     Circle()
                         .fill(p.cardFill)
                         .overlay(Circle().stroke(p.cardBorder, lineWidth: 1))
