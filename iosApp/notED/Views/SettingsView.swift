@@ -55,7 +55,7 @@ struct SettingsView: View {
                                     displayCard(theme: theme)
                                     themeCard(theme: theme)
                                     advancedSection(theme: theme)
-                                    if storeKit.isProUnlocked {
+                                    if StoreKitManager.paywallEnabled && storeKit.isProUnlocked {
                                         activeProCard(theme: theme)
                                     }
                                     bugReportCard(theme: theme)
@@ -72,7 +72,7 @@ struct SettingsView: View {
                                 displayCard(theme: theme)
                                 themeCard(theme: theme)
                                 advancedSection(theme: theme)
-                                if storeKit.isProUnlocked {
+                                if StoreKitManager.paywallEnabled && storeKit.isProUnlocked {
                                     activeProCard(theme: theme)
                                 }
                                 bugReportCard(theme: theme)
@@ -513,27 +513,6 @@ struct SettingsView: View {
             .buttonStyle(.plain)
 
             if showAdvanced {
-                #if DEBUG
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("DÉVELOPPEMENT (DEBUG UNIQUEMENT)")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(p.muted)
-                    Toggle(isOn: $storeKit.debugForceProEnabled) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Activation du Pack PRO")
-                                .font(.footnote.weight(.semibold))
-                                .foregroundStyle(p.text)
-                            Text("Visible uniquement en build Debug (absent de l’App Store).")
-                                .font(.caption2)
-                                .foregroundStyle(p.muted)
-                        }
-                    }
-                    .tint(p.accent)
-                }
-                .padding(14)
-                .notEdCard(theme: theme)
-                #endif
-
                 VStack(alignment: .leading, spacing: 10) {
                     Text("COMPTE & CONNEXION")
                         .font(.caption.weight(.semibold))

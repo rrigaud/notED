@@ -6,6 +6,10 @@ import NotEdShared
 final class StoreKitManager: ObservableObject {
     nonisolated static let proProductID = NotEdConfig.shared.PRO_PRODUCT_ID
 
+    /// Drapeau global de monétisation : `false` = app 100 % gratuite au lancement.
+    /// Passer à `true` le jour où tu voudras réactiver le Pack Pro (achat unique IAP).
+    static let paywallEnabled = false
+
     @Published private(set) var product: Product?
     @Published private(set) var entitlementState: EntitlementState = .locked
     @Published private(set) var isPurchasing = false
@@ -13,27 +17,12 @@ final class StoreKitManager: ObservableObject {
 
     private var updatesTask: Task<Void, Never>?
 
-    #if DEBUG
-    private static let debugForceProDefaultsKey = "noted.debug.forcePro"
-
-    /// Forçage local réservé aux builds Debug (screenshots, vidéos, tests UI).
-    /// Totalement absent des builds Release / TestFlight / App Store.
-    @Published var debugForceProEnabled: Bool = UserDefaults.standard.bool(forKey: "noted.debug.forcePro") {
-        didSet {
-            UserDefaults.standard.set(debugForceProEnabled, forKey: Self.debugForceProDefaultsKey)
-        }
-    }
-    #endif
-
     var isProUnlocked: Bool {
-        #if DEBUG
-        return debugForceProEnabled || entitlementState == .unlocked
-        #else
-        return entitlementState == .unlocked
-        #endif
+        !Self.paywallEnabled || entitlementState == .unlocked
     }
 
     init() {
+        guard Self.paywallEnabled else { return }
         updatesTask = listenForTransactions()
         Task {
             await loadProduct()
