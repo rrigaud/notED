@@ -402,7 +402,7 @@ struct MessagesView: View {
                 }
             }
             .fixedSize(horizontal: true, vertical: false)
-            .modifier(NativeMoyButtonModifier(isActive: isAllActive, accent: theme.palette.accent))
+            .modifier(NativeMoyButtonModifier(isActive: isAllActive, accent: theme.palette.accent, theme: theme))
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
@@ -762,8 +762,20 @@ private struct MessageCardView: View {
                         .foregroundStyle(p.muted)
                         .padding(.horizontal, 9)
                         .padding(.vertical, 4)
-                        .background(Capsule().fill(p.cardFill))
-                        .overlay(Capsule().stroke(p.cardBorder, lineWidth: 0.9))
+                        .background {
+                            if p.isHighlighter {
+                                HighlighterStroke()
+                                    .fill(p.barTrack.opacity(1.1))
+                                    .rotationEffect(.degrees(-0.8))
+                            } else {
+                                Capsule().fill(p.cardFill)
+                            }
+                        }
+                        .overlay {
+                            if !p.isHighlighter {
+                                Capsule().stroke(p.cardBorder, lineWidth: 0.9)
+                            }
+                        }
                     }
                     .buttonStyle(.plain)
                 }
@@ -806,6 +818,17 @@ struct OtherSenderBadge: View {
             : (pillMode == .icon ? 11 : 12)
         let vPad: CGFloat = compact ? 3.5 : 7
 
+        let isHl = theme.palette.isHighlighter
+        let fgColor: Color = {
+            if isHl {
+                if isSelected {
+                    return color.highlighterActiveForeground
+                }
+                return isDark ? .white.opacity(0.92) : color.highlighterPastelForeground
+            }
+            return isSelected ? .white : (isDark ? .white.opacity(0.92) : color)
+        }()
+
         HStack(spacing: compact ? 4 : 5) {
             if pillMode == .icon || pillMode == .iconAndText {
                 Image(systemName: "person.fill")
@@ -813,21 +836,34 @@ struct OtherSenderBadge: View {
             }
             if pillMode == .text || pillMode == .iconAndText {
                 Text(label)
-                    .font(theme.uiFont(size: fontSize, weight: .semibold))
+                    .font(theme.uiFont(size: fontSize, weight: isSelected && isHl ? .bold : .semibold))
                     .lineLimit(1)
             }
         }
-        .foregroundStyle(isSelected ? .white : (isDark ? .white.opacity(0.92) : color))
+        .foregroundStyle(fgColor)
         .padding(.horizontal, hPad)
         .padding(.vertical, vPad)
-        .background(
-            Capsule()
-                .fill(isSelected ? color : color.opacity(isDark ? 0.28 : 0.14))
-        )
-        .overlay(
-            Capsule()
-                .stroke(color.opacity(isSelected ? 0.95 : (isDark ? 0.58 : 0.36)), lineWidth: isSelected ? 1.4 : 0.9)
-        )
+        .background {
+            if isHl {
+                HighlighterPillBackground(
+                    color: color,
+                    isActive: isSelected,
+                    isDark: isDark,
+                    rotation: compact ? -0.9 : -1.1,
+                    underlineThickness: compact ? 2.2 : 2.8
+                )
+            } else {
+                Capsule()
+                    .fill(isSelected ? color : color.opacity(isDark ? 0.28 : 0.14))
+            }
+        }
+        .overlay {
+            if !isHl {
+                Capsule()
+                    .stroke(color.opacity(isSelected ? 0.95 : (isDark ? 0.58 : 0.36)), lineWidth: isSelected ? 1.4 : 0.9)
+            }
+        }
+        .scaleEffect(isHl && isSelected && !compact ? 1.03 : 1.0)
     }
 }
 

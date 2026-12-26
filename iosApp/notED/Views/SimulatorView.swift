@@ -2,11 +2,13 @@ import SwiftUI
 import NotEdShared
 
 private enum SimMode: String, CaseIterable {
-    case simulate = "Simuler une note"
-    case goal = "Atteindre un objectif"
+    case simulate = "Simuler"
+    case goal = "Atteindre"
 }
 
 struct SimulatorView: View {
+    private static let coefficientSteps: [Double] = [0.25, 0.5, 0.75, 1.0, 2.0, 3.0, 4.0]
+
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var storeKit: StoreKitManager
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -30,26 +32,14 @@ struct SimulatorView: View {
                                 goalCard(theme: theme, isLocked: isLocked)
                             }
                         } else {
-                            // Sélecteur 2 modes (toujours navigable même en gratuit pour découvrir !)
-                            HStack(spacing: 2) {
+                            // Sélecteur natif 2 modes
+                            Picker("Mode", selection: $mode) {
                                 ForEach(SimMode.allCases, id: \.self) { m in
-                                    let active = mode == m
-                                    Button {
-                                        withAnimation(.snappy(duration: 0.2)) { mode = m }
-                                    } label: {
-                                        Text(m.rawValue)
-                                            .font(.system(size: 13, weight: .semibold))
-                                            .foregroundStyle(active ? p.onAccent : p.muted)
-                                            .frame(maxWidth: .infinity)
-                                            .padding(.vertical, 7)
-                                            .background { if active { Capsule().fill(p.accent) } }
-                                    }
-                                    .buttonStyle(.plain)
+                                    Text(m.rawValue).tag(m)
                                 }
                             }
-                            .padding(3)
-                            .background(Capsule().fill(p.cardFill))
-                            .overlay(Capsule().stroke(p.cardBorder, lineWidth: 1))
+                            .pickerStyle(.segmented)
+                            .labelsHidden()
 
                             Group {
                                 if mode == .simulate {
@@ -98,12 +88,12 @@ struct SimulatorView: View {
         return VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Text("SIMULER UNE NOTE")
-                    .font(.caption.weight(.semibold))
+                    .font(theme.uiFont(size: 12, weight: .semibold))
                     .foregroundStyle(p.muted)
                 Spacer()
                 if isLocked {
                     Text("PRO")
-                        .font(.system(size: 10, weight: .bold))
+                        .font(theme.uiFont(size: 10, weight: .bold))
                         .foregroundStyle(p.accent)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
@@ -130,7 +120,9 @@ struct SimulatorView: View {
 
             VStack(spacing: 12) {
                 HStack {
-                    Text("Matière").font(.subheadline)
+                    Text("Matière")
+                        .font(theme.uiFont(size: 15, weight: .regular))
+                        .foregroundStyle(p.text)
                     Spacer()
                     Picker("Matière", selection: $appState.simSubjectCode) {
                         ForEach(subjects, id: \.code) { s in
@@ -141,33 +133,37 @@ struct SimulatorView: View {
                 }
 
                 HStack {
-                    Text("Barème").font(.subheadline)
+                    Text("Barème")
+                        .font(theme.uiFont(size: 15, weight: .regular))
+                        .foregroundStyle(p.text)
                     Spacer()
-                    HStack(spacing: 6) {
-                        ForEach([10.0, 20.0], id: \.self) { scale in
-                            let selected = appState.simOutOf == scale
-                            Button {
-                                appState.simValue = min(scale, (appState.simValue / appState.simOutOf) * scale)
-                                appState.simOutOf = scale
-                            } label: {
-                                Text("/\(Int(scale))")
-                                    .font(.caption.bold())
-                                    .foregroundStyle(selected ? p.onAccent : p.text)
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 5)
-                                    .background(Capsule().fill(selected ? p.accent : p.barTrack))
-                            }
-                            .buttonStyle(.plain)
+                    Picker("Barème", selection: Binding(
+                        get: { appState.simOutOf },
+                        set: { scale in
+                            let scaled = (appState.simValue / appState.simOutOf) * scale
+                            let snapped = (scaled * 2.0).rounded() / 2.0
+                            appState.simValue = min(scale, max(0, snapped))
+                            appState.simOutOf = scale
                         }
+                    )) {
+                        Text("/ 5").tag(5.0)
+                        Text("/ 10").tag(10.0)
+                        Text("/ 20").tag(20.0)
                     }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(width: 165)
                 }
 
                 VStack(spacing: 4) {
                     HStack {
-                        Text("Note imaginée").font(.subheadline)
+                        Text("Note imaginée")
+                            .font(theme.uiFont(size: 15, weight: .regular))
+                            .foregroundStyle(p.text)
                         Spacer()
                         Text("\(NumberFormatters.french(appState.simValue))/\(Int(appState.simOutOf))")
-                            .font(.system(.subheadline, design: .monospaced).bold())
+                            .font(theme.numberFont(size: 15, weight: .bold))
+                            .foregroundStyle(p.text)
                     }
                     Slider(value: $appState.simValue, in: 0...appState.simOutOf, step: 0.5)
                         .tint(p.accent)
@@ -175,12 +171,19 @@ struct SimulatorView: View {
 
                 VStack(spacing: 4) {
                     HStack {
-                        Text("Coefficient").font(.subheadline)
+                        Text("Coefficient")
+                            .font(theme.uiFont(size: 15, weight: .regular))
+                            .foregroundStyle(p.text)
                         Spacer()
                         Text(NumberFormatters.coef(appState.simCoefficient))
-                            .font(.system(.subheadline, design: .monospaced).bold())
+                            .font(theme.numberFont(size: 15, weight: .bold))
+                            .foregroundStyle(p.text)
                     }
-                    Slider(value: $appState.simCoefficient, in: 0.5...4.0, step: 0.5)
+                    Slider(
+                        value: coefficientIndexBinding(for: $appState.simCoefficient),
+                        in: 0...Double(Self.coefficientSteps.count - 1),
+                        step: 1
+                    )
                         .tint(p.accent)
                 }
             }
@@ -200,12 +203,12 @@ struct SimulatorView: View {
         return VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Text("CALCULATEUR D'OBJECTIF")
-                    .font(.caption.weight(.semibold))
+                    .font(theme.uiFont(size: 12, weight: .semibold))
                     .foregroundStyle(p.muted)
                 Spacer()
                 if isLocked {
                     Text("PRO")
-                        .font(.system(size: 10, weight: .bold))
+                        .font(theme.uiFont(size: 10, weight: .bold))
                         .foregroundStyle(p.accent)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
@@ -213,34 +216,27 @@ struct SimulatorView: View {
                 }
             }
 
-            HStack(spacing: 2) {
+            Picker("Portée", selection: $appState.goalScope) {
                 ForEach(GoalScope.allCases, id: \.self) { scope in
-                    let active = appState.goalScope == scope
-                    Button {
-                        appState.goalScope = scope
-                    } label: {
-                        Text(scope.rawValue)
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(active ? p.onAccent : p.muted)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 6)
-                            .background { if active { Capsule().fill(p.accent) } }
-                    }
-                    .buttonStyle(.plain)
+                    Text(scope.rawValue).tag(scope)
                 }
             }
-            .padding(3)
-            .background(Capsule().fill(p.barTrack))
+            .pickerStyle(.segmented)
+            .labelsHidden()
 
             VStack(spacing: 4) {
                 Text(appState.goalScope == .subject
                      ? "Objectif \(NumberFormatters.french2(appState.goalTarget)) en \(selectedSubjectName)"
                      : "Objectif \(NumberFormatters.french2(appState.goalTarget)) de générale via \(selectedSubjectName)")
-                    .font(.caption)
+                    .font(theme.uiFont(size: 12, weight: .regular))
                     .foregroundStyle(p.muted)
                 Text(result?.message ?? "—")
                     .font(theme.numberFont(size: 17, weight: .bold))
-                    .foregroundStyle((result?.isAchievable ?? true) ? p.text : p.accent)
+                    .foregroundStyle(
+                        (result?.isAchievable ?? true)
+                            ? p.text
+                            : (p.isHighlighter ? Color(red: 0.784, green: 0.100, blue: 0.100) : p.accent)
+                    )
                     .multilineTextAlignment(.center)
             }
             .frame(maxWidth: .infinity)
@@ -250,7 +246,8 @@ struct SimulatorView: View {
             VStack(spacing: 12) {
                 HStack {
                     Text(appState.goalScope == .subject ? "Matière" : "Matière à booster")
-                        .font(.subheadline)
+                        .font(theme.uiFont(size: 15, weight: .regular))
+                        .foregroundStyle(p.text)
                     Spacer()
                     Picker("Matière", selection: $appState.goalSubjectCode) {
                         ForEach(subjects, id: \.code) { s in
@@ -262,10 +259,13 @@ struct SimulatorView: View {
 
                 VStack(spacing: 4) {
                     HStack {
-                        Text("Moyenne cible").font(.subheadline)
+                        Text("Moyenne cible")
+                            .font(theme.uiFont(size: 15, weight: .regular))
+                            .foregroundStyle(p.text)
                         Spacer()
                         Text(NumberFormatters.french2(appState.goalTarget))
-                            .font(.system(.subheadline, design: .monospaced).bold())
+                            .font(theme.numberFont(size: 15, weight: .bold))
+                            .foregroundStyle(p.text)
                     }
                     Slider(value: $appState.goalTarget, in: 8...20, step: 0.25)
                         .tint(p.accent)
@@ -273,12 +273,19 @@ struct SimulatorView: View {
 
                 VStack(spacing: 4) {
                     HStack {
-                        Text("Coefficient du devoir").font(.subheadline)
+                        Text("Coefficient du devoir")
+                            .font(theme.uiFont(size: 15, weight: .regular))
+                            .foregroundStyle(p.text)
                         Spacer()
                         Text(NumberFormatters.coef(appState.goalCoefficient))
-                            .font(.system(.subheadline, design: .monospaced).bold())
+                            .font(theme.numberFont(size: 15, weight: .bold))
+                            .foregroundStyle(p.text)
                     }
-                    Slider(value: $appState.goalCoefficient, in: 0.5...4.0, step: 0.5)
+                    Slider(
+                        value: coefficientIndexBinding(for: $appState.goalCoefficient),
+                        in: 0...Double(Self.coefficientSteps.count - 1),
+                        step: 1
+                    )
                         .tint(p.accent)
                 }
             }
@@ -289,19 +296,37 @@ struct SimulatorView: View {
         .allowsHitTesting(!isLocked)
     }
 
+    private func coefficientIndexBinding(for binding: Binding<Double>) -> Binding<Double> {
+        Binding<Double>(
+            get: {
+                let current = binding.wrappedValue
+                let closestIndex = Self.coefficientSteps.enumerated().min(by: {
+                    abs($0.element - current) < abs($1.element - current)
+                })?.offset ?? 0
+                return Double(closestIndex)
+            },
+            set: { newIndex in
+                let idx = min(max(Int(newIndex.rounded()), 0), Self.coefficientSteps.count - 1)
+                binding.wrappedValue = Self.coefficientSteps[idx]
+            }
+        )
+    }
+
     private func resultTile(title: String, value: Double?, delta: Double, highlighted: Bool, theme: NotEdThemeID) -> some View {
         let p = theme.palette
+        let positiveColor = Color(red: 0.086, green: 0.639, blue: 0.290)
+        let negativeColor = p.isHighlighter ? Color(red: 0.784, green: 0.100, blue: 0.100) : p.accent
         return VStack(alignment: .leading, spacing: 3) {
             Text(title)
-                .font(.caption)
+                .font(theme.uiFont(size: 12, weight: .regular))
                 .foregroundStyle(p.muted)
                 .lineLimit(1)
             Text(value.map { NumberFormatters.french2($0) } ?? "—")
                 .font(theme.numberFont(size: 22, weight: .bold))
                 .foregroundStyle(p.text)
             Text("\(delta >= 0 ? "+" : "")\(NumberFormatters.french2(delta)) pt")
-                .font(.caption.bold())
-                .foregroundStyle(delta >= 0 ? Color.green : p.accent)
+                .font(theme.numberFont(size: 12, weight: .bold))
+                .foregroundStyle(delta >= 0 ? positiveColor : negativeColor)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)

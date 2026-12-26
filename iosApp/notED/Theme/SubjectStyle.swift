@@ -1,13 +1,6 @@
 import SwiftUI
 import NotEdShared
 
-enum ProgressBarColorMode: String, CaseIterable, Identifiable {
-    case theme = "Thème sélectionné"
-    case subject = "Couleur matière"
-
-    var id: String { rawValue }
-}
-
 enum SubjectPillDisplayMode: String, CaseIterable, Identifiable {
     case icon = "Icône"
     case text = "Texte"

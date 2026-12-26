@@ -454,7 +454,7 @@ struct DevoirsView: View {
                 }
             }
             .fixedSize(horizontal: true, vertical: false)
-            .modifier(NativeMoyButtonModifier(isActive: isAllActive, accent: theme.palette.accent))
+            .modifier(NativeMoyButtonModifier(isActive: isAllActive, accent: theme.palette.accent, theme: theme))
 
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -651,7 +651,16 @@ struct HomeworkEntryCard: View {
                             .font(theme.uiFont(size: 11, weight: .bold))
                             .lineLimit(1)
                     }
-                    .foregroundStyle(subjectColor)
+                    .foregroundStyle(p.isHighlighter ? Color.highlighterEvalInk : subjectColor)
+                    .padding(.horizontal, p.isHighlighter ? 7 : 0)
+                    .padding(.vertical, p.isHighlighter ? 2.5 : 0)
+                    .background {
+                        if p.isHighlighter {
+                            HighlighterStroke()
+                                .fill(Color.highlighterEvalYellow.opacity(0.92))
+                                .rotationEffect(.degrees(-1.1))
+                        }
+                    }
                     .opacity(showDoneStyle ? 0.55 : 1.0)
                     .fixedSize()
                 }
@@ -698,7 +707,18 @@ struct HomeworkEntryCard: View {
                                     .foregroundStyle(p.muted)
                                     .padding(.horizontal, 9)
                                     .padding(.vertical, 5)
-                                    .overlay(Capsule().stroke(p.cardBorder, lineWidth: 0.9))
+                                    .background {
+                                        if p.isHighlighter {
+                                            HighlighterStroke()
+                                                .fill(p.barTrack.opacity(1.1))
+                                                .rotationEffect(.degrees(-0.7))
+                                        }
+                                    }
+                                    .overlay {
+                                        if !p.isHighlighter {
+                                            Capsule().stroke(p.cardBorder, lineWidth: 0.9)
+                                        }
+                                    }
                                 }
                                 .buttonStyle(.plain)
                                 .opacity(showDoneStyle ? 0.65 : 1.0)
@@ -722,11 +742,26 @@ struct HomeworkEntryCard: View {
                                             .font(theme.uiFont(size: 11, weight: .semibold))
                                             .lineLimit(1)
                                     }
-                                    .foregroundStyle(hwDone ? Self.doneGreen : subjectColor)
+                                    .foregroundStyle(p.isHighlighter ? (hwDone ? Self.doneGreen : subjectColor).highlighterPastelForeground : (hwDone ? Self.doneGreen : subjectColor))
                                     .padding(.horizontal, 9)
                                     .padding(.vertical, 4.5)
-                                    .background(Capsule().fill((hwDone ? Self.doneGreen : subjectColor).opacity(isDark ? 0.22 : 0.13)))
-                                    .overlay(Capsule().stroke((hwDone ? Self.doneGreen : subjectColor).opacity(0.45), lineWidth: 1))
+                                    .background {
+                                        if p.isHighlighter {
+                                            HighlighterPillBackground(
+                                                color: hwDone ? Self.doneGreen : subjectColor,
+                                                isActive: false,
+                                                isDark: isDark,
+                                                rotation: -0.9
+                                            )
+                                        } else {
+                                            Capsule().fill((hwDone ? Self.doneGreen : subjectColor).opacity(isDark ? 0.22 : 0.13))
+                                        }
+                                    }
+                                    .overlay {
+                                        if !p.isHighlighter {
+                                            Capsule().stroke((hwDone ? Self.doneGreen : subjectColor).opacity(0.45), lineWidth: 1)
+                                        }
+                                    }
                                 }
                                 .buttonStyle(.plain)
                             }
@@ -741,15 +776,29 @@ struct HomeworkEntryCard: View {
                     Button(action: onToggleDone) {
                         VStack(spacing: 4) {
                             ZStack {
-                                Circle()
-                                    .fill(isDone ? Self.doneGreen : p.cardFill)
-                                    .frame(width: 40, height: 40)
-                                Circle()
-                                    .stroke(isDone ? Self.doneGreen : p.muted.opacity(0.42), lineWidth: 2)
-                                    .frame(width: 40, height: 40)
-                                Image(systemName: "checkmark")
-                                    .font(.system(size: 17, weight: .bold))
-                                    .foregroundStyle(isDone ? Color.white : p.muted.opacity(0.35))
+                                if p.isHighlighter {
+                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                        .fill(isDone ? p.accent.opacity(0.75) : p.cardFill)
+                                        .frame(width: 36, height: 36)
+                                        .rotationEffect(.degrees(-1.8))
+                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                        .stroke(isDone ? p.accent.highlighterDarkened(factor: 0.56) : p.classStroke.opacity(0.45), lineWidth: 2)
+                                        .frame(width: 36, height: 36)
+                                        .rotationEffect(.degrees(-1.8))
+                                    Image(systemName: "checkmark")
+                                        .font(.system(size: 16, weight: .bold))
+                                        .foregroundStyle(isDone ? p.onAccent : p.classStroke.opacity(0.32))
+                                } else {
+                                    Circle()
+                                        .fill(isDone ? Self.doneGreen : p.cardFill)
+                                        .frame(width: 40, height: 40)
+                                    Circle()
+                                        .stroke(isDone ? Self.doneGreen : p.muted.opacity(0.42), lineWidth: 2)
+                                        .frame(width: 40, height: 40)
+                                    Image(systemName: "checkmark")
+                                        .font(.system(size: 17, weight: .bold))
+                                        .foregroundStyle(isDone ? Color.white : p.muted.opacity(0.35))
+                                }
                             }
 
                             Text(isDone ? "Fait" : "Fait ?")
@@ -803,8 +852,11 @@ struct HomeworkEntryCard: View {
             let nsRange = NSRange(location: start, length: length)
             guard let stringRange = Range(nsRange, in: text),
                   let attrRange = Range(stringRange, in: attributed) else { continue }
-            attributed[attrRange].foregroundColor = accentColor
-            attributed[attrRange].backgroundColor = accentColor.opacity(isDark ? 0.28 : 0.16)
+            let isHl = theme.palette.isHighlighter
+            attributed[attrRange].foregroundColor = isHl ? Color.highlighterEvalInk : accentColor
+            attributed[attrRange].backgroundColor = isHl
+                ? Color.highlighterEvalYellow.opacity(0.85)
+                : accentColor.opacity(isDark ? 0.28 : 0.16)
             attributed[attrRange].font = theme.uiFont(size: 13.5, weight: .bold)
         }
         return attributed

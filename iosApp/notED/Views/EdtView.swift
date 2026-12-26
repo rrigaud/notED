@@ -306,22 +306,30 @@ struct EdtView: View {
                 } label: {
                     VStack(spacing: 2) {
                         Text(EdtDateHelper.shortWeekday(day))
-                            .font(theme.uiFont(size: 10, weight: .semibold))
-                            .foregroundStyle(isSelected ? .white.opacity(0.88) : p.muted)
+                            .font(theme.uiFont(size: 10, weight: isSelected && p.isHighlighter ? .bold : .semibold))
+                            .foregroundStyle(
+                                p.isHighlighter
+                                    ? (isSelected ? p.accent.highlighterActiveForeground.opacity(0.88) : p.accent.highlighterPastelForeground)
+                                    : (isSelected ? .white.opacity(0.88) : p.muted)
+                            )
 
                         Text(EdtDateHelper.dayNumber(day))
                             .font(theme.numberFont(size: 13.5, weight: .bold))
-                            .foregroundStyle(isSelected ? .white : p.text)
+                            .foregroundStyle(
+                                p.isHighlighter
+                                    ? (isSelected ? p.accent.highlighterActiveForeground : p.text)
+                                    : (isSelected ? .white : p.text)
+                            )
 
                         HStack(spacing: 3) {
                             if hasEval {
                                 Circle()
-                                    .fill(isSelected ? Color(red: 0.99, green: 0.90, blue: 0.54) : Color.orange)
+                                    .fill(isSelected ? (p.isHighlighter ? Color.highlighterEvalInk : Color(red: 0.99, green: 0.90, blue: 0.54)) : Color.orange)
                                     .frame(width: 5, height: 5)
                             }
                             if hasChange {
                                 Circle()
-                                    .fill(isSelected ? Color.white : p.accent)
+                                    .fill(isSelected ? (p.isHighlighter ? Color.highlighterEvalInk : Color.white) : p.accent)
                                     .frame(width: 5, height: 5)
                             }
                         }
@@ -329,17 +337,34 @@ struct EdtView: View {
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 6)
-                    .background(
-                        RoundedRectangle(cornerRadius: 11, style: .continuous)
-                            .fill(isSelected ? p.accent : p.cardFill)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 11, style: .continuous)
-                            .stroke(
-                                isSelected ? p.accent : (isToday ? p.accent.opacity(0.75) : p.cardBorder),
-                                lineWidth: isToday && !isSelected ? 1.4 : 0.9
+                    .background {
+                        if p.isHighlighter {
+                            HighlighterPillBackground(
+                                color: p.accent,
+                                isActive: isSelected,
+                                isDark: theme.preferredColorScheme == .dark,
+                                rotation: isSelected ? -1.1 : -0.6,
+                                underlineThickness: 2.8
                             )
-                    )
+                        } else {
+                            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                .fill(isSelected ? p.accent : p.cardFill)
+                        }
+                    }
+                    .overlay {
+                        if !p.isHighlighter {
+                            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                .stroke(
+                                    isSelected ? p.accent : (isToday ? p.accent.opacity(0.75) : p.cardBorder),
+                                    lineWidth: isToday && !isSelected ? 1.4 : 0.9
+                                )
+                        } else if isToday && !isSelected {
+                            HighlighterStroke()
+                                .stroke(p.accent.highlighterDarkened(factor: 0.58).opacity(0.75), lineWidth: 1.2)
+                                .rotationEffect(.degrees(-0.6))
+                        }
+                    }
+                    .scaleEffect(p.isHighlighter && isSelected ? 1.03 : 1.0)
                 }
                 .buttonStyle(.plain)
             }
@@ -597,16 +622,26 @@ private struct EdtCourseRow: View {
                         }
 
                         if slot.isCancelled {
-                            badge("Annulé", bg: p.accent, fg: .white)
+                            badge("Annulé", bg: p.isHighlighter ? Color.red.opacity(0.80) : p.accent, fg: .white)
                         } else {
                             if homeworkInfo.hasEval {
-                                badge("! Éval.", bg: p.accent.opacity(isDark ? 0.25 : 0.13), fg: p.accent, border: p.accent.opacity(0.45))
+                                badge(
+                                    "! Éval.",
+                                    bg: p.isHighlighter ? Color.highlighterEvalYellow.opacity(0.95) : p.accent.opacity(isDark ? 0.25 : 0.13),
+                                    fg: p.isHighlighter ? Color.highlighterEvalInk : p.accent,
+                                    border: p.isHighlighter ? .clear : p.accent.opacity(0.45)
+                                )
                             } else if homeworkInfo.hasHomework {
                                 badge("Devoir", bg: Color(red: 0.118, green: 0.227, blue: 0.541).opacity(isDark ? 0.25 : 0.10), fg: Color(red: 0.118, green: 0.227, blue: 0.541))
                             }
 
                             if roomChanged {
-                                badge("Modifié", bg: Color.orange.opacity(isDark ? 0.25 : 0.15), fg: Color.orange, border: Color.orange.opacity(0.45))
+                                badge(
+                                    "Modifié",
+                                    bg: p.isHighlighter ? Color(red: 0.976, green: 0.659, blue: 0.831).opacity(0.78) : Color.orange.opacity(isDark ? 0.25 : 0.15),
+                                    fg: p.isHighlighter ? Color(red: 0.514, green: 0.094, blue: 0.263) : Color.orange,
+                                    border: p.isHighlighter ? .clear : Color.orange.opacity(0.45)
+                                )
                             }
                         }
                     }
@@ -640,13 +675,26 @@ private struct EdtCourseRow: View {
     }
 
     private func badge(_ text: String, bg: Color, fg: Color, border: Color = .clear) -> some View {
-        Text(text)
+        let isHl = theme.palette.isHighlighter
+        return Text(text)
             .font(theme.uiFont(size: 9.5, weight: .bold))
             .foregroundStyle(fg)
-            .padding(.horizontal, 5.5)
-            .padding(.vertical, 1.5)
-            .background(Capsule().fill(bg))
-            .overlay(Capsule().stroke(border, lineWidth: 0.8))
+            .padding(.horizontal, isHl ? 6.5 : 5.5)
+            .padding(.vertical, isHl ? 2 : 1.5)
+            .background {
+                if isHl {
+                    HighlighterStroke()
+                        .fill(bg)
+                        .rotationEffect(.degrees(-1.0))
+                } else {
+                    Capsule().fill(bg)
+                }
+            }
+            .overlay {
+                if !isHl {
+                    Capsule().stroke(border, lineWidth: 0.8)
+                }
+            }
             .lineLimit(1)
             .fixedSize()
     }

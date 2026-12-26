@@ -166,7 +166,7 @@ struct NotesView: View {
                 }
             }
             .fixedSize(horizontal: true, vertical: false)
-            .modifier(NativeMoyButtonModifier(isActive: isGeneralActive, accent: theme.palette.accent))
+            .modifier(NativeMoyButtonModifier(isActive: isGeneralActive, accent: theme.palette.accent, theme: theme))
 
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -241,9 +241,27 @@ struct NotesView: View {
 struct NativeMoyButtonModifier: ViewModifier {
     let isActive: Bool
     let accent: Color
+    var theme: NotEdThemeID = .native
 
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
+        if theme.palette.isHighlighter {
+            let isDark = theme.preferredColorScheme == .dark
+            content
+                .buttonStyle(.plain)
+                .foregroundStyle(isActive ? accent.highlighterActiveForeground : accent.highlighterPastelForeground)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .background {
+                    HighlighterPillBackground(
+                        color: accent,
+                        isActive: isActive,
+                        isDark: isDark,
+                        rotation: -1.0,
+                        underlineThickness: 2.8
+                    )
+                }
+                .scaleEffect(isActive ? 1.03 : 1.0)
+        } else if #available(iOS 26.0, *) {
             if isActive {
                 content
                     .buttonStyle(.glassProminent)
@@ -362,11 +380,20 @@ func moyGenBarCard(
                         .font(theme.uiFont(size: 11, weight: .semibold))
                         .lineLimit(1)
                 }
-                .foregroundStyle(isDark ? .white.opacity(0.92) : p.accent)
+                .foregroundStyle(p.isHighlighter ? p.accent.highlighterPastelForeground : (isDark ? .white.opacity(0.92) : p.accent))
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
-                .background(Capsule().fill(p.cardFill))
-                .overlay(Capsule().stroke(p.accent.opacity(0.55), lineWidth: 1.2))
+                .modifier(
+                    NotEdPillSurfaceModifier(
+                        theme: theme,
+                        color: p.isHighlighter ? p.accent : p.cardFill,
+                        isActive: false,
+                        isDark: isDark,
+                        strokeColor: p.accent.opacity(0.55),
+                        strokeWidth: 1.2,
+                        paperBacking: p.cardFill
+                    )
+                )
                 .fixedSize(horizontal: true, vertical: false)
             }
         } else {
@@ -1074,26 +1101,50 @@ struct SubjectPillBadge: View {
             : (pillMode == .icon ? 11 : 12)
         let vPad: CGFloat = compact ? 3.5 : 7
 
+        let isHl = theme.palette.isHighlighter
+        let fgColor: Color = {
+            if isHl {
+                if isSelected {
+                    return color.highlighterActiveForeground
+                }
+                return isDark ? .white.opacity(0.92) : color.highlighterPastelForeground
+            }
+            return isSelected ? .white : (isDark ? .white.opacity(0.92) : color)
+        }()
+
         HStack(spacing: compact ? 4 : 5) {
             if pillMode == .icon || pillMode == .iconAndText {
                 SubjectIconGlyph(icon: icon, size: iconSize)
             }
             if pillMode == .text || pillMode == .iconAndText {
                 Text(label)
-                    .font(theme.uiFont(size: fontSize, weight: .semibold))
+                    .font(theme.uiFont(size: fontSize, weight: isSelected && isHl ? .bold : .semibold))
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
         }
-        .foregroundStyle(isSelected ? .white : (isDark ? .white.opacity(0.92) : color))
+        .foregroundStyle(fgColor)
         .padding(.horizontal, hPad)
         .padding(.vertical, vPad)
-        .background(
-            Capsule().fill(isSelected ? color : color.opacity(isDark ? 0.22 : 0.14))
-        )
-        .overlay(
-            Capsule().stroke(color.opacity(isSelected ? 1.0 : 0.35), lineWidth: isSelected ? 1.5 : 1)
-        )
+        .background {
+            if isHl {
+                HighlighterPillBackground(
+                    color: color,
+                    isActive: isSelected,
+                    isDark: isDark,
+                    rotation: compact ? -0.9 : -1.1,
+                    underlineThickness: compact ? 2.2 : 2.8
+                )
+            } else {
+                Capsule().fill(isSelected ? color : color.opacity(isDark ? 0.22 : 0.14))
+            }
+        }
+        .overlay {
+            if !isHl {
+                Capsule().stroke(color.opacity(isSelected ? 1.0 : 0.35), lineWidth: isSelected ? 1.5 : 1)
+            }
+        }
+        .scaleEffect(isHl && isSelected && !compact ? 1.03 : 1.0)
         .fixedSize(horizontal: !allowTruncation, vertical: false)
     }
 }
@@ -1109,7 +1160,15 @@ struct CoefBadge: View {
             .foregroundStyle(p.muted)
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
-            .background(Capsule().fill(p.barTrack))
+            .background {
+                if p.isHighlighter {
+                    HighlighterStroke()
+                        .fill(p.barTrack.opacity(1.25))
+                        .rotationEffect(.degrees(-0.8))
+                } else {
+                    Capsule().fill(p.barTrack)
+                }
+            }
             .fixedSize()
     }
 }
@@ -1181,7 +1240,15 @@ struct CompactGradeSheetRow: View {
                         .foregroundStyle(isSpecialStatus ? p.accent : p.muted)
                         .padding(.horizontal, 9)
                         .padding(.vertical, 3)
-                        .background(Capsule().fill(isSpecialStatus ? p.accentSoft : p.barTrack))
+                        .background {
+                            if p.isHighlighter {
+                                HighlighterStroke()
+                                    .fill(isSpecialStatus ? p.accentSoft : p.barTrack)
+                                    .rotationEffect(.degrees(-0.9))
+                            } else {
+                                Capsule().fill(isSpecialStatus ? p.accentSoft : p.barTrack)
+                            }
+                        }
                     Spacer()
                     if isSelected {
                         Text(isSpecialStatus ? "Hors moyenne" : "Non comptée")

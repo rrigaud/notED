@@ -385,7 +385,8 @@ struct AccueilView: View {
     ) -> some View {
         let p = theme.palette
         let evalCount = pendingEvaluationCount(in: entries)
-        let boxTint = evalCount > 0 ? p.accent : Color(red: 0.118, green: 0.227, blue: 0.541)
+        let evalColor: Color = p.isHighlighter ? p.text : p.accent
+        let boxTint = evalCount > 0 ? evalColor : Color(red: 0.118, green: 0.227, blue: 0.541)
 
         return Button {
             withAnimation(.spring(response: 0.32, dampingFraction: 0.84)) {
@@ -395,7 +396,7 @@ struct AccueilView: View {
             VStack(spacing: 4) {
                 Text(shortDayMonthLabel(date))
                     .font(theme.uiFont(size: 10.5, weight: .bold))
-                    .foregroundStyle(evalCount > 0 ? p.accent : boxTint)
+                    .foregroundStyle(evalCount > 0 ? evalColor : boxTint)
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
 
@@ -410,10 +411,18 @@ struct AccueilView: View {
                 if evalCount > 0 {
                     Text("\(evalCount) éval.")
                         .font(theme.uiFont(size: 8.5, weight: .bold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 5)
+                        .foregroundStyle(p.isHighlighter ? Color.highlighterEvalInk : .white)
+                        .padding(.horizontal, p.isHighlighter ? 5.5 : 5)
                         .padding(.vertical, 1.5)
-                        .background(Capsule().fill(p.accent))
+                        .background {
+                            if p.isHighlighter {
+                                HighlighterStroke()
+                                    .fill(Color.highlighterEvalYellow.opacity(0.95))
+                                    .rotationEffect(.degrees(-1.2))
+                            } else {
+                                Capsule().fill(p.accent)
+                            }
+                        }
                         .lineLimit(1)
                 } else {
                     Text("Prochain cours")
@@ -455,11 +464,12 @@ struct AccueilView: View {
         let remaining = max(0, total - done)
         let allDone = remaining == 0
         let evalCount = pendingEvaluationCount(in: entries)
+        let evalColor: Color = p.isHighlighter ? p.text : p.accent
         let blue = Color(red: 0.118, green: 0.227, blue: 0.541)
-        let dotColor: Color = evalCount > 0 ? p.accent : (allDone ? Self.doneGreen : blue)
+        let dotColor: Color = evalCount > 0 ? evalColor : (allDone ? Self.doneGreen : (p.isHighlighter ? p.text : blue))
         let dotSize: CGFloat = evalCount > 0 ? 11 : 8
         let trackColor = p.muted.opacity(isDark ? 0.45 : 0.35)
-        let stemColor: Color = evalCount > 0 ? p.accent.opacity(0.6) : (allDone ? Self.doneGreen.opacity(0.5) : trackColor)
+        let stemColor: Color = evalCount > 0 ? evalColor.opacity(0.6) : (allDone ? Self.doneGreen.opacity(0.5) : trackColor)
 
         return Button(action: action) {
             VStack(spacing: 0) {
@@ -469,10 +479,18 @@ struct AccueilView: View {
                     if evalCount > 0 {
                         Text("\(evalCount) éval.")
                             .font(theme.uiFont(size: 8.5, weight: .bold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 4.5)
+                            .foregroundStyle(p.isHighlighter ? Color.highlighterEvalInk : .white)
+                            .padding(.horizontal, p.isHighlighter ? 5.5 : 4.5)
                             .padding(.vertical, 1)
-                            .background(Capsule().fill(p.accent))
+                            .background {
+                                if p.isHighlighter {
+                                    HighlighterStroke()
+                                        .fill(Color.highlighterEvalYellow.opacity(0.95))
+                                        .rotationEffect(.degrees(-1.2))
+                                } else {
+                                    Capsule().fill(p.accent)
+                                }
+                            }
                             .lineLimit(1)
                     }
                     Text(label)
@@ -507,7 +525,7 @@ struct AccueilView: View {
                         .overlay(Circle().stroke(p.cardFill, lineWidth: 1.5))
                         .background(
                             Circle()
-                                .fill(evalCount > 0 ? p.accent.opacity(0.22) : .clear)
+                                .fill(evalCount > 0 ? evalColor.opacity(p.isHighlighter ? 0.15 : 0.22) : .clear)
                                 .frame(width: dotSize + 5, height: dotSize + 5)
                         )
                 }
@@ -591,11 +609,23 @@ struct AccueilView: View {
                 if evalCount > 0 {
                     Text("\(evalCount) éval.")
                         .font(theme.uiFont(size: 8.5, weight: .bold))
-                        .foregroundStyle(p.accent)
-                        .padding(.horizontal, 4.5)
+                        .foregroundStyle(p.isHighlighter ? Color.highlighterEvalInk : p.accent)
+                        .padding(.horizontal, p.isHighlighter ? 5.5 : 4.5)
                         .padding(.vertical, 1)
-                        .background(Capsule().fill(p.accent.opacity(isDark ? 0.24 : 0.12)))
-                        .overlay(Capsule().stroke(p.accent.opacity(0.45), lineWidth: 0.8))
+                        .background {
+                            if p.isHighlighter {
+                                HighlighterStroke()
+                                    .fill(Color.highlighterEvalYellow.opacity(0.95))
+                                    .rotationEffect(.degrees(-1.2))
+                            } else {
+                                Capsule().fill(p.accent.opacity(isDark ? 0.24 : 0.12))
+                            }
+                        }
+                        .overlay {
+                            if !p.isHighlighter {
+                                Capsule().stroke(p.accent.opacity(0.45), lineWidth: 0.8)
+                            }
+                        }
                         .lineLimit(1)
                         .padding(.top, 5)
                         .padding(.leading, hasLeftLine ? 8 : 4)
@@ -642,7 +672,10 @@ struct AccueilView: View {
         let remaining = max(0, total - done)
         let progress: Double = total == 0 ? 1.0 : Double(done) / Double(total)
         let evalCount = pendingEvaluationCount(in: entries)
-        let ringColor: Color = remaining == 0 ? Self.doneGreen : (evalCount > 0 ? p.accent : Self.doneGreen)
+        let evalColor: Color = p.isHighlighter ? p.text : p.accent
+        let ringColor: Color = remaining == 0
+            ? Self.doneGreen
+            : (p.isHighlighter ? p.text : (evalCount > 0 ? p.accent : Self.doneGreen))
 
         return ZStack {
             Circle()
@@ -664,7 +697,7 @@ struct AccueilView: View {
             } else {
                 Text("\(remaining)")
                     .font(theme.numberFont(size: fontSize, weight: .bold))
-                    .foregroundStyle(evalCount > 0 ? p.accent : p.text)
+                    .foregroundStyle(evalCount > 0 ? evalColor : p.text)
             }
         }
         .frame(width: size, height: size)
@@ -730,11 +763,20 @@ struct AccueilView: View {
                                     .font(theme.uiFont(size: 11, weight: .semibold))
                                     .lineLimit(1)
                             }
-                            .foregroundStyle(isDark ? .white.opacity(0.92) : p.accent)
+                            .foregroundStyle(p.isHighlighter ? p.accent.highlighterPastelForeground : (isDark ? .white.opacity(0.92) : p.accent))
                             .padding(.horizontal, 8)
                             .padding(.vertical, 4)
-                            .background(Capsule().fill(p.cardFill))
-                            .overlay(Capsule().stroke(p.accent.opacity(0.55), lineWidth: 1.2))
+                            .modifier(
+                                NotEdPillSurfaceModifier(
+                                    theme: theme,
+                                    color: p.isHighlighter ? p.accent : p.cardFill,
+                                    isActive: false,
+                                    isDark: isDark,
+                                    strokeColor: p.accent.opacity(0.55),
+                                    strokeWidth: 1.2,
+                                    paperBacking: p.cardFill
+                                )
+                            )
                             .fixedSize(horizontal: true, vertical: false)
                         }
                     } else {
@@ -1251,11 +1293,20 @@ struct SummaryOverviewOverlayView: View {
                                 .font(theme.uiFont(size: 11, weight: .semibold))
                                 .lineLimit(1)
                         }
-                        .foregroundStyle(isDark ? .white.opacity(0.92) : p.accent)
+                        .foregroundStyle(p.isHighlighter ? p.accent.highlighterPastelForeground : (isDark ? .white.opacity(0.92) : p.accent))
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
-                        .background(Capsule().fill(p.cardFill))
-                        .overlay(Capsule().stroke(p.accent.opacity(0.55), lineWidth: 1.2))
+                        .modifier(
+                            NotEdPillSurfaceModifier(
+                                theme: theme,
+                                color: p.isHighlighter ? p.accent : p.cardFill,
+                                isActive: false,
+                                isDark: isDark,
+                                strokeColor: p.accent.opacity(0.55),
+                                strokeWidth: 1.2,
+                                paperBacking: p.cardFill
+                            )
+                        )
                         .fixedSize(horizontal: true, vertical: false)
                     }
                     .contentShape(Rectangle())

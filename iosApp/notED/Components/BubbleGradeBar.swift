@@ -81,7 +81,7 @@ struct BubbleGradeBar: View {
 
     private var moyDiscForeground: Color {
         switch theme {
-        case .dark, .shadow, .neon, .neonBlue, .chalkboard:
+        case .dark, .shadow, .neon, .neonBlue:
             return Color(red: 0.067, green: 0.094, blue: 0.153)
         default:
             return .white
@@ -90,7 +90,7 @@ struct BubbleGradeBar: View {
 
     private var moyDiscBackground: Color {
         switch theme {
-        case .dark, .shadow, .neon, .neonBlue, .chalkboard:
+        case .dark, .shadow, .neon, .neonBlue:
             return Color.white.opacity(0.94)
         case .paper:
             return Color(red: 0.118, green: 0.227, blue: 0.541)
@@ -102,7 +102,6 @@ struct BubbleGradeBar: View {
     var body: some View {
         let p = theme.palette
         let barAccent = accentOverride ?? p.accent
-        let barAccentSoft = accentOverride.map { $0.opacity(0.32) } ?? p.accentSoft
         let formattedValue = isAverage || size == .hero
             ? NumberFormatters.french2(value)
             : NumberFormatters.french(value, maxDecimals: 2)
@@ -132,18 +131,23 @@ struct BubbleGradeBar: View {
                 VStack(spacing: 0) {
                     Text(formattedValue)
                         .font(theme.numberFont(size: valueFontSize, weight: .bold))
-                        .foregroundStyle(p.text)
+                        .foregroundStyle(p.isHighlighter ? barAccent.highlighterActiveForeground : p.text)
                         .padding(.horizontal, size == .hero ? 12 : (p.isHandDrawn ? 8 : 7))
                         .padding(.vertical, size == .hero ? 4 : (p.isHandDrawn ? 2 : 2))
                         .background {
                             if p.isHighlighter {
-                                HighlighterStroke()
-                                    .fill(barAccentSoft)
-                                    .rotationEffect(.degrees(-1.6))
+                                HighlighterPillBackground(
+                                    color: barAccent,
+                                    isActive: true,
+                                    isDark: theme.preferredColorScheme == .dark,
+                                    rotation: -1.6,
+                                    underlineThickness: size == .hero ? 2.5 : 2.0,
+                                    paperBacking: p.cardFill
+                                )
                             } else if p.isHandDrawn {
                                 Color.clear
                             } else {
-                                RoundedRectangle(cornerRadius: p.isRetro ? 4 : 8, style: .continuous)
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
                                     .fill(p.cardFill)
                             }
                         }
@@ -154,7 +158,7 @@ struct BubbleGradeBar: View {
                                     .padding(.horizontal, -2)
                                     .padding(.vertical, -2)
                             } else if !p.isHighlighter {
-                                RoundedRectangle(cornerRadius: p.isRetro ? 4 : 8, style: .continuous)
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
                                     .stroke(barAccent, lineWidth: 1.8)
                             }
                         }

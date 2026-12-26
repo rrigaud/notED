@@ -136,84 +136,26 @@ struct SettingsView: View {
                 Text("Affichage du filtre des Matières")
                     .font(.subheadline)
                     .foregroundStyle(p.text)
-                HStack(spacing: 2) {
+                Picker("Affichage du filtre des Matières", selection: $appState.subjectPillMode) {
                     ForEach(SubjectPillDisplayMode.allCases) { mode in
-                        let isSelected = appState.subjectPillMode == mode
-                        Button {
-                            withAnimation(.snappy(duration: 0.18)) {
-                                appState.subjectPillMode = mode
-                            }
-                        } label: {
-                            Text(mode.rawValue)
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(isSelected ? p.onAccent : p.muted)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.85)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 6)
-                                .background { if isSelected { Capsule().fill(p.accent) } }
-                        }
-                        .buttonStyle(.plain)
+                        Text(mode.rawValue).tag(mode)
                     }
                 }
-                .padding(3)
-                .background(Capsule().fill(p.barTrack))
-            }
-            Divider().overlay(p.cardBorder)
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Couleur des barres de progression")
-                    .font(.subheadline)
-                    .foregroundStyle(p.text)
-                HStack(spacing: 2) {
-                    ForEach(ProgressBarColorMode.allCases) { mode in
-                        let isSelected = appState.progressBarColorMode == mode
-                        Button {
-                            withAnimation(.snappy(duration: 0.18)) {
-                                appState.progressBarColorMode = mode
-                            }
-                        } label: {
-                            Text(mode.rawValue)
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(isSelected ? p.onAccent : p.muted)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.85)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 6)
-                                .background { if isSelected { Capsule().fill(p.accent) } }
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(3)
-                .background(Capsule().fill(p.barTrack))
+                .pickerStyle(.segmented)
+                .labelsHidden()
             }
             Divider().overlay(p.cardBorder)
             VStack(alignment: .leading, spacing: 8) {
                 Text("Semaines A / B (emploi du temps)")
                     .font(.subheadline)
                     .foregroundStyle(p.text)
-                HStack(spacing: 2) {
+                Picker("Semaines A / B", selection: $appState.edtWeekParityMode) {
                     ForEach(EdtWeekParityMode.allCases) { mode in
-                        let isSelected = appState.edtWeekParityMode == mode
-                        Button {
-                            withAnimation(.snappy(duration: 0.18)) {
-                                appState.edtWeekParityMode = mode
-                            }
-                        } label: {
-                            Text(mode.rawValue)
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(isSelected ? p.onAccent : p.muted)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.85)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 6)
-                                .background { if isSelected { Capsule().fill(p.accent) } }
-                        }
-                        .buttonStyle(.plain)
+                        Text(mode.rawValue).tag(mode)
                     }
                 }
-                .padding(3)
-                .background(Capsule().fill(p.barTrack))
+                .pickerStyle(.segmented)
+                .labelsHidden()
             }
         }
         .padding(14)
@@ -691,25 +633,14 @@ private struct SubjectStylePickerSheet: View {
             Divider().overlay(p.cardBorder)
                 .padding(.horizontal, 16)
 
-            // Sélecteur Icône | Emoji
-            HStack(spacing: 2) {
+            // Sélecteur natif Icône | Emoji
+            Picker("Type", selection: $tab) {
                 ForEach(PickerTab.allCases, id: \.self) { t in
-                    let active = tab == t
-                    Button {
-                        withAnimation(.snappy(duration: 0.18)) { tab = t }
-                    } label: {
-                        Text(t.rawValue)
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(active ? p.onAccent : p.muted)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 6)
-                            .background { if active { Capsule().fill(p.accent) } }
-                    }
-                    .buttonStyle(.plain)
+                    Text(t.rawValue).tag(t)
                 }
             }
-            .padding(3)
-            .background(Capsule().fill(p.barTrack))
+            .pickerStyle(.segmented)
+            .labelsHidden()
             .padding(.horizontal, 16)
 
             // Grille d'icônes ou d'emojis (mise à jour immédiate sans fermer la feuille)

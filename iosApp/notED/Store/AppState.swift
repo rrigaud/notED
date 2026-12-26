@@ -219,11 +219,6 @@ final class AppState: ObservableObject {
             UserDefaults.standard.set(subjectPillMode.rawValue, forKey: subjectPillModeDefaultsKey)
         }
     }
-    @Published var progressBarColorMode: ProgressBarColorMode = .subject {
-        didSet {
-            UserDefaults.standard.set(progressBarColorMode.rawValue, forKey: progressBarColorModeDefaultsKey)
-        }
-    }
     @Published var edtWeekParityMode: EdtWeekParityMode = .none {
         didSet {
             UserDefaults.standard.set(edtWeekParityMode.rawValue, forKey: edtWeekParityModeDefaultsKey)
@@ -300,7 +295,6 @@ final class AppState: ObservableObject {
     private let themeDefaultsKey = "noted.selectedTheme"
     private let showNonSignificantDefaultsKey = "noted.showNonSignificant"
     private let subjectPillModeDefaultsKey = "noted.subjectPillMode"
-    private let progressBarColorModeDefaultsKey = "noted.progressBarColorMode"
     private let edtWeekParityModeDefaultsKey = "noted.edtWeekParityMode"
     private let subjectOrderDefaultsKey = "noted.subjectOrder"
     private let subjectIconsDefaultsKey = "noted.subjectIcons"
@@ -330,10 +324,6 @@ final class AppState: ObservableObject {
         if let storedMode = UserDefaults.standard.string(forKey: subjectPillModeDefaultsKey),
            let parsedMode = SubjectPillDisplayMode(rawValue: storedMode) {
             self.subjectPillMode = parsedMode
-        }
-        if let storedBarMode = UserDefaults.standard.string(forKey: progressBarColorModeDefaultsKey),
-           let parsedBarMode = ProgressBarColorMode(rawValue: storedBarMode) {
-            self.progressBarColorMode = parsedBarMode
         }
         if let storedParity = UserDefaults.standard.string(forKey: edtWeekParityModeDefaultsKey),
            let parsedParity = EdtWeekParityMode(rawValue: storedParity) {
@@ -1699,10 +1689,9 @@ final class AppState: ObservableObject {
         return SubjectIconCatalog.defaultColor(code: code, name: name)
     }
 
-    /// Couleur d'accent à appliquer à une barre de progression (ou `nil` pour suivre le thème).
+    /// Couleur d'accent de la matière appliquée aux barres de progression.
     func barAccentOverride(forSubjectCode code: String, name: String) -> Color? {
-        guard progressBarColorMode == .subject else { return nil }
-        return subjectColor(forCode: code, name: name).color
+        subjectColor(forCode: code, name: name).color
     }
 
     func setSubjectColor(code: String, colorId: String) {

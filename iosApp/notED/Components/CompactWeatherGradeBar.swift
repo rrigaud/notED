@@ -38,7 +38,7 @@ struct CompactWeatherGradeBar<LeadingPill: View>: View {
     private var solidCardFill: Color {
         switch theme {
         case .paper: return Color(red: 1.0, green: 0.992, blue: 0.941)
-        case .cardboard: return Color(red: 0.965, green: 0.925, blue: 0.851)
+        case .highlighterGreen: return Color(red: 1.0, green: 1.0, blue: 0.988)
         default: return theme.palette.cardFill
         }
     }
@@ -95,7 +95,15 @@ struct CompactWeatherGradeBar<LeadingPill: View>: View {
                     // Pastille matière (ou MOY-GEN) par-dessus tout à gauche (fond 100 % opaque assorti à l'encart)
                     leadingPill()
                         .background {
-                            Capsule().fill(solidCardFill)
+                            if p.isHighlighter {
+                                HighlighterStroke()
+                                    .fill(solidCardFill)
+                                    .padding(.horizontal, -2)
+                                    .padding(.vertical, -1.5)
+                                    .rotationEffect(.degrees(-1.0))
+                            } else {
+                                Capsule().fill(solidCardFill)
+                            }
                         }
                         .onGeometryChange(for: CGFloat.self) { proxy in
                             proxy.size.width
@@ -141,6 +149,23 @@ struct CompactWeatherGradeBar<LeadingPill: View>: View {
                         .padding(.vertical, -1.5)
                 )
                 .rotationEffect(.degrees(-2.0))
+                .fixedSize()
+        } else if p.isHighlighter {
+            Text(formattedValue)
+                .font(theme.numberFont(size: fontSize, weight: .bold))
+                .foregroundStyle(barColor.highlighterActiveForeground)
+                .padding(.horizontal, isHero ? 8.5 : 7)
+                .padding(.vertical, isHero ? 2.5 : 2)
+                .background {
+                    HighlighterPillBackground(
+                        color: barColor,
+                        isActive: true,
+                        isDark: isDark,
+                        rotation: -1.8,
+                        underlineThickness: isHero ? 2.4 : 2.0,
+                        paperBacking: solidCardFill
+                    )
+                }
                 .fixedSize()
         } else {
             Text(formattedValue)
