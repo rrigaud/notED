@@ -2,6 +2,7 @@ package app.noted.shared.api
 
 import app.noted.shared.NotEdConfig
 import app.noted.shared.domain.Base64Codec
+import app.noted.shared.domain.DiagnosticLogBuffer
 import app.noted.shared.model.AccountDto
 import app.noted.shared.model.DoubleAuthAnswerRequest
 import app.noted.shared.model.DoubleAuthAnswerResponse
@@ -122,7 +123,7 @@ class EcoleDirecteApi(
         if (cookieMap.isNotEmpty()) {
             cookieHeader = cookieMap.entries.joinToString("; ") { "${it.key}=${it.value}" }
         }
-        println("[notED API] GTK fetch HTTP=${response.status.value} hasGtk=${!gtkToken.isNullOrBlank()} gtkLen=${gtkToken?.length ?: 0} cookies=${cookieMap.size}")
+        logApi("GTK fetch HTTP=${response.status.value} hasGtk=${!gtkToken.isNullOrBlank()} gtkLen=${gtkToken?.length ?: 0} cookies=${cookieMap.size}")
         return gtkToken
     }
 
@@ -173,7 +174,7 @@ class EcoleDirecteApi(
                 )
             }
 
-            println("[notED API] login HTTP=${response.status.value} code=${envelope.code} hasGtk=${!gtkToken.isNullOrBlank()} msg='${envelope.message}'")
+            logApi("login HTTP=${response.status.value} code=${envelope.code} hasGtk=${!gtkToken.isNullOrBlank()} msg='${envelope.message}'")
 
             return when (envelope.code) {
                 200 -> {
@@ -246,7 +247,7 @@ class EcoleDirecteApi(
             )
         }
         val dto = json.decodeFromJsonElement(DoubleAuthQuestionDto.serializer(), dataObj)
-        println("[notED API] 2FA GET HTTP=${response.status.value} code=${envelope.code} propositions=${dto.propositions.size}")
+        logApi("2FA GET HTTP=${response.status.value} code=${envelope.code} propositions=${dto.propositions.size}")
         return DoubleAuthChallenge(
             question = Base64Codec.decodeUtf8(dto.question),
             propositions = dto.propositions.map { Base64Codec.decodeUtf8(it) },
@@ -278,7 +279,7 @@ class EcoleDirecteApi(
         val data = dataObj?.let {
             runCatching { json.decodeFromJsonElement(DoubleAuthAnswerResponse.serializer(), it) }.getOrNull()
         }
-        println("[notED API] 2FA POST HTTP=${response.status.value} code=${envelope.code} hasCn=${!data?.cn.isNullOrBlank()} hasCv=${!data?.cv.isNullOrBlank()} msg='${envelope.message}'")
+        logApi("2FA POST HTTP=${response.status.value} code=${envelope.code} hasCn=${!data?.cn.isNullOrBlank()} hasCv=${!data?.cv.isNullOrBlank()} msg='${envelope.message}'")
         if (envelope.code != 200 || data == null || data.cn.isBlank() || data.cv.isBlank()) {
             throw EcoleDirecteApiException(
                 code = envelope.code,
@@ -357,7 +358,7 @@ class EcoleDirecteApi(
             }
             result[date] = items
         }
-        println("[notED API] homework overview HTTP=${response.status.value} code=${envelope.code} dates=${result.size}")
+        logApi("homework overview HTTP=${response.status.value} code=${envelope.code} dates=${result.size}")
         return result
     }
 
@@ -447,7 +448,7 @@ class EcoleDirecteApi(
             )
         }
 
-        println("[notED API] homework day=$isoDate HTTP=${response.status.value} code=${envelope.code} matieres=${matieres.size} entries=${entries.size} keys=${observedKeys.sorted()}")
+        logApi("homework day=$isoDate HTTP=${response.status.value} code=${envelope.code} matieres=${matieres.size} entries=${entries.size} keys=${observedKeys.sorted()}")
         return HomeworkDay(date = isoDate, entries = entries) to observedKeys
     }
 
@@ -478,6 +479,7 @@ class EcoleDirecteApi(
             json.decodeFromString(RawApiEnvelope.serializer(), rawBody)
         }.getOrNull()
         println("[notED API] homework PUT id=$homeworkId done=$isDone HTTP=${response.status.value} code=${envelope?.code} msg='${envelope?.message.orEmpty()}'")
+        DiagnosticLogBuffer.record("homework PUT done=$isDone HTTP=${response.status.value} code=${envelope?.code}")
         return envelope?.code == 200
     }
 
@@ -501,7 +503,7 @@ class EcoleDirecteApi(
         val rawBody = response.bodyAsText()
         val envelope = json.decodeFromString(RawApiEnvelope.serializer(), rawBody)
         if (envelope.code != 200) {
-            println("[notED API] timetable FAILED range=$dateDebut..$dateFin HTTP=${response.status.value} code=${envelope.code} msg='${envelope.message}'")
+            logApi("timetable FAILED range=$dateDebut..$dateFin HTTP=${response.status.value} code=${envelope.code} msg='${envelope.message}'")
             throw EcoleDirecteApiException(
                 code = envelope.code,
                 message = mapErrorMessage(envelope.code, envelope.message),
@@ -509,7 +511,7 @@ class EcoleDirecteApi(
         }
 
         val arr = envelope.data as? JsonArray ?: run {
-            println("[notED API] timetable EMPTY range=$dateDebut..$dateFin HTTP=${response.status.value} code=${envelope.code}")
+            logApi("timetable EMPTY range=$dateDebut..$dateFin HTTP=${response.status.value} code=${envelope.code}")
             return TimetablePayload(dateDebut = dateDebut, dateFin = dateFin)
         }
 
@@ -546,7 +548,7 @@ class EcoleDirecteApi(
             )
         }.sortedBy { it.startDate }
 
-        println("[notED API] timetable range=$dateDebut..$dateFin HTTP=${response.status.value} code=${envelope.code} count=${slots.size} keys=${observedKeys.sorted()}")
+        logApi("timetable range=$dateDebut..$dateFin HTTP=${response.status.value} code=${envelope.code} count=${slots.size} keys=${observedKeys.sorted()}")
 
         return TimetablePayload(
             dateDebut = dateDebut,
@@ -680,7 +682,7 @@ class EcoleDirecteApi(
         val maxInlineRawLen = targetArray?.maxOfOrNull { el ->
             (el as? JsonObject)?.string("content")?.length ?: 0
         } ?: 0
-        println("[notED API] messages type=$folderType classeur=$folderId family=$isFamilyAccount HTTP=${response.status.value} code=${envelope.code} count=${parsedMessages.size} folders=${folders.size} unread=$unreadCount maxInlineRawLen=$maxInlineRawLen keys=${observedKeys.sorted()}")
+        logApi("messages type=$folderType classeur=$folderId family=$isFamilyAccount HTTP=${response.status.value} code=${envelope.code} count=${parsedMessages.size} folders=${folders.size} unread=$unreadCount maxInlineRawLen=$maxInlineRawLen keys=${observedKeys.sorted()}")
 
         return MessagesPayload(
             folderType = folderType,
@@ -722,14 +724,14 @@ class EcoleDirecteApi(
         val rawBody = response.bodyAsText()
         val envelope = json.decodeFromString(RawApiEnvelope.serializer(), rawBody)
         if (envelope.code != 200) {
-            println("[notED API] message detail FAILED mode=$mode HTTP=${response.status.value} code=${envelope.code} msg='${envelope.message}'")
+            logApi("message detail FAILED mode=$mode HTTP=${response.status.value} code=${envelope.code} msg='${envelope.message}'")
             throw EcoleDirecteApiException(
                 code = envelope.code,
                 message = mapErrorMessage(envelope.code, envelope.message),
             )
         }
         val dataObj = envelope.data as? JsonObject ?: run {
-            println("[notED API] message detail EMPTY-DATA mode=$mode HTTP=${response.status.value} code=${envelope.code}")
+            logApi("message detail EMPTY-DATA mode=$mode HTTP=${response.status.value} code=${envelope.code}")
             return MessageDetail(id = messageId)
         }
         val observedKeys = linkedSetOf<String>()
@@ -759,7 +761,7 @@ class EcoleDirecteApi(
 
         val startsWithHtml = rawContent.trimStart().startsWith("<")
         val hasNewline = rawContent.contains('\n') || rawContent.contains('\r')
-        println("[notED API] message detail mode=$mode HTTP=${response.status.value} code=${envelope.code} rawLen=${rawContent.length} decodedLen=${decodedText.length} html=$startsWithHtml nl=$hasNewline files=${attachments.size} keys=${observedKeys.sorted()}")
+        logApi("message detail mode=$mode HTTP=${response.status.value} code=${envelope.code} rawLen=${rawContent.length} decodedLen=${decodedText.length} html=$startsWithHtml nl=$hasNewline files=${attachments.size} keys=${observedKeys.sorted()}")
 
         return MessageDetail(
             id = messageId,
@@ -804,7 +806,7 @@ class EcoleDirecteApi(
             (bytes.isNotEmpty() && bytes.first() == '{'.code.toByte())
         val looksLikeHtml = ctype.contains("text/html", ignoreCase = true)
 
-        println("[notED API] download type=$fileType HTTP=${response.status.value} ctype='$ctype' bytes=${bytes.size} json=$looksLikeJson html=$looksLikeHtml")
+        logApi("download type=$fileType HTTP=${response.status.value} ctype='$ctype' bytes=${bytes.size} json=$looksLikeJson html=$looksLikeHtml")
 
         if (response.status.value !in 200..299 || bytes.isEmpty() || looksLikeJson || looksLikeHtml) {
             return null
@@ -925,6 +927,11 @@ class EcoleDirecteApi(
             }
             setBody(formBody)
         }
+    }
+
+    private fun logApi(message: String) {
+        println("[notED API] $message")
+        DiagnosticLogBuffer.record(message)
     }
 
     private fun mapErrorMessage(code: Int, serverMessage: String): String =

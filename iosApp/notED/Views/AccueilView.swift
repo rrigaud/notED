@@ -1392,6 +1392,8 @@ private struct WidgetRefreshOverlay: ViewModifier {
                                     .background(Capsule().fill(p.accentSoft))
                             }
                             .buttonStyle(.plain)
+
+                            ReportProblemButton(context: "accueil_widget_error", errorMessage: errorMessage)
                         }
                         .padding(14)
                     }

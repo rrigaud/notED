@@ -8,6 +8,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     var isModal: Bool = false
     @State private var showAdvanced = false
+    @State private var isBugReportPresented = false
     @State private var stylePickerSubject: ComputedSubject?
 
     var body: some View {
@@ -53,10 +54,11 @@ struct SettingsView: View {
                                 VStack(spacing: 14) {
                                     displayCard(theme: theme)
                                     themeCard(theme: theme)
+                                    advancedSection(theme: theme)
                                     if storeKit.isProUnlocked {
                                         activeProCard(theme: theme)
                                     }
-                                    advancedSection(theme: theme)
+                                    bugReportCard(theme: theme)
                                 }
                             }
                         } else {
@@ -69,10 +71,11 @@ struct SettingsView: View {
                                 }
                                 displayCard(theme: theme)
                                 themeCard(theme: theme)
+                                advancedSection(theme: theme)
                                 if storeKit.isProUnlocked {
                                     activeProCard(theme: theme)
                                 }
-                                advancedSection(theme: theme)
+                                bugReportCard(theme: theme)
                             }
                         }
                     }
@@ -100,6 +103,10 @@ struct SettingsView: View {
                 ThemeBackgroundView(theme: theme)
             }
             .toolbar(.hidden, for: .navigationBar)
+            .sheet(isPresented: $isBugReportPresented) {
+                BugReportSheetView(context: "settings")
+                    .environmentObject(appState)
+            }
             .sheet(item: Binding(
                 get: { stylePickerSubject.map(IdentifiableSubjectBox.init) },
                 set: { stylePickerSubject = $0?.subject }
@@ -414,6 +421,34 @@ struct SettingsView: View {
         }
         .padding(14)
         .notEdCard(theme: theme)
+    }
+
+    private func bugReportCard(theme: NotEdThemeID) -> some View {
+        let p = theme.palette
+        return Button {
+            isBugReportPresented = true
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "exclamationmark.bubble")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(p.muted)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Signaler un problème")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(p.text)
+                    Text("Envoi rapide en 1 clic, 100 % anonymisé")
+                        .font(.caption)
+                        .foregroundStyle(p.muted)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.caption.bold())
+                    .foregroundStyle(p.muted)
+            }
+            .padding(14)
+            .notEdCard(theme: theme)
+        }
+        .buttonStyle(.plain)
     }
 
     private func activeProCard(theme: NotEdThemeID) -> some View {

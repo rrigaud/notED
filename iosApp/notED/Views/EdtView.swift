@@ -417,6 +417,8 @@ private struct EdtDayPageView: View {
                                 .background(Capsule().fill(p.accentSoft))
                         }
                         .buttonStyle(.plain)
+
+                        ReportProblemButton(context: "edt_error", errorMessage: error)
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 32)

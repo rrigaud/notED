@@ -139,6 +139,10 @@ struct MessagesView: View {
                                         .background(Capsule().fill(p.accent))
                                 }
                                 .buttonStyle(.plain)
+
+                                if let err = appState.messagesError {
+                                    ReportProblemButton(context: "messages_error", errorMessage: err)
+                                }
                             }
                             .frame(maxWidth: .infinity)
                             .padding(.horizontal, 24)

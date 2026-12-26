@@ -119,6 +119,10 @@ struct DevoirsView: View {
                                         .background(Capsule().fill(p.accent))
                                 }
                                 .buttonStyle(.plain)
+
+                                if let err = appState.homeworkError {
+                                    ReportProblemButton(context: "homework_error", errorMessage: err)
+                                }
                             }
                             .frame(maxWidth: .infinity)
                             .padding(.horizontal, 24)
