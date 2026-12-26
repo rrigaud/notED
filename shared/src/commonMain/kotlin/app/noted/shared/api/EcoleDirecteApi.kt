@@ -595,6 +595,10 @@ class EcoleDirecteApi(
         }
         val unreadCount = paginationObj?.long("messagesRecusNotReadCount")?.toInt()
             ?: parsedMessages.count { !it.isRead }
+        val receivedCount = paginationObj?.long("messagesRecusCount")?.toInt()
+        val sentCount = paginationObj?.long("messagesEnvoyesCount")?.toInt()
+        val draftCount = paginationObj?.long("messagesDraftCount")?.toInt()
+        val archivedCount = paginationObj?.long("messagesArchivesCount")?.toInt()
 
         val maxInlineRawLen = targetArray?.maxOfOrNull { el ->
             (el as? JsonObject)?.string("content")?.length ?: 0
@@ -607,6 +611,10 @@ class EcoleDirecteApi(
             messages = parsedMessages,
             folders = folders,
             unreadCount = unreadCount,
+            receivedCount = receivedCount,
+            sentCount = sentCount,
+            draftCount = draftCount,
+            archivedCount = archivedCount,
             rawDetailKeys = observedKeys.sorted(),
         )
     }

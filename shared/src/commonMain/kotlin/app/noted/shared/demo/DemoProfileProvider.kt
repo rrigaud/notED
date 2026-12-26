@@ -356,6 +356,10 @@ object DemoProfileProvider {
             messages = list,
             folders = folders,
             unreadCount = received.count { !it.isRead },
+            receivedCount = received.size,
+            sentCount = sent.size,
+            draftCount = 0,
+            archivedCount = archived.size,
         )
     }
 }

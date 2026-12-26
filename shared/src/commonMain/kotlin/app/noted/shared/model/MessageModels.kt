@@ -50,5 +50,9 @@ data class MessagesPayload(
     val messages: List<MailMessage> = emptyList(),
     val folders: List<MessageFolder> = emptyList(),
     val unreadCount: Int = 0,
+    val receivedCount: Int? = null,
+    val sentCount: Int? = null,
+    val draftCount: Int? = null,
+    val archivedCount: Int? = null,
     val rawDetailKeys: List<String> = emptyList(),
 )

@@ -444,12 +444,18 @@ struct MessagesView: View {
 
         return Menu {
             ForEach(MessageFolderSelection.builtInFolders) { folder in
+                let displayTitle: String = {
+                    if let count = appState.knownMessageFolderCounts[folder.type] {
+                        return "\(folder.label) (\(count))"
+                    }
+                    return folder.label
+                }()
                 Button {
                     selectedFilterKey = nil
                     Task { await appState.refreshMessages(folder: folder) }
                 } label: {
                     Label {
-                        Text(folder.label)
+                        Text(displayTitle)
                     } icon: {
                         Image(systemName: folder.id == current.id ? "checkmark" : folder.systemImage)
                     }

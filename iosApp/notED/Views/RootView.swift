@@ -64,18 +64,21 @@ struct RootView: View {
                 .tabItem {
                     Label("Devoirs", systemImage: "text.book.closed.fill")
                 }
+                .badge(appState.unseenHomeworkCount)
                 .tag(AppTab.homework)
 
             NotesView()
                 .tabItem {
                     Label("Notes", systemImage: "chart.bar.fill")
                 }
+                .badge(appState.unseenGradesCount)
                 .tag(AppTab.notes)
 
             MessagesView()
                 .tabItem {
                     Label("Messages", systemImage: "envelope.fill")
                 }
+                .badge(appState.unreadMessagesCount)
                 .tag(AppTab.messages)
 
             SimulatorView()

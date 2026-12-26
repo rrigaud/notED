@@ -56,7 +56,16 @@ final class AppState: ObservableObject {
     // Session & navigation
     @Published var isAuthenticated = false
     @Published var isDemoMode = false
-    @Published var activeTab: AppTab = .home
+    @Published var activeTab: AppTab = .home {
+        didSet {
+            guard oldValue != activeTab else { return }
+            if activeTab == .notes {
+                markAllCurrentGradesSeen()
+            } else if activeTab == .homework {
+                markAllCurrentHomeworkSeen()
+            }
+        }
+    }
     @Published var isSettingsPresented = false
     @Published var isLoading = false
     @Published var errorMessage: String?
@@ -116,9 +125,20 @@ final class AppState: ObservableObject {
     // Messagerie (lecture seule)
     @Published var messagesPayload: MessagesPayload?
     @Published var knownMessageFolders: [MessageFolder] = []
+    @Published var knownMessageFolderCounts: [String: Int] = [:]
+    @Published var unreadMessagesServerCount: Int = 0
     @Published var selectedMessageFolder: MessageFolderSelection = .inbox
     @Published var messageDetailsCache: [Int64: MessageDetail] = [:]
     @Published var locallyReadMessageIds: Set<Int64> = []
+    private var locallyReadUnreadIds: Set<Int64> = []
+
+    // Badges « nouveautés » calculés localement (aucun faux positif au premier lancement)
+    @Published private(set) var unseenGradesCount: Int = 0
+    @Published private(set) var unseenHomeworkCount: Int = 0
+
+    var unreadMessagesCount: Int {
+        max(0, unreadMessagesServerCount - locallyReadUnreadIds.count)
+    }
     @Published var isLoadingMessages = false
     @Published var messagesError: String?
     @Published var messagesLastSyncedAt: Date?
@@ -316,6 +336,9 @@ final class AppState: ObservableObject {
         Task { [weak self] in
             await self?.refreshNotes()
         }
+        Task { [weak self] in
+            await self?.refreshMessages(folder: .inbox)
+        }
     }
 
     // MARK: - Connexion & QCM
@@ -364,6 +387,9 @@ final class AppState: ObservableObject {
             }
             isAuthenticated = true
             await refreshNotes()
+            Task { [weak self] in
+                await self?.refreshMessages(folder: .inbox)
+            }
         case .requiresDoubleAuth(let challengeState):
             activeChallenge = challengeState.challenge
         case .failure(let failure):
@@ -389,6 +415,7 @@ final class AppState: ObservableObject {
         let demoMail = repository.loadDemoMessages(folderType: "received", folderId: 0)
         messagesPayload = demoMail
         knownMessageFolders = demoMail.folders
+        recordMessageFolderCounts(from: demoMail)
         selectedMessageFolder = .inbox
         messageDetailsCache = [:]
         locallyReadMessageIds = []
@@ -412,6 +439,11 @@ final class AppState: ObservableObject {
         hasAutoLoadedPastContent = false
         messagesPayload = nil
         knownMessageFolders = []
+        knownMessageFolderCounts = [:]
+        unreadMessagesServerCount = 0
+        locallyReadUnreadIds = []
+        unseenGradesCount = 0
+        unseenHomeworkCount = 0
         selectedMessageFolder = .inbox
         messageDetailsCache = [:]
         locallyReadMessageIds = []
@@ -426,6 +458,7 @@ final class AppState: ObservableObject {
             let demoMail = repository.loadDemoMessages(folderType: "received", folderId: 0)
             messagesPayload = demoMail
             knownMessageFolders = demoMail.folders
+            recordMessageFolderCounts(from: demoMail)
         } else {
             repository.saveSelectedStudentId(studentId: student.id)
             if let cached = repository.loadCachedNotes(studentId: student.id) {
@@ -473,6 +506,7 @@ final class AppState: ObservableObject {
             case .success(let ok):
                 homeworkError = nil
                 homeworkPayload = ok.payload
+                updateUnseenHomeworkBadge(with: ok.payload)
                 let now = Date()
                 homeworkLastSyncedAt = now
                 syncedHomeworkDone = [:]
@@ -745,6 +779,7 @@ final class AppState: ObservableObject {
             if !demo.folders.isEmpty {
                 knownMessageFolders = demo.folders
             }
+            recordMessageFolderCounts(from: demo)
             messagesError = nil
             let now = Date()
             messagesLastSyncedAt = now
@@ -773,6 +808,7 @@ final class AppState: ObservableObject {
                 if !ok.payload.folders.isEmpty {
                     knownMessageFolders = ok.payload.folders
                 }
+                recordMessageFolderCounts(from: ok.payload)
                 let now = Date()
                 messagesLastSyncedAt = now
                 if hadExistingPayload {
@@ -814,7 +850,7 @@ final class AppState: ObservableObject {
 
     func loadMessageDetail(for message: MailMessage) async -> MessageDetail? {
         if let cached = messageDetailsCache[message.id] {
-            locallyReadMessageIds.insert(message.id)
+            markMessageReadLocally(message)
             return cached
         }
         if !message.contentText.isEmpty {
@@ -825,7 +861,7 @@ final class AppState: ObservableObject {
                 attachments: message.attachments
             )
             messageDetailsCache[message.id] = detail
-            locallyReadMessageIds.insert(message.id)
+            markMessageReadLocally(message)
             return detail
         }
         guard let student = selectedStudent, !isDemoMode else { return nil }
@@ -842,7 +878,7 @@ final class AppState: ObservableObject {
                 if !fetched.contentText.isEmpty {
                     messageDetailsCache[message.id] = fetched
                 }
-                locallyReadMessageIds.insert(message.id)
+                markMessageReadLocally(message)
                 return fetched
             }
         } catch {
@@ -853,6 +889,116 @@ final class AppState: ObservableObject {
 
     func isMessageRead(_ message: MailMessage) -> Bool {
         message.isRead || locallyReadMessageIds.contains(message.id)
+    }
+
+    private func recordMessageFolderCounts(from payload: MessagesPayload) {
+        if let v = payload.receivedCount?.intValue { knownMessageFolderCounts["received"] = v }
+        if let v = payload.sentCount?.intValue { knownMessageFolderCounts["sent"] = v }
+        if let v = payload.draftCount?.intValue { knownMessageFolderCounts["draft"] = v }
+        if let v = payload.archivedCount?.intValue { knownMessageFolderCounts["archived"] = v }
+        if payload.folderType == "received" && payload.folderId == 0 {
+            unreadMessagesServerCount = Int(payload.unreadCount)
+            locallyReadUnreadIds = []
+        }
+    }
+
+    private func markMessageReadLocally(_ message: MailMessage) {
+        locallyReadMessageIds.insert(message.id)
+        if !message.isRead && message.folderType == "received" {
+            locallyReadUnreadIds.insert(message.id)
+        }
+    }
+
+    // MARK: - Badges nouveautés (Notes & Devoirs)
+
+    private func seenGradeIdsKey(for studentId: Int64) -> String {
+        "noted.seenGradeIds.\(studentId)"
+    }
+
+    private func seenHomeworkIdsKey(for studentId: Int64) -> String {
+        "noted.seenHomeworkIds.\(studentId)"
+    }
+
+    private func currentGradeIds(from payload: NotesPayloadDto) -> Set<String> {
+        Set(payload.notes.map { "\($0.id)" })
+    }
+
+    private func currentHomeworkIds(from payload: HomeworkPayload) -> Set<String> {
+        var ids: Set<String> = []
+        for day in payload.days {
+            for entry in day.entries where entry.hasHomework {
+                ids.insert(entry.id)
+            }
+        }
+        return ids
+    }
+
+    private func updateUnseenGradesBadge(with payload: NotesPayloadDto) {
+        guard let student = selectedStudent, !isDemoMode else {
+            unseenGradesCount = 0
+            return
+        }
+        let allIds = currentGradeIds(from: payload)
+        let key = seenGradeIdsKey(for: student.id)
+        guard let stored = UserDefaults.standard.stringArray(forKey: key) else {
+            // 1er lancement pour cet élève : on initialise sans faux positif.
+            UserDefaults.standard.set(Array(allIds), forKey: key)
+            unseenGradesCount = 0
+            return
+        }
+        let seen = Set(stored)
+        if activeTab == .notes {
+            UserDefaults.standard.set(Array(seen.union(allIds)), forKey: key)
+            unseenGradesCount = 0
+        } else {
+            unseenGradesCount = allIds.subtracting(seen).count
+        }
+    }
+
+    func markAllCurrentGradesSeen() {
+        guard let student = selectedStudent, !isDemoMode, let payload = notesPayload else {
+            unseenGradesCount = 0
+            return
+        }
+        let key = seenGradeIdsKey(for: student.id)
+        let seen = Set(UserDefaults.standard.stringArray(forKey: key) ?? [])
+        let merged = seen.union(currentGradeIds(from: payload))
+        UserDefaults.standard.set(Array(merged), forKey: key)
+        unseenGradesCount = 0
+    }
+
+    private func updateUnseenHomeworkBadge(with payload: HomeworkPayload) {
+        guard let student = selectedStudent, !isDemoMode else {
+            unseenHomeworkCount = 0
+            return
+        }
+        let allIds = currentHomeworkIds(from: payload)
+        let key = seenHomeworkIdsKey(for: student.id)
+        guard let stored = UserDefaults.standard.stringArray(forKey: key) else {
+            // 1er lancement pour cet élève : on initialise sans faux positif.
+            UserDefaults.standard.set(Array(allIds), forKey: key)
+            unseenHomeworkCount = 0
+            return
+        }
+        let seen = Set(stored)
+        if activeTab == .homework {
+            UserDefaults.standard.set(Array(seen.union(allIds)), forKey: key)
+            unseenHomeworkCount = 0
+        } else {
+            unseenHomeworkCount = allIds.subtracting(seen).count
+        }
+    }
+
+    func markAllCurrentHomeworkSeen() {
+        guard let student = selectedStudent, !isDemoMode, let payload = homeworkPayload else {
+            unseenHomeworkCount = 0
+            return
+        }
+        let key = seenHomeworkIdsKey(for: student.id)
+        let seen = Set(UserDefaults.standard.stringArray(forKey: key) ?? [])
+        let merged = seen.union(currentHomeworkIds(from: payload))
+        UserDefaults.standard.set(Array(merged), forKey: key)
+        unseenHomeworkCount = 0
     }
 
     /// Télécharge une pièce jointe (`PIECE_JOINTE` ou `FICHIER_CDT`) vers un fichier temporaire
@@ -1028,6 +1174,11 @@ final class AppState: ObservableObject {
         syncedHomeworkDone = [:]
         messagesPayload = nil
         knownMessageFolders = []
+        knownMessageFolderCounts = [:]
+        unreadMessagesServerCount = 0
+        locallyReadUnreadIds = []
+        unseenGradesCount = 0
+        unseenHomeworkCount = 0
         selectedMessageFolder = .inbox
         messageDetailsCache = [:]
         locallyReadMessageIds = []
@@ -1055,6 +1206,7 @@ final class AppState: ObservableObject {
         notesPayload = entry.payload
         rawNotesJson = entry.rawJson
         lastSyncedAt = Date(timeIntervalSince1970: Double(entry.syncedAtEpochMillis) / 1000.0)
+        updateUnseenGradesBadge(with: entry.payload)
 
         let periods = AverageCalculator.shared.selectablePeriods(payload: entry.payload)
         var options = periods.map {
