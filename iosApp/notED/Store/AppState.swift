@@ -16,10 +16,31 @@ enum NotesSyncFeedback: Equatable {
     case refreshFailed
 }
 
+enum MessagesSyncFeedback: Equatable {
+    case refreshed(String)
+    case refreshFailed
+}
+
+struct MessageFolderSelection: Hashable, Identifiable {
+    let type: String
+    let folderId: Int64
+    let label: String
+    let systemImage: String
+
+    var id: String { "\(type):\(folderId)" }
+
+    static let inbox = MessageFolderSelection(type: "received", folderId: 0, label: "Boîte de réception", systemImage: "tray.fill")
+    static let sent = MessageFolderSelection(type: "sent", folderId: 0, label: "Envoyés", systemImage: "paperplane.fill")
+    static let draft = MessageFolderSelection(type: "draft", folderId: 0, label: "Brouillons", systemImage: "doc.fill")
+    static let archived = MessageFolderSelection(type: "archived", folderId: 0, label: "Archivés", systemImage: "archivebox.fill")
+    static let builtInFolders: [MessageFolderSelection] = [.inbox, .sent, .draft, .archived]
+}
+
 enum AppTab: Hashable {
     case home
     case notes
     case homework
+    case messages
     case simulator
 }
 
@@ -80,13 +101,29 @@ final class AppState: ObservableObject {
 
     // Cahier de textes (Contenu & Devoirs)
     @Published var homeworkPayload: HomeworkPayload?
+    @Published var pastContentDays: [HomeworkDay] = []
     @Published var isLoadingHomework = false
+    @Published var isLoadingOlderContent = false
+    @Published var hasAutoLoadedPastContent = false
     @Published var homeworkError: String?
     @Published var homeworkLastSyncedAt: Date?
     @Published var homeworkSyncFeedback: HomeworkSyncFeedback?
     @Published var localHomeworkDoneOverrides: [String: Bool] = [:]
     private var syncedHomeworkDone: [String: Bool] = [:]
     private var homeworkFeedbackTask: Task<Void, Never>?
+    private var oldestContentCursor: Date?
+
+    // Messagerie (lecture seule)
+    @Published var messagesPayload: MessagesPayload?
+    @Published var knownMessageFolders: [MessageFolder] = []
+    @Published var selectedMessageFolder: MessageFolderSelection = .inbox
+    @Published var messageDetailsCache: [Int64: MessageDetail] = [:]
+    @Published var locallyReadMessageIds: Set<Int64> = []
+    @Published var isLoadingMessages = false
+    @Published var messagesError: String?
+    @Published var messagesLastSyncedAt: Date?
+    @Published var messagesSyncFeedback: MessagesSyncFeedback?
+    private var messagesFeedbackTask: Task<Void, Never>?
 
     // Double authentification QCM (code 250)
     @Published var activeChallenge: DoubleAuthChallenge?
@@ -349,6 +386,14 @@ final class AppState: ObservableObject {
         homeworkLastSyncedAt = Date()
         localHomeworkDoneOverrides = [:]
         syncedHomeworkDone = [:]
+        let demoMail = repository.loadDemoMessages(folderType: "received", folderId: 0)
+        messagesPayload = demoMail
+        knownMessageFolders = demoMail.folders
+        selectedMessageFolder = .inbox
+        messageDetailsCache = [:]
+        locallyReadMessageIds = []
+        messagesError = nil
+        messagesLastSyncedAt = Date()
         isAuthenticated = true
         activeTab = .home
     }
@@ -358,15 +403,29 @@ final class AppState: ObservableObject {
         selectedStudent = student
         hasAutoSelectedPeriod = false
         homeworkPayload = nil
+        pastContentDays = []
         homeworkError = nil
         homeworkLastSyncedAt = nil
         homeworkSyncFeedback = nil
         syncedHomeworkDone = [:]
+        oldestContentCursor = nil
+        hasAutoLoadedPastContent = false
+        messagesPayload = nil
+        knownMessageFolders = []
+        selectedMessageFolder = .inbox
+        messageDetailsCache = [:]
+        locallyReadMessageIds = []
+        messagesError = nil
+        messagesLastSyncedAt = nil
+        messagesSyncFeedback = nil
         loadHomeworkDoneOverrides(for: student.id)
         if isDemoMode {
             let entry = repository.loadDemoNotes(nowEpochMillis: Int64(Date().timeIntervalSince1970 * 1000))
             applyNotesEntry(entry)
             homeworkPayload = repository.loadDemoHomework()
+            let demoMail = repository.loadDemoMessages(folderType: "received", folderId: 0)
+            messagesPayload = demoMail
+            knownMessageFolders = demoMail.folders
         } else {
             repository.saveSelectedStudentId(studentId: student.id)
             if let cached = repository.loadCachedNotes(studentId: student.id) {
@@ -452,6 +511,71 @@ final class AppState: ObservableObject {
                 showHomeworkFeedback(.refreshFailed)
             }
         }
+    }
+
+    private static let isoDateFormatter: DateFormatter = {
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "en_US_POSIX")
+        df.dateFormat = "yyyy-MM-dd"
+        return df
+    }()
+
+    /// Cherche en parallèle vers le passé jusqu'à trouver 7 vrais jours avec contenu de séance
+    /// (stockés séparément dans `pastContentDays` pour ne JAMAIS polluer l'onglet Devoirs ni l'Accueil).
+    func loadMoreContent(targetDays: Int = 7) async {
+        guard let student = selectedStudent, !isDemoMode, !isLoadingOlderContent else { return }
+        hasAutoLoadedPastContent = true
+        isLoadingOlderContent = true
+        defer { isLoadingOlderContent = false }
+
+        let cal = Calendar.current
+        var cursor = oldestContentCursor ?? cal.startOfDay(for: Date())
+        var existingByDate: [String: HomeworkDay] = [:]
+        for day in pastContentDays {
+            existingByDate[day.date] = day
+        }
+        let overviewDates = Set((homeworkPayload?.days ?? []).map(\.date))
+
+        var foundContentDays = 0
+        var batchesScanned = 0
+        let maxBatches = 8
+
+        while foundContentDays < targetDays && batchesScanned < maxBatches {
+            var batchDates: [String] = []
+            var steps = 0
+            while batchDates.count < 5 && steps < 10 {
+                guard let prev = cal.date(byAdding: .day, value: -1, to: cursor) else { break }
+                cursor = prev
+                steps += 1
+                let weekday = cal.component(.weekday, from: prev)
+                if weekday != 1 && weekday != 7 {
+                    let iso = Self.isoDateFormatter.string(from: prev)
+                    if existingByDate[iso] == nil && !overviewDates.contains(iso) {
+                        batchDates.append(iso)
+                    }
+                }
+            }
+            batchesScanned += 1
+            guard !batchDates.isEmpty else { continue }
+
+            do {
+                let fetched = try await repository.fetchHomeworkDays(studentId: student.id, isoDates: batchDates)
+                for day in fetched {
+                    // Ne conserve que les entrées ayant un contenu de séance
+                    let contentOnly = day.entries.filter { $0.hasSessionContent }
+                    if !contentOnly.isEmpty {
+                        existingByDate[day.date] = HomeworkDay(date: day.date, entries: contentOnly)
+                        foundContentDays += 1
+                    }
+                }
+            } catch {
+                print("[notED] loadMoreContent error: \(error.localizedDescription)")
+                break
+            }
+        }
+
+        oldestContentCursor = cursor
+        pastContentDays = existingByDate.values.sorted { $0.date < $1.date }
     }
 
     func isHomeworkDone(_ entry: HomeworkEntry) -> Bool {
@@ -609,6 +733,261 @@ final class AppState: ObservableObject {
         }
     }
 
+    func refreshMessages(folder: MessageFolderSelection? = nil) async {
+        guard let student = selectedStudent else { return }
+        let targetFolder = folder ?? selectedMessageFolder
+        let isSwitchingFolder = targetFolder != selectedMessageFolder
+        selectedMessageFolder = targetFolder
+
+        if isDemoMode {
+            let demo = repository.loadDemoMessages(folderType: targetFolder.type, folderId: targetFolder.folderId)
+            messagesPayload = demo
+            if !demo.folders.isEmpty {
+                knownMessageFolders = demo.folders
+            }
+            messagesError = nil
+            let now = Date()
+            messagesLastSyncedAt = now
+            showMessagesFeedback(.refreshed(Self.syncTimeFormatter.string(from: now)))
+            return
+        }
+        guard !isLoadingMessages else { return }
+
+        let hadExistingPayload = messagesPayload != nil && !isSwitchingFolder
+        isLoadingMessages = true
+        defer { isLoadingMessages = false }
+
+        do {
+            let outcome = try await Task { [repository] in
+                try await repository.refreshMessagesWithAutoReLogin(
+                    fallbackStudentId: student.id,
+                    folderType: targetFolder.type,
+                    folderId: targetFolder.folderId
+                )
+            }.value
+
+            switch onEnum(of: outcome) {
+            case .success(let ok):
+                messagesError = nil
+                messagesPayload = ok.payload
+                if !ok.payload.folders.isEmpty {
+                    knownMessageFolders = ok.payload.folders
+                }
+                let now = Date()
+                messagesLastSyncedAt = now
+                if hadExistingPayload {
+                    showMessagesFeedback(.refreshed(Self.syncTimeFormatter.string(from: now)))
+                }
+            case .requiresDoubleAuth(let challengeState):
+                activeChallenge = challengeState.challenge
+            case .failure(let fail):
+                print("[notED] refreshMessages failure (requiresLogin=\(fail.requiresLogin)): \(fail.message)")
+                if fail.requiresLogin {
+                    logout(clearError: false)
+                    errorMessage = fail.message
+                } else {
+                    messagesError = fail.message
+                    if hadExistingPayload {
+                        showMessagesFeedback(.refreshFailed)
+                    }
+                }
+            }
+        } catch is CancellationError {
+            print("[notED] refreshMessages cancelled (ignored)")
+        } catch {
+            let nsErr = error as NSError
+            if nsErr.domain == NSURLErrorDomain && nsErr.code == NSURLErrorCancelled {
+                print("[notED] refreshMessages URL cancelled (ignored)")
+                return
+            }
+            if Task.isCancelled {
+                print("[notED] refreshMessages task cancelled (ignored)")
+                return
+            }
+            print("[notED] refreshMessages error: \(error.localizedDescription)")
+            messagesError = "Erreur de chargement : \(error.localizedDescription)"
+            if hadExistingPayload {
+                showMessagesFeedback(.refreshFailed)
+            }
+        }
+    }
+
+    func loadMessageDetail(for message: MailMessage) async -> MessageDetail? {
+        if let cached = messageDetailsCache[message.id] {
+            locallyReadMessageIds.insert(message.id)
+            return cached
+        }
+        if !message.contentText.isEmpty {
+            let detail = MessageDetail(
+                id: message.id,
+                contentText: message.contentText,
+                isRead: true,
+                attachments: message.attachments
+            )
+            messageDetailsCache[message.id] = detail
+            locallyReadMessageIds.insert(message.id)
+            return detail
+        }
+        guard let student = selectedStudent, !isDemoMode else { return nil }
+        do {
+            let isSent = message.folderType == "sent"
+            let fetched = try await Task { [repository] in
+                try await repository.fetchMessageDetail(
+                    fallbackStudentId: student.id,
+                    messageId: message.id,
+                    isSentFolder: isSent
+                )
+            }.value
+            if let fetched {
+                if !fetched.contentText.isEmpty {
+                    messageDetailsCache[message.id] = fetched
+                }
+                locallyReadMessageIds.insert(message.id)
+                return fetched
+            }
+        } catch {
+            print("[notED] loadMessageDetail error: \(error.localizedDescription)")
+        }
+        return nil
+    }
+
+    func isMessageRead(_ message: MailMessage) -> Bool {
+        message.isRead || locallyReadMessageIds.contains(message.id)
+    }
+
+    /// Télécharge une pièce jointe (`PIECE_JOINTE` ou `FICHIER_CDT`) vers un fichier temporaire
+    /// prêt pour QuickLook. Renvoie `nil` en mode démo ou si EcoleDirecte refuse le téléchargement.
+    func downloadAttachmentToTempFile(
+        fileId: Int64,
+        fileType: String,
+        fileName: String
+    ) async -> URL? {
+        guard !isDemoMode, fileId > 0 else { return nil }
+        let normalizedType = fileType.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !normalizedType.isEmpty else { return nil }
+
+        do {
+            let kotlinBytes = try await Task { [repository] in
+                try await repository.downloadAttachment(fileId: fileId, fileType: normalizedType)
+            }.value
+            guard let kotlinBytes, kotlinBytes.size > 0 else { return nil }
+
+            let count = Int(kotlinBytes.size)
+            var data = Data(count: count)
+            data.withUnsafeMutableBytes { rawBuffer in
+                guard let base = rawBuffer.baseAddress?.assumingMemoryBound(to: Int8.self) else { return }
+                for i in 0..<count {
+                    base[i] = kotlinBytes.get(index: Int32(i))
+                }
+            }
+
+            let safeName = Self.sanitizedTempFilename(raw: fileName, fileId: fileId, bytes: data)
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(safeName)
+            try data.write(to: url, options: .atomic)
+            return url
+        } catch {
+            print("[notED] downloadAttachment error: \(error.localizedDescription)")
+            return nil
+        }
+    }
+
+    private static func sanitizedTempFilename(raw: String, fileId: Int64, bytes: Data) -> String {
+        let invalid = CharacterSet(charactersIn: "/:\\?%*|\"<>")
+        let cleaned = raw
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .components(separatedBy: invalid)
+            .joined(separator: "_")
+        var name = cleaned.isEmpty ? "document_\(fileId)" : cleaned
+        if (name as NSString).pathExtension.isEmpty {
+            let ext = sniffedFileExtension(from: bytes)
+            name += ext
+        }
+        return name
+    }
+
+    private static func sniffedFileExtension(from data: Data) -> String {
+        let prefix = Array(data.prefix(4))
+        if prefix.count >= 4 && prefix == [0x25, 0x50, 0x44, 0x46] { return ".pdf" } // %PDF
+        if prefix.count >= 4 && prefix == [0x89, 0x50, 0x4E, 0x47] { return ".png" } // PNG
+        if prefix.count >= 3 && prefix.prefix(3) == [0xFF, 0xD8, 0xFF] { return ".jpg" } // JPEG
+        if prefix.count >= 2 && prefix.prefix(2) == [0x50, 0x4B] { return ".zip" } // ZIP / Office
+        return ".pdf"
+    }
+
+    private func showMessagesFeedback(_ feedback: MessagesSyncFeedback) {
+        messagesFeedbackTask?.cancel()
+        messagesSyncFeedback = feedback
+        messagesFeedbackTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            guard !Task.isCancelled else { return }
+            messagesSyncFeedback = nil
+        }
+    }
+
+    /// Associe un nom d'expéditeur (ex. `Mme Martin`) à la matière correspondante
+    /// via les professeurs présents dans les notes (`DisciplineDto.professeurs`) et le cahier de textes (`nomProf`).
+    func resolveSubject(forSenderName rawName: String) -> (code: String, name: String)? {
+        let targetTokens = Self.normalizedPersonTokens(rawName)
+        guard !targetTokens.isEmpty else { return nil }
+
+        // 1. Correspondance via les notes (professeurs par discipline)
+        if let periods = notesPayload?.periodes {
+            for period in periods {
+                guard let disciplines = period.ensembleMatieres?.disciplines else { continue }
+                for discipline in disciplines {
+                    for teacher in discipline.professeurs {
+                        if Self.personTokensMatch(targetTokens, Self.normalizedPersonTokens(teacher.nom)) {
+                            let code = discipline.codeMatiere.isEmpty ? discipline.discipline : discipline.codeMatiere
+                            let name = discipline.discipline.isEmpty ? code : discipline.discipline
+                            return (code: code, name: name)
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. Correspondance via le cahier de textes (`nomProf`)
+        let allDays = (homeworkPayload?.days ?? []) + pastContentDays
+        for day in allDays {
+            for entry in day.entries where !entry.teacherName.isEmpty {
+                if Self.personTokensMatch(targetTokens, Self.normalizedPersonTokens(entry.teacherName)) {
+                    let code = entry.subjectCode.isEmpty ? entry.subjectName : entry.subjectCode
+                    let name = entry.subjectName.isEmpty ? code : entry.subjectName
+                    return (code: code, name: name)
+                }
+            }
+        }
+
+        return nil
+    }
+
+    private static let civilityTokens: Set<String> = [
+        "m", "mr", "mme", "mlle", "mrs", "ms", "dr", "prof", "monsieur", "madame", "mademoiselle"
+    ]
+
+    private static func normalizedPersonTokens(_ raw: String) -> Set<String> {
+        let folded = raw
+            .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "fr_FR"))
+            .replacingOccurrences(of: ".", with: " ")
+            .replacingOccurrences(of: ",", with: " ")
+            .replacingOccurrences(of: "'", with: " ")
+            .replacingOccurrences(of: "’", with: " ")
+        let parts = folded
+            .split(whereSeparator: { !$0.isLetter && !$0.isNumber })
+            .map(String.init)
+            .filter { $0.count > 1 && !civilityTokens.contains($0) }
+        return Set(parts)
+    }
+
+    private static func personTokensMatch(_ lhs: Set<String>, _ rhs: Set<String>) -> Bool {
+        guard !lhs.isEmpty, !rhs.isEmpty else { return false }
+        if lhs == rhs { return true }
+        // Si tous les tokens du nom le plus court apparaissent dans le plus long (ex: "Martin" dans "Camille Martin")
+        let smaller = lhs.count <= rhs.count ? lhs : rhs
+        let larger = lhs.count <= rhs.count ? rhs : lhs
+        return !smaller.isEmpty && smaller.isSubset(of: larger)
+    }
+
     func logout(clearError: Bool = true) {
         stopThemePreview(revert: false)
         repository.logout()
@@ -636,13 +1015,27 @@ final class AppState: ObservableObject {
         evolutionStepIndexByDate = [:]
         allPeriodGradesChrono = []
         homeworkPayload = nil
+        pastContentDays = []
         homeworkError = nil
         homeworkLastSyncedAt = nil
         homeworkSyncFeedback = nil
         homeworkFeedbackTask?.cancel()
         isLoadingHomework = false
+        isLoadingOlderContent = false
+        hasAutoLoadedPastContent = false
+        oldestContentCursor = nil
         localHomeworkDoneOverrides = [:]
         syncedHomeworkDone = [:]
+        messagesPayload = nil
+        knownMessageFolders = []
+        selectedMessageFolder = .inbox
+        messageDetailsCache = [:]
+        locallyReadMessageIds = []
+        messagesError = nil
+        messagesLastSyncedAt = nil
+        messagesSyncFeedback = nil
+        messagesFeedbackTask?.cancel()
+        isLoadingMessages = false
         pendingNotesSubjectCode = nil
         pendingNotesGradeId = nil
         pendingResetNotesToGeneral = false

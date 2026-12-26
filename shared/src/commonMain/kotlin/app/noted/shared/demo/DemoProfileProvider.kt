@@ -9,6 +9,10 @@ import app.noted.shared.model.HomeworkDay
 import app.noted.shared.model.HomeworkDocument
 import app.noted.shared.model.HomeworkEntry
 import app.noted.shared.model.HomeworkPayload
+import app.noted.shared.model.MailMessage
+import app.noted.shared.model.MessageAttachment
+import app.noted.shared.model.MessageFolder
+import app.noted.shared.model.MessagesPayload
 import app.noted.shared.model.NotesPayloadDto
 import app.noted.shared.model.PeriodDto
 import app.noted.shared.model.StudentSummary
@@ -229,6 +233,129 @@ object DemoProfileProvider {
             days = listOf(day1, day2, day3),
             availableDates = listOf("2027-01-04", "2027-01-05", "2027-01-07"),
             rawDetailKeys = emptyList(),
+        )
+    }
+
+    fun createMessagesPayload(folderType: String = "received", folderId: Long = 0L): MessagesPayload {
+        val folders = listOf(
+            MessageFolder(id = 101L, name = "Sorties scolaires"),
+            MessageFolder(id = 102L, name = "Administratif"),
+        )
+        val received = listOf(
+            MailMessage(
+                id = 5001L,
+                subject = "Préparation du contrôle sur les fractions",
+                date = "2026-12-22 17:42:00",
+                isRead = false,
+                senderName = "Mme Martin",
+                senderRole = "P",
+                folderType = "received",
+                contentText = "Bonjour,\n\nPour préparer au mieux l'évaluation de lundi prochain sur les fractions, vous trouverez en pièce jointe une fiche de révision facultative avec la correction au dos.\n\nBon courage et bonnes vacances,\nMme Martin",
+                attachments = listOf(
+                    MessageAttachment(id = 1L, libelle = "Fiche_revision_fractions.pdf", type = "FICHIER_CDT", taille = 245000L),
+                ),
+            ),
+            MailMessage(
+                id = 5002L,
+                subject = "Rappel : sortie au musée le 14 janvier",
+                date = "2026-12-20 09:15:00",
+                isRead = true,
+                senderName = "Mme Bernard",
+                senderRole = "P",
+                folderType = "received",
+                folderId = 101L,
+                contentText = "Bonjour à tous,\n\nNous vous rappelons que la sortie au musée aura lieu le jeudi 14 janvier. Départ devant le collège à 8h30 et retour prévu vers 16h15.\n\nMerci de penser au pique-nique et de rapporter l'autorisation parentale signée avant le 8 janvier.\n\nCordialement,\nMme Bernard",
+                attachments = listOf(
+                    MessageAttachment(id = 2L, libelle = "Autorisation_parentale.pdf", type = "FICHIER_CDT", taille = 118000L),
+                    MessageAttachment(id = 3L, libelle = "Programme_journee.pdf", type = "FICHIER_CDT", taille = 92000L),
+                ),
+            ),
+            MailMessage(
+                id = 5003L,
+                subject = "Absence signalée du 18 décembre",
+                date = "2026-12-18 14:05:00",
+                isRead = false,
+                senderName = "Vie scolaire",
+                senderRole = "A",
+                senderFunction = "CPE",
+                folderType = "received",
+                folderId = 102L,
+                contentText = "Bonjour,\n\nL'élève a été noté absent le vendredi 18 décembre de 10h à 12h.\nMerci de bien vouloir justifier cette absence via EcoleDirecte ou le carnet de correspondance.\n\nLa vie scolaire",
+            ),
+            MailMessage(
+                id = 5004L,
+                subject = "Oral d'anglais – consignes et créneaux",
+                date = "2026-12-15 16:30:00",
+                isRead = true,
+                senderName = "Mrs Smith",
+                senderRole = "P",
+                folderType = "received",
+                contentText = "Hello!\n\nLes passages à l'oral auront lieu sur deux séances après les vacances (mardi 12 et jeudi 14 janvier). Pensez à préparer une fiche avec vos mots-clés uniquement (pas de texte rédigé).\n\nMrs Smith",
+            ),
+            MailMessage(
+                id = 5005L,
+                subject = "Informations de fin de trimestre",
+                date = "2026-12-11 11:20:00",
+                isRead = true,
+                senderName = "Direction du collège",
+                senderRole = "A",
+                folderType = "received",
+                folderId = 102L,
+                contentText = "Chères familles,\n\nVous trouverez ci-joint le calendrier des événements du deuxième trimestre ainsi que les dates des conseils de classe.\n\nBien cordialement,\nLa direction",
+                attachments = listOf(
+                    MessageAttachment(id = 4L, libelle = "Calendrier_T2.pdf", type = "FICHIER_CDT", taille = 156000L),
+                ),
+            ),
+            MailMessage(
+                id = 5006L,
+                subject = "Lecture cursive : choix du roman",
+                date = "2026-12-09 18:10:00",
+                isRead = true,
+                senderName = "M. Lefèvre",
+                senderRole = "P",
+                folderType = "received",
+                contentText = "Bonjour,\n\nPour la rentrée de janvier, chaque élève devra avoir choisi un roman parmi la liste distribuée en classe (disponible également au CDI).\n\nBonne lecture,\nM. Lefèvre",
+            ),
+        )
+        val sent = listOf(
+            MailMessage(
+                id = 6001L,
+                subject = "Justificatif d'absence du 18 décembre",
+                date = "2026-12-18 18:50:00",
+                isRead = true,
+                senderName = "Vie scolaire",
+                senderRole = "A",
+                folderType = "sent",
+                contentText = "Bonjour,\n\nVeuillez excuser l'absence de Camille le vendredi 18 décembre matin pour un rendez-vous médical.\n\nCordialement,",
+            ),
+        )
+        val archived = listOf(
+            MailMessage(
+                id = 7001L,
+                subject = "Réunion parents-professeurs de novembre",
+                date = "2026-11-12 08:40:00",
+                isRead = true,
+                senderName = "M. Moreau",
+                senderRole = "P",
+                folderType = "archived",
+                contentText = "Bonjour,\n\nLes créneaux de la réunion parents-professeurs du 19 novembre sont désormais disponibles. N'hésitez pas à me contacter si besoin.\n\nM. Moreau",
+            ),
+        )
+
+        val list = when {
+            folderId > 0L -> received.filter { it.folderId == folderId }
+            folderType == "sent" -> sent
+            folderType == "archived" -> archived
+            folderType == "draft" -> emptyList()
+            else -> received
+        }
+
+        return MessagesPayload(
+            folderType = folderType,
+            folderId = folderId,
+            messages = list,
+            folders = folders,
+            unreadCount = received.count { !it.isRead },
         )
     }
 }

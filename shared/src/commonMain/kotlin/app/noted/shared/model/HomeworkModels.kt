@@ -71,8 +71,13 @@ object HtmlTextCleaner {
     private val multiNewlineRegex = Regex("""\n{3,}""")
 
     fun decodeBase64Html(encoded: String): String {
-        if (encoded.isBlank()) return ""
-        val decoded = runCatching { Base64Codec.decodeUtf8(encoded) }.getOrElse { return "" }
+        val trimmed = encoded.trim()
+        if (trimmed.isEmpty()) return ""
+        if (trimmed.startsWith("<")) {
+            return htmlToPlainText(trimmed)
+        }
+        val decoded = runCatching { Base64Codec.decodeUtf8(trimmed) }
+            .getOrElse { return htmlToPlainText(trimmed) }
         return htmlToPlainText(decoded)
     }
 

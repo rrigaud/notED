@@ -30,4 +30,29 @@ object EcoleDirecteEndpoints {
 
     fun homeworkDayUrl(studentId: Long, isoDate: String): String =
         "$BASE_URL/Eleves/$studentId/cahierdetexte/$isoDate.awp?verbe=get"
+
+    fun messagesUrl(
+        accountId: Long,
+        isFamilyAccount: Boolean,
+        folderType: String = "received",
+        folderId: Long = 0L,
+        itemsPerPage: Int = 100,
+    ): String {
+        val segment = if (isFamilyAccount) "familles" else "eleves"
+        return "$BASE_URL/$segment/$accountId/messages.awp" +
+            "?force=false&typeRecuperation=$folderType&idClasseur=$folderId" +
+            "&orderBy=date&order=desc&query=&onlyRead=&page=0&itemsPerPage=$itemsPerPage&getAll=0&verbe=get"
+    }
+
+    fun messageDetailUrl(
+        accountId: Long,
+        isFamilyAccount: Boolean,
+        messageId: Long,
+        mode: String = "destinataire",
+    ): String {
+        val segment = if (isFamilyAccount) "familles" else "eleves"
+        return "$BASE_URL/$segment/$accountId/messages/$messageId.awp?verbe=get&mode=$mode"
+    }
+
+    const val DOWNLOAD_URL = "$BASE_URL/telechargement.awp?verbe=get"
 }

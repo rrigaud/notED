@@ -281,7 +281,7 @@ struct NotesView: View {
                                                     label: pillLabel,
                                                     icon: icon,
                                                     color: subjectColor,
-                                                    pillMode: appState.subjectPillMode,
+                                                    pillMode: .iconAndText,
                                                     theme: theme,
                                                     isSelected: false,
                                                     isDark: isDark,
@@ -318,7 +318,7 @@ struct NotesView: View {
     }
 }
 
-private struct NativeMoyButtonModifier: ViewModifier {
+struct NativeMoyButtonModifier: ViewModifier {
     let isActive: Bool
     let accent: Color
 
@@ -690,7 +690,7 @@ private struct GeneralNotesPane: View {
                     theme: theme,
                     subjectIcon: appState.subjectIcon(forCode: grade.subjectCode, name: grade.subjectName),
                     subjectColor: appState.subjectColor(forCode: grade.subjectCode, name: grade.subjectName).color,
-                    pillMode: appState.subjectPillMode,
+                    pillMode: .iconAndText,
                     barAccentOverride: appState.barAccentOverride(forSubjectCode: grade.subjectCode, name: grade.subjectName),
                     isSelected: isSelected,
                     isDark: isDark
@@ -1077,7 +1077,7 @@ private struct SubjectNotesPane: View {
                 theme: theme,
                 subjectIcon: icon,
                 subjectColor: color,
-                pillMode: appState.subjectPillMode,
+                pillMode: .iconAndText,
                 barAccentOverride: accentOverride,
                 isSelected: grade.id == activeGradeId,
                 isDark: isDark

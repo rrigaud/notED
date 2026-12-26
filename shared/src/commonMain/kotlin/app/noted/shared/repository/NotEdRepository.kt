@@ -8,6 +8,8 @@ import app.noted.shared.model.DoubleAuthChallenge
 import app.noted.shared.model.HomeworkDay
 import app.noted.shared.model.HomeworkPayload
 import app.noted.shared.model.LoginResult
+import app.noted.shared.model.MessageDetail
+import app.noted.shared.model.MessagesPayload
 import app.noted.shared.model.StoredSession
 import app.noted.shared.model.StudentSummary
 import app.noted.shared.model.TrustedDeviceTokens
@@ -15,6 +17,9 @@ import app.noted.shared.storage.CachedNotesEntry
 import app.noted.shared.storage.OfflineNotesCache
 import app.noted.shared.storage.SecureStorage
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 
 /**
  * Résultat d'une tentative de synchronisation des notes (avec reconnexion silencieuse si jeton expiré).
@@ -29,6 +34,12 @@ sealed interface FetchHomeworkOutcome {
     data class Success(val payload: HomeworkPayload) : FetchHomeworkOutcome
     data class RequiresDoubleAuth(val challenge: DoubleAuthChallenge) : FetchHomeworkOutcome
     data class Failure(val message: String, val requiresLogin: Boolean = false) : FetchHomeworkOutcome
+}
+
+sealed interface FetchMessagesOutcome {
+    data class Success(val payload: MessagesPayload) : FetchMessagesOutcome
+    data class RequiresDoubleAuth(val challenge: DoubleAuthChallenge) : FetchMessagesOutcome
+    data class Failure(val message: String, val requiresLogin: Boolean = false) : FetchMessagesOutcome
 }
 
 /**
@@ -79,6 +90,7 @@ class NotEdRepository(
                 } ?: result.students.firstOrNull()?.id
                 secureStorage.saveSession(
                     StoredSession(
+                        accountId = result.accountId,
                         accountType = result.accountType,
                         accountName = result.accountName,
                         students = result.students,
@@ -219,6 +231,131 @@ class NotEdRepository(
     fun loadDemoHomework(): HomeworkPayload =
         DemoProfileProvider.createHomeworkPayload()
 
+    fun loadDemoMessages(folderType: String = "received", folderId: Long = 0L): MessagesPayload =
+        DemoProfileProvider.createMessagesPayload(folderType = folderType, folderId = folderId)
+
+    /**
+     * Télécharge une pièce jointe (`PIECE_JOINTE` pour la messagerie, `FICHIER_CDT` pour le cahier de textes).
+     * Renvoie `null` si indisponible ou refusé par EcoleDirecte.
+     */
+    @Throws(Exception::class)
+    suspend fun downloadAttachment(
+        fileId: Long,
+        fileType: String,
+    ): ByteArray? {
+        val token = currentToken ?: secureStorage.getAuthToken() ?: return null
+        return runCatching {
+            api.downloadAttachment(
+                token = token,
+                fileId = fileId,
+                fileType = fileType,
+            )
+        }.getOrNull()
+    }
+
+    /**
+     * Charge le corps complet d'un message (`messages/{id}.awp?verbe=get&mode=destinataire|expediteur`).
+     * Sur EcoleDirecte, cet appel marque aussi le message comme lu.
+     */
+    @Throws(Exception::class)
+    suspend fun fetchMessageDetail(
+        fallbackStudentId: Long,
+        messageId: Long,
+        isSentFolder: Boolean = false,
+    ): MessageDetail? {
+        val session = secureStorage.getSession()
+        val isFamily = session?.isFamilyAccount == true
+        val storedAccountId = session?.accountId ?: 0L
+        val resolvedAccountId = if (storedAccountId > 0L) storedAccountId else if (!isFamily) fallbackStudentId else 0L
+        val token = currentToken ?: secureStorage.getAuthToken()
+        if (token.isNullOrBlank() || resolvedAccountId <= 0L) return null
+        return api.fetchMessageDetail(
+            token = token,
+            accountId = resolvedAccountId,
+            isFamilyAccount = isFamily,
+            messageId = messageId,
+            isSentFolder = isSentFolder,
+        )
+    }
+
+    /**
+     * Charge les messages d'un dossier (`received`, `sent`, `draft`, `archived` ou classeur perso)
+     * avec reconnexion silencieuse automatique si le jeton a expiré ou si `accountId` manque.
+     */
+    @Throws(Exception::class)
+    suspend fun refreshMessagesWithAutoReLogin(
+        fallbackStudentId: Long,
+        folderType: String = "received",
+        folderId: Long = 0L,
+    ): FetchMessagesOutcome {
+        val session = secureStorage.getSession()
+        val isFamily = session?.isFamilyAccount == true
+        val storedAccountId = session?.accountId ?: 0L
+        val resolvedAccountId = if (storedAccountId > 0L) storedAccountId else if (!isFamily) fallbackStudentId else 0L
+
+        val token = currentToken ?: secureStorage.getAuthToken()
+        if (!token.isNullOrBlank() && resolvedAccountId > 0L) {
+            try {
+                val payload = api.fetchMessages(
+                    token = token,
+                    accountId = resolvedAccountId,
+                    isFamilyAccount = isFamily,
+                    folderType = folderType,
+                    folderId = folderId,
+                )
+                return FetchMessagesOutcome.Success(payload)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: EcoleDirecteApiException) {
+                if (e.code != 520 && e.code != 525 && e.code != 401) {
+                    return FetchMessagesOutcome.Failure(e.message, requiresLogin = false)
+                }
+            } catch (e: Exception) {
+                return FetchMessagesOutcome.Failure(
+                    e.message ?: "Erreur réseau lors du chargement des messages.",
+                    requiresLogin = false,
+                )
+            }
+        }
+
+        val savedId = secureStorage.getIdentifier()
+        val savedPassword = secureStorage.getPassword()
+        if (savedId.isNullOrBlank() || savedPassword.isNullOrBlank()) {
+            return FetchMessagesOutcome.Failure("Session expirée. Veuillez vous reconnecter.", requiresLogin = true)
+        }
+
+        return when (val loginResult = login(savedId, savedPassword)) {
+            is LoginResult.Authenticated -> {
+                try {
+                    val accountId = if (loginResult.accountId > 0L) loginResult.accountId else fallbackStudentId
+                    val family = loginResult.accountType == "1" || loginResult.accountType == "2"
+                    val payload = api.fetchMessages(
+                        token = loginResult.token,
+                        accountId = accountId,
+                        isFamilyAccount = family,
+                        folderType = folderType,
+                        folderId = folderId,
+                    )
+                    FetchMessagesOutcome.Success(payload)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    FetchMessagesOutcome.Failure(
+                        e.message ?: "Erreur lors du chargement des messages.",
+                        requiresLogin = false,
+                    )
+                }
+            }
+
+            is LoginResult.RequiresDoubleAuth -> FetchMessagesOutcome.RequiresDoubleAuth(loginResult.challenge)
+
+            is LoginResult.Failure -> FetchMessagesOutcome.Failure(
+                message = loginResult.message,
+                requiresLogin = loginResult.code == 505,
+            )
+        }
+    }
+
     /**
      * Synchronise l'état Fait / Non fait d'un devoir avec EcoleDirecte si la session est active.
      */
@@ -296,6 +433,30 @@ class NotEdRepository(
         }
     }
 
+    /**
+     * Charge en parallèle une liste explicite de dates (`YYYY-MM-DD`) pour explorer les séances passées.
+     */
+    @Throws(Exception::class)
+    suspend fun fetchHomeworkDays(
+        studentId: Long,
+        isoDates: List<String>,
+    ): List<HomeworkDay> {
+        val token = currentToken ?: secureStorage.getAuthToken() ?: return emptyList()
+        if (isoDates.isEmpty()) return emptyList()
+        return coroutineScope {
+            isoDates.map { date ->
+                async {
+                    runCatching {
+                        api.fetchHomeworkDay(token = token, studentId = studentId, isoDate = date).first
+                    }.getOrElse { err ->
+                        if (err is CancellationException) throw err
+                        null
+                    }
+                }
+            }.awaitAll().filterNotNull().filter { it.entries.isNotEmpty() }.sortedBy { it.date }
+        }
+    }
+
     private suspend fun loadHomeworkDetails(
         token: String,
         studentId: Long,
@@ -310,18 +471,26 @@ class NotEdRepository(
             allDates
         }
 
+        val results = coroutineScope {
+            datesToFetch.map { date ->
+                async {
+                    runCatching {
+                        api.fetchHomeworkDay(token = token, studentId = studentId, isoDate = date)
+                    }.getOrElse { err ->
+                        if (err is CancellationException) throw err
+                        null
+                    }
+                }
+            }.awaitAll()
+        }
+
         val days = mutableListOf<HomeworkDay>()
         val allKeys = linkedSetOf<String>()
-        for (date in datesToFetch) {
-            val (day, keys) = runCatching {
-                api.fetchHomeworkDay(token = token, studentId = studentId, isoDate = date)
-            }.getOrElse { err ->
-                if (err is CancellationException) throw err
-                continue
-            }
-            allKeys.addAll(keys)
-            if (day.entries.isNotEmpty()) {
-                days += day
+        for (pair in results) {
+            if (pair == null) continue
+            allKeys.addAll(pair.second)
+            if (pair.first.entries.isNotEmpty()) {
+                days += pair.first
             }
         }
         return HomeworkPayload(

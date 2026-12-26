@@ -9,9 +9,14 @@ import kotlin.io.encoding.ExperimentalEncodingApi
 @OptIn(ExperimentalEncodingApi::class)
 object Base64Codec {
     fun decodeUtf8(encoded: String): String {
-        val cleaned = encoded.trim()
+        val cleaned = encoded.filterNot { it == '\n' || it == '\r' || it == ' ' || it == '\t' }
         if (cleaned.isEmpty()) return ""
-        return Base64.decode(cleaned).decodeToString()
+        val padded = when (cleaned.length % 4) {
+            2 -> "$cleaned=="
+            3 -> "$cleaned="
+            else -> cleaned
+        }
+        return Base64.decode(padded).decodeToString()
     }
 
     fun encodeUtf8(plainText: String): String =

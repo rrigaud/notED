@@ -261,23 +261,10 @@ struct EvolutionChartView: View {
                        let active = activeGrade,
                        active.stepIndex >= 0, active.stepIndex < points.count {
                         let xPos = Double(active.stepIndex)
-                        let curveAvg = points[active.stepIndex].average
                         let nearTop = active.valueOn20 > domain.upperBound - 2.4
                         let pillAlign: Alignment = active.stepIndex == 0
                             ? .leading
                             : (active.stepIndex == points.count - 1 ? .trailing : .center)
-
-                        // Petit repère discret sur la courbe de moyenne à cette date
-                        PointMark(
-                            x: .value("Étape", xPos),
-                            y: .value("Élève", curveAvg)
-                        )
-                        .symbol {
-                            Circle()
-                                .fill(p.cardFill)
-                                .overlay(Circle().stroke(highlight, lineWidth: 1.6))
-                                .frame(width: 7, height: 7)
-                        }
 
                         // Point principal à la hauteur exacte de la note obtenue
                         PointMark(

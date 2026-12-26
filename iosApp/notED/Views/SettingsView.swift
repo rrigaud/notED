@@ -126,7 +126,7 @@ struct SettingsView: View {
                 .tint(p.accent)
             Divider().overlay(p.cardBorder)
             VStack(alignment: .leading, spacing: 8) {
-                Text("Affichage du bouton de chaque matière")
+                Text("Affichage du filtre des Matières")
                     .font(.subheadline)
                     .foregroundStyle(p.text)
                 HStack(spacing: 2) {

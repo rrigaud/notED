@@ -16,6 +16,11 @@ import app.noted.shared.model.HtmlTextCleaner
 import app.noted.shared.model.LoginData
 import app.noted.shared.model.LoginRequest
 import app.noted.shared.model.LoginResult
+import app.noted.shared.model.MailMessage
+import app.noted.shared.model.MessageAttachment
+import app.noted.shared.model.MessageDetail
+import app.noted.shared.model.MessageFolder
+import app.noted.shared.model.MessagesPayload
 import app.noted.shared.model.NotesPayloadDto
 import app.noted.shared.model.NotesRequest
 import app.noted.shared.model.RawApiEnvelope
@@ -28,6 +33,7 @@ import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
+import io.ktor.client.statement.readRawBytes
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.Parameters
@@ -182,6 +188,7 @@ class EcoleDirecteApi(
                         .ifBlank { primary.identifiant }
                     LoginResult.Authenticated(
                         token = envelope.token.ifBlank { response.headers["X-Token"].orEmpty() },
+                        accountId = primary.id,
                         accountType = primary.typeCompte,
                         accountName = accountName,
                         students = students,
@@ -470,6 +477,281 @@ class EcoleDirecteApi(
         }.getOrNull()
         println("[notED API] homework PUT id=$homeworkId done=$isDone HTTP=${response.status.value} code=${envelope?.code} msg='${envelope?.message.orEmpty()}'")
         return envelope?.code == 200
+    }
+
+    /**
+     * Récupère la messagerie (boîte de réception, envoyés, brouillons, archivés ou classeur perso).
+     * Ne journalise que des métadonnées anonymisées (HTTP, code, compteurs, noms de clés).
+     */
+    suspend fun fetchMessages(
+        token: String,
+        accountId: Long,
+        isFamilyAccount: Boolean,
+        folderType: String = "received",
+        folderId: Long = 0L,
+        itemsPerPage: Int = 100,
+    ): MessagesPayload {
+        val response = postFormResponse(
+            url = EcoleDirecteEndpoints.messagesUrl(
+                accountId = accountId,
+                isFamilyAccount = isFamilyAccount,
+                folderType = folderType,
+                folderId = folderId,
+                itemsPerPage = itemsPerPage,
+            ),
+            dataJson = """{"anneeMessages":""}""",
+            token = token,
+            includeGtk = false,
+        )
+        val rawBody = response.bodyAsText()
+        val envelope = json.decodeFromString(RawApiEnvelope.serializer(), rawBody)
+        if (envelope.code != 200) {
+            throw EcoleDirecteApiException(
+                code = envelope.code,
+                message = mapErrorMessage(envelope.code, envelope.message),
+            )
+        }
+        val dataObj = envelope.data as? JsonObject ?: return MessagesPayload(
+            folderType = folderType,
+            folderId = folderId,
+        )
+
+        val observedKeys = linkedSetOf<String>()
+        observedKeys.addAll(dataObj.keys.map { "data.$it" })
+
+        val folders = parseMessageFolders(dataObj["classeurs"] as? JsonArray, observedKeys)
+
+        val messagesObj = dataObj["messages"] as? JsonObject
+        if (messagesObj != null) {
+            observedKeys.addAll(messagesObj.keys.map { "messages.$it" })
+        }
+
+        val targetArray = when {
+            messagesObj == null -> null
+            folderId > 0L -> (messagesObj[folderType] as? JsonArray)
+                ?.takeIf { it.isNotEmpty() }
+                ?: (messagesObj["received"] as? JsonArray)
+                ?: (messagesObj["all"] as? JsonArray)
+            else -> (messagesObj[folderType] as? JsonArray)
+        }
+
+        val parsedMessages = targetArray?.mapNotNull { el ->
+            val obj = el as? JsonObject ?: return@mapNotNull null
+            observedKeys.addAll(obj.keys.map { "msg.$it" })
+
+            val fromObj = obj["from"] as? JsonObject
+            if (fromObj != null) {
+                observedKeys.addAll(fromObj.keys.map { "from.$it" })
+            }
+            val toArr = obj["to"] as? JsonArray
+            val firstToObj = toArr?.firstOrNull() as? JsonObject
+            if (firstToObj != null) {
+                observedKeys.addAll(firstToObj.keys.map { "to.$it" })
+            }
+
+            val filesArr = obj["files"] as? JsonArray
+            val attachments = filesArr?.mapNotNull { fEl ->
+                val fObj = fEl as? JsonObject ?: return@mapNotNull null
+                observedKeys.addAll(fObj.keys.map { "file.$it" })
+                MessageAttachment(
+                    id = fObj.long("id") ?: 0L,
+                    libelle = fObj.string("libelle").ifBlank { fObj.string("name") },
+                    type = fObj.string("type"),
+                    taille = fObj.long("taille") ?: 0L,
+                )
+            }.orEmpty()
+
+            val contactObj = if (folderType == "sent" && firstToObj != null) firstToObj else fromObj
+            val senderName = if (folderType == "sent" && toArr != null && toArr.size > 1) {
+                val names = toArr.mapNotNull { (it as? JsonObject)?.let(::buildSenderName)?.takeIf(String::isNotBlank) }
+                if (names.isNotEmpty()) names.joinToString(", ") else buildSenderName(contactObj)
+            } else {
+                buildSenderName(contactObj)
+            }
+            val msgId = obj.long("id") ?: return@mapNotNull null
+            val inlineContent = HtmlTextCleaner.decodeBase64Html(obj.string("content"))
+
+            MailMessage(
+                id = msgId,
+                subject = obj.string("subject").ifBlank { "(Sans objet)" },
+                date = obj.string("date"),
+                isRead = obj.boolean("read") ?: true,
+                isAnswered = obj.boolean("answered") ?: false,
+                isTransferred = obj.boolean("transferred") ?: false,
+                senderName = senderName,
+                senderRole = contactObj?.string("role").orEmpty(),
+                senderFunction = contactObj?.string("fonctionPersonnel").orEmpty(),
+                senderId = contactObj?.long("id") ?: 0L,
+                folderType = folderType,
+                folderId = obj.long("idClasseur") ?: folderId,
+                contentText = inlineContent,
+                attachments = attachments,
+            )
+        }.orEmpty()
+
+        val paginationObj = dataObj["pagination"] as? JsonObject
+        if (paginationObj != null) {
+            observedKeys.addAll(paginationObj.keys.map { "pagination.$it" })
+        }
+        val unreadCount = paginationObj?.long("messagesRecusNotReadCount")?.toInt()
+            ?: parsedMessages.count { !it.isRead }
+
+        val maxInlineRawLen = targetArray?.maxOfOrNull { el ->
+            (el as? JsonObject)?.string("content")?.length ?: 0
+        } ?: 0
+        println("[notED API] messages type=$folderType classeur=$folderId family=$isFamilyAccount HTTP=${response.status.value} code=${envelope.code} count=${parsedMessages.size} folders=${folders.size} unread=$unreadCount maxInlineRawLen=$maxInlineRawLen keys=${observedKeys.sorted()}")
+
+        return MessagesPayload(
+            folderType = folderType,
+            folderId = folderId,
+            messages = parsedMessages,
+            folders = folders,
+            unreadCount = unreadCount,
+            rawDetailKeys = observedKeys.sorted(),
+        )
+    }
+
+    /**
+     * Récupère le contenu détaillé d'un message (`messages/{id}.awp?verbe=get&mode=destinataire|expediteur`).
+     * Ne journalise que des métadonnées anonymisées (HTTP, code, taille texte, noms de clés).
+     */
+    suspend fun fetchMessageDetail(
+        token: String,
+        accountId: Long,
+        isFamilyAccount: Boolean,
+        messageId: Long,
+        isSentFolder: Boolean = false,
+    ): MessageDetail {
+        val mode = if (isSentFolder) "expediteur" else "destinataire"
+        val response = postFormResponse(
+            url = EcoleDirecteEndpoints.messageDetailUrl(
+                accountId = accountId,
+                isFamilyAccount = isFamilyAccount,
+                messageId = messageId,
+                mode = mode,
+            ),
+            dataJson = """{"anneeMessages":""}""",
+            token = token,
+            includeGtk = false,
+        )
+        val rawBody = response.bodyAsText()
+        val envelope = json.decodeFromString(RawApiEnvelope.serializer(), rawBody)
+        if (envelope.code != 200) {
+            println("[notED API] message detail FAILED mode=$mode HTTP=${response.status.value} code=${envelope.code} msg='${envelope.message}'")
+            throw EcoleDirecteApiException(
+                code = envelope.code,
+                message = mapErrorMessage(envelope.code, envelope.message),
+            )
+        }
+        val dataObj = envelope.data as? JsonObject ?: run {
+            println("[notED API] message detail EMPTY-DATA mode=$mode HTTP=${response.status.value} code=${envelope.code}")
+            return MessageDetail(id = messageId)
+        }
+        val observedKeys = linkedSetOf<String>()
+        observedKeys.addAll(dataObj.keys.map { "data.$it" })
+
+        val nestedMsgObj = dataObj["message"] as? JsonObject
+        if (nestedMsgObj != null) {
+            observedKeys.addAll(nestedMsgObj.keys.map { "message.$it" })
+        }
+
+        val rawContent = dataObj.string("content")
+            .ifBlank { nestedMsgObj?.string("content").orEmpty() }
+        val decodedText = HtmlTextCleaner.decodeBase64Html(rawContent)
+
+        val filesArr = (dataObj["files"] as? JsonArray)
+            ?: (nestedMsgObj?.get("files") as? JsonArray)
+        val attachments = filesArr?.mapNotNull { fEl ->
+            val fObj = fEl as? JsonObject ?: return@mapNotNull null
+            observedKeys.addAll(fObj.keys.map { "file.$it" })
+            MessageAttachment(
+                id = fObj.long("id") ?: 0L,
+                libelle = fObj.string("libelle").ifBlank { fObj.string("name") },
+                type = fObj.string("type"),
+                taille = fObj.long("taille") ?: 0L,
+            )
+        }.orEmpty()
+
+        val startsWithHtml = rawContent.trimStart().startsWith("<")
+        val hasNewline = rawContent.contains('\n') || rawContent.contains('\r')
+        println("[notED API] message detail mode=$mode HTTP=${response.status.value} code=${envelope.code} rawLen=${rawContent.length} decodedLen=${decodedText.length} html=$startsWithHtml nl=$hasNewline files=${attachments.size} keys=${observedKeys.sorted()}")
+
+        return MessageDetail(
+            id = messageId,
+            contentText = decodedText,
+            isRead = dataObj.boolean("read") ?: true,
+            attachments = attachments,
+        )
+    }
+
+    /**
+     * Télécharge les octets d'une pièce jointe (Messages `PIECE_JOINTE` ou Cahier de textes `FICHIER_CDT`).
+     * Renvoie `null` si EcoleDirecte refuse ou renvoie une erreur JSON au lieu d'un fichier binaire.
+     */
+    suspend fun downloadAttachment(
+        token: String,
+        fileId: Long,
+        fileType: String,
+        anneeMessages: String = "",
+    ): ByteArray? {
+        val formBody = Parameters.build {
+            append("token", token)
+            append("fichierId", fileId.toString())
+            append("leTypeDeFichier", fileType)
+            if (anneeMessages.isNotBlank()) {
+                append("anneeMessages", anneeMessages)
+            }
+        }.formUrlEncode()
+
+        val response = httpClient.post(EcoleDirecteEndpoints.DOWNLOAD_URL) {
+            header(HttpHeaders.UserAgent, userAgent)
+            header(HttpHeaders.Accept, "*/*")
+            header(HttpHeaders.Origin, "https://www.ecoledirecte.com")
+            header(HttpHeaders.Referrer, "https://www.ecoledirecte.com/")
+            header("X-Token", token)
+            contentType(ContentType.Application.FormUrlEncoded)
+            setBody(formBody)
+        }
+
+        val bytes = response.readRawBytes()
+        val ctype = response.headers[HttpHeaders.ContentType].orEmpty()
+        val looksLikeJson = ctype.contains("application/json", ignoreCase = true) ||
+            (bytes.isNotEmpty() && bytes.first() == '{'.code.toByte())
+        val looksLikeHtml = ctype.contains("text/html", ignoreCase = true)
+
+        println("[notED API] download type=$fileType HTTP=${response.status.value} ctype='$ctype' bytes=${bytes.size} json=$looksLikeJson html=$looksLikeHtml")
+
+        if (response.status.value !in 200..299 || bytes.isEmpty() || looksLikeJson || looksLikeHtml) {
+            return null
+        }
+        return bytes
+    }
+
+    private fun parseMessageFolders(
+        array: JsonArray?,
+        observedKeys: MutableSet<String>,
+    ): List<MessageFolder> {
+        if (array == null) return emptyList()
+        return array.mapNotNull { el ->
+            val obj = el as? JsonObject ?: return@mapNotNull null
+            observedKeys.addAll(obj.keys.map { "classeur.$it" })
+            val id = obj.long("id") ?: return@mapNotNull null
+            val name = obj.string("libelle").trim()
+            if (name.isEmpty()) return@mapNotNull null
+            MessageFolder(id = id, name = name, type = "custom")
+        }
+    }
+
+    private fun buildSenderName(fromObj: JsonObject?): String {
+        if (fromObj == null) return ""
+        val explicit = fromObj.string("name").trim()
+        if (explicit.isNotEmpty()) return explicit
+        return listOf(
+            fromObj.string("civilite"),
+            fromObj.string("prenom"),
+            fromObj.string("particule"),
+            fromObj.string("nom"),
+        ).filter { it.isNotBlank() }.joinToString(" ").trim()
     }
 
     private fun parseHomeworkDocuments(array: JsonArray?): List<HomeworkDocument> {

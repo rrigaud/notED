@@ -72,6 +72,12 @@ struct RootView: View {
                 }
                 .tag(AppTab.notes)
 
+            MessagesView()
+                .tabItem {
+                    Label("Messages", systemImage: "envelope.fill")
+                }
+                .tag(AppTab.messages)
+
             SimulatorView()
                 .tabItem {
                     Label("Et si…", systemImage: "plus.forwardslash.minus")

@@ -118,6 +118,7 @@ data class StudentSummary(
  */
 @Serializable
 data class StoredSession(
+    val accountId: Long = 0L,
     val accountType: String,
     val accountName: String = "",
     val students: List<StudentSummary> = emptyList(),
@@ -133,6 +134,7 @@ data class StoredSession(
 sealed interface LoginResult {
     data class Authenticated(
         val token: String,
+        val accountId: Long = 0L,
         val accountType: String,
         val accountName: String = "",
         val students: List<StudentSummary>,
