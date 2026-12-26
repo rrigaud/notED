@@ -118,6 +118,7 @@ struct BugReportSheetView: View {
 
     let context: String
     var errorMessage: String? = nil
+    var isEmbedded: Bool = false
 
     @State private var userNote = ""
     @State private var showPreview = false
@@ -139,11 +140,38 @@ struct BugReportSheetView: View {
 
     var body: some View {
         let theme = appState.activeTheme
+
+        if isEmbedded {
+            formScrollContent(theme: theme)
+                .background {
+                    ThemeBackgroundView(theme: theme)
+                }
+                .navigationTitle("Signaler un problème")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar(.visible, for: .navigationBar)
+        } else {
+            NavigationStack {
+                formScrollContent(theme: theme)
+                    .background {
+                        ThemeBackgroundView(theme: theme)
+                    }
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Fermer") { dismiss() }
+                        }
+                    }
+            }
+            .preferredColorScheme(theme.preferredColorScheme)
+            .modifier(OptionalThemeFontModifier(font: theme.uiBaseFont))
+            .presentationDragIndicator(.visible)
+        }
+    }
+
+    private func formScrollContent(theme: NotEdThemeID) -> some View {
         let p = theme.palette
         let green = Color(red: 0.086, green: 0.639, blue: 0.290)
 
-        NavigationStack {
-            ScrollView {
+        return ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     VStack(alignment: .leading, spacing: 6) {
                         Label("Signaler un problème", systemImage: "exclamationmark.bubble.fill")
@@ -259,7 +287,7 @@ struct BugReportSheetView: View {
                         Button {
                             dismiss()
                         } label: {
-                            Text("Fermer")
+                            Text(isEmbedded ? "Retour aux réglages" : "Fermer")
                                 .font(theme.uiFont(size: 14, weight: .semibold))
                                 .foregroundStyle(p.text)
                                 .frame(maxWidth: .infinity)
@@ -282,18 +310,6 @@ struct BugReportSheetView: View {
                 }
                 .padding(16)
             }
-            .background {
-                ThemeBackgroundView(theme: theme)
-            }
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Fermer") { dismiss() }
-                }
-            }
-        }
-        .preferredColorScheme(theme.preferredColorScheme)
-        .modifier(OptionalThemeFontModifier(font: theme.uiBaseFont))
-        .presentationDragIndicator(.visible)
     }
 }
 
@@ -302,6 +318,7 @@ struct ReportProblemButton: View {
     @EnvironmentObject private var appState: AppState
     let context: String
     var errorMessage: String? = nil
+    var isEmbedded: Bool = false
 
     @State private var isPresented = false
 

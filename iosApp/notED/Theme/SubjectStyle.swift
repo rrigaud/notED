@@ -97,7 +97,7 @@ enum SubjectIconCatalog {
         .init(key: "eloquence", sfName: "theatermasks", label: "Éloquence"),
         .init(key: "mic", sfName: "mic", label: "Oral"),
         .init(key: "ulis", sfName: "heart.text.square", label: "ULIS / AP"),
-        .init(key: "orientation", sfName: "compass.drawing", label: "Orientation"),
+        .init(key: "orientation", sfName: "safari", label: "Orientation"),
         .init(key: "schoollife", sfName: "checklist", label: "Vie scolaire"),
         .init(key: "business", sfName: "briefcase", label: "Gestion"),
         .init(key: "engineering", sfName: "cpu", label: "Ingénierie"),

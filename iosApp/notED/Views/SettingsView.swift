@@ -4,16 +4,19 @@ import NotEdShared
 struct SettingsView: View {
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var storeKit: StoreKitManager
-    @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.dismiss) private var dismiss
     var isModal: Bool = false
-    @State private var showAdvanced = false
-    @State private var isBugReportPresented = false
-    @State private var stylePickerSubject: ComputedSubject?
+
+    private var visiblePeriodsSummary: String {
+        let labels = appState.allPeriodOptions
+            .filter { appState.isPeriodVisible($0.code) }
+            .map { $0.shortLabel.isEmpty ? $0.fullLabel : $0.shortLabel }
+        return labels.isEmpty ? "Aucune" : labels.joined(separator: ", ")
+    }
 
     var body: some View {
         let theme = appState.activeTheme
-        let isWide = sizeClass == .regular
+        let p = theme.palette
 
         NavigationStack {
             VStack(spacing: 0) {
@@ -21,16 +24,16 @@ struct SettingsView: View {
                     HStack {
                         Text("Réglages")
                             .font(theme.uiFont(size: 20, weight: .bold))
-                            .foregroundStyle(theme.palette.text)
+                            .foregroundStyle(p.text)
                         Spacer()
                         Button("OK") {
                             dismiss()
                         }
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(theme.palette.onAccent)
+                        .font(theme.uiFont(size: 14, weight: .bold))
+                        .foregroundStyle(p.onAccent)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 7)
-                        .background(Capsule().fill(theme.palette.accent))
+                        .background(Capsule().fill(p.accent))
                     }
                     .padding(.horizontal, 16)
                     .padding(.top, 18)
@@ -40,52 +43,24 @@ struct SettingsView: View {
                 }
 
                 ScrollView {
-                    Group {
-                        if isWide {
-                            HStack(alignment: .top, spacing: 16) {
-                                VStack(spacing: 14) {
-                                    if !appState.allPeriodOptions.isEmpty {
-                                        periodsCard(theme: theme)
-                                    }
-                                    if !appState.sortedSubjects.isEmpty {
-                                        subjectsCard(theme: theme)
-                                    }
-                                }
-                                VStack(spacing: 14) {
-                                    displayCard(theme: theme)
-                                    themeCard(theme: theme)
-                                    advancedSection(theme: theme)
-                                    if StoreKitManager.paywallEnabled && storeKit.isProUnlocked {
-                                        activeProCard(theme: theme)
-                                    }
-                                    bugReportCard(theme: theme)
-                                }
-                            }
-                        } else {
-                            VStack(spacing: 14) {
-                                if !appState.allPeriodOptions.isEmpty {
-                                    periodsCard(theme: theme)
-                                }
-                                if !appState.sortedSubjects.isEmpty {
-                                    subjectsCard(theme: theme)
-                                }
-                                displayCard(theme: theme)
-                                themeCard(theme: theme)
-                                advancedSection(theme: theme)
-                                if StoreKitManager.paywallEnabled && storeKit.isProUnlocked {
-                                    activeProCard(theme: theme)
-                                }
-                                bugReportCard(theme: theme)
-                            }
+                    VStack(spacing: 14) {
+                        displayCard(theme: theme)
+
+                        navigationMenuCard(theme: theme)
+
+                        if StoreKitManager.paywallEnabled && storeKit.isProUnlocked {
+                            activeProCard(theme: theme)
                         }
                     }
+                    .frame(maxWidth: 680)
+                    .frame(maxWidth: .infinity)
                     .padding(.horizontal, 16)
                     .padding(.bottom, 24)
                 }
 
                 if !storeKit.isProUnlocked {
                     VStack(spacing: 0) {
-                        Divider().overlay(theme.palette.cardBorder)
+                        Divider().overlay(p.cardBorder)
                         ProFloatingBanner(
                             theme: theme,
                             priceLabel: storeKit.product?.displayPrice ?? "0,99 €",
@@ -103,25 +78,8 @@ struct SettingsView: View {
                 ThemeBackgroundView(theme: theme)
             }
             .toolbar(.hidden, for: .navigationBar)
-            .sheet(isPresented: $isBugReportPresented) {
-                BugReportSheetView(context: "settings")
-                    .environmentObject(appState)
-            }
-            .sheet(item: Binding(
-                get: { stylePickerSubject.map(IdentifiableSubjectBox.init) },
-                set: { stylePickerSubject = $0?.subject }
-            )) { box in
-                SubjectStylePickerSheet(
-                    appState: appState,
-                    subject: box.subject,
-                    theme: theme
-                ) {
-                    stylePickerSubject = nil
-                }
-                .presentationDetents([.fraction(0.68), .large])
-                .presentationDragIndicator(.visible)
-            }
         }
+        .tint(p.accent)
     }
 
     private func displayCard(theme: NotEdThemeID) -> some View {
@@ -129,12 +87,13 @@ struct SettingsView: View {
         return VStack(alignment: .leading, spacing: 10) {
             NotEdSectionTitle(title: "AFFICHAGE", theme: theme)
             Toggle("Afficher les notes non comptées", isOn: $appState.showNonSignificant)
-                .font(.subheadline)
+                .font(theme.uiFont(size: 15))
+                .foregroundStyle(p.text)
                 .tint(p.accent)
             Divider().overlay(p.cardBorder)
             VStack(alignment: .leading, spacing: 8) {
                 Text("Affichage du filtre des Matières")
-                    .font(.subheadline)
+                    .font(theme.uiFont(size: 15))
                     .foregroundStyle(p.text)
                 Picker("Affichage du filtre des Matières", selection: $appState.subjectPillMode) {
                     ForEach(SubjectPillDisplayMode.allCases) { mode in
@@ -147,7 +106,7 @@ struct SettingsView: View {
             Divider().overlay(p.cardBorder)
             VStack(alignment: .leading, spacing: 8) {
                 Text("Semaines A / B (emploi du temps)")
-                    .font(.subheadline)
+                    .font(theme.uiFont(size: 15))
                     .foregroundStyle(p.text)
                 Picker("Semaines A / B", selection: $appState.edtWeekParityMode) {
                     ForEach(EdtWeekParityMode.allCases) { mode in
@@ -162,235 +121,137 @@ struct SettingsView: View {
         .notEdCard(theme: theme)
     }
 
-    private func subjectsCard(theme: NotEdThemeID) -> some View {
+    private func navigationMenuCard(theme: NotEdThemeID) -> some View {
         let p = theme.palette
-        let subjects = appState.sortedSubjects
-        return VStack(alignment: .leading, spacing: 10) {
-            NotEdSectionTitle(title: "MATIÈRES", theme: theme)
+        let subjectsCount = appState.sortedSubjects.count
 
-            HStack(spacing: 8) {
-                Button {
-                    withAnimation(.snappy(duration: 0.2)) {
-                        appState.sortSubjectsAlphabetically()
-                    }
+        return VStack(spacing: 0) {
+            NavigationLink {
+                SettingsThemeSubpage()
+                    .environmentObject(appState)
+                    .environmentObject(storeKit)
+            } label: {
+                settingsNavRow(
+                    icon: "paintpalette.fill",
+                    title: "Thème",
+                    subtitle: theme.displayName,
+                    theme: theme
+                ) {
+                    Circle()
+                        .fill(theme.swatchGradient)
+                        .frame(width: 22, height: 22)
+                        .overlay(Circle().stroke(Color.primary.opacity(0.14), lineWidth: 1))
+                }
+            }
+            .buttonStyle(.plain)
+
+            if subjectsCount > 0 {
+                Divider().overlay(p.cardBorder).padding(.leading, 54)
+
+                NavigationLink {
+                    SettingsSubjectsSubpage()
+                        .environmentObject(appState)
                 } label: {
-                    Text("Trier A-Z")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(p.text)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 7)
-                        .background(Capsule().fill(p.barTrack.opacity(0.65)))
-                        .overlay(Capsule().stroke(p.cardBorder, lineWidth: 1))
+                    settingsNavRow(
+                        icon: "books.vertical.fill",
+                        title: "Matières",
+                        subtitle: "\(subjectsCount) matières · Ordre, icônes et couleurs",
+                        theme: theme
+                    ) { EmptyView() }
                 }
                 .buttonStyle(.plain)
+            }
 
-                Button {
-                    withAnimation(.snappy(duration: 0.2)) {
-                        appState.sortSubjectsByCoefficientDescending()
-                    }
+            if !appState.allPeriodOptions.isEmpty {
+                Divider().overlay(p.cardBorder).padding(.leading, 54)
+
+                NavigationLink {
+                    SettingsPeriodsSubpage()
+                        .environmentObject(appState)
                 } label: {
-                    Text("Trier par coefficient")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(p.text)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 7)
-                        .background(Capsule().fill(p.barTrack.opacity(0.65)))
-                        .overlay(Capsule().stroke(p.cardBorder, lineWidth: 1))
+                    settingsNavRow(
+                        icon: "calendar",
+                        title: "Périodes",
+                        subtitle: visiblePeriodsSummary,
+                        theme: theme
+                    ) { EmptyView() }
                 }
                 .buttonStyle(.plain)
             }
 
-            ForEach(Array(subjects.enumerated()), id: \.element.code) { index, subject in
-                if index > 0 {
-                    Divider().overlay(p.cardBorder)
-                }
-                let icon = appState.subjectIcon(for: subject)
-                let subjectColor = appState.subjectColor(for: subject)
+            Divider().overlay(p.cardBorder).padding(.leading, 54)
 
-                HStack(spacing: 10) {
-                    // Pastille unique : couleur + icône (ouvre le sélecteur combiné en direct)
-                    Button {
-                        stylePickerSubject = subject
-                    } label: {
-                        SubjectIconGlyph(icon: icon, size: 14)
-                            .foregroundStyle(.white)
-                            .frame(width: 34, height: 34)
-                            .background(Circle().fill(subjectColor.color))
-                            .overlay(
-                                Circle()
-                                    .stroke(Color.primary.opacity(0.12), lineWidth: 1)
-                            )
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Personnaliser l'icône et la couleur de \(subject.name)")
-
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(subject.name)
-                            .font(.subheadline)
-                            .foregroundStyle(p.text)
-                            .lineLimit(1)
-                        Text("coef \(NumberFormatters.coef(subject.coefficient))")
-                            .font(.system(size: 11))
-                            .foregroundStyle(p.muted)
-                    }
-
-                    Spacer(minLength: 4)
-
-                    HStack(spacing: 4) {
-                        Button {
-                            withAnimation(.snappy(duration: 0.2)) {
-                                appState.moveSubject(code: subject.code, direction: -1)
-                            }
-                        } label: {
-                            Image(systemName: "arrow.up")
-                                .font(.system(size: 12, weight: .bold))
-                                .foregroundStyle(index == 0 ? p.muted.opacity(0.35) : p.text)
-                                .frame(width: 28, height: 28)
-                                .background(Circle().fill(p.barTrack.opacity(0.6)))
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(index == 0)
-
-                        Button {
-                            withAnimation(.snappy(duration: 0.2)) {
-                                appState.moveSubject(code: subject.code, direction: 1)
-                            }
-                        } label: {
-                            Image(systemName: "arrow.down")
-                                .font(.system(size: 12, weight: .bold))
-                                .foregroundStyle(index == subjects.count - 1 ? p.muted.opacity(0.35) : p.text)
-                                .frame(width: 28, height: 28)
-                                .background(Circle().fill(p.barTrack.opacity(0.6)))
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(index == subjects.count - 1)
-                    }
-                }
+            NavigationLink {
+                SettingsAdvancedSubpage()
+                    .environmentObject(appState)
+                    .environmentObject(storeKit)
+            } label: {
+                settingsNavRow(
+                    icon: "gearshape.fill",
+                    title: "Réglages avancés",
+                    subtitle: "Compte, export et déconnexion",
+                    theme: theme
+                ) { EmptyView() }
             }
+            .buttonStyle(.plain)
+
+            Divider().overlay(p.cardBorder).padding(.leading, 54)
+
+            NavigationLink {
+                BugReportSheetView(context: "settings", isEmbedded: true)
+                    .environmentObject(appState)
+            } label: {
+                settingsNavRow(
+                    icon: "exclamationmark.bubble.fill",
+                    title: "Signaler un problème",
+                    subtitle: "Envoi rapide en 1 clic, 100 % anonymisé",
+                    theme: theme
+                ) { EmptyView() }
+            }
+            .buttonStyle(.plain)
         }
-        .padding(14)
         .notEdCard(theme: theme)
     }
 
-    private func periodsCard(theme: NotEdThemeID) -> some View {
+    private func settingsNavRow<Trailing: View>(
+        icon: String,
+        title: String,
+        subtitle: String,
+        theme: NotEdThemeID,
+        @ViewBuilder trailing: () -> Trailing
+    ) -> some View {
         let p = theme.palette
-        let visibleCount = appState.periodOptions.count
-        return VStack(alignment: .leading, spacing: 10) {
-            NotEdSectionTitle(title: "PÉRIODES", theme: theme)
+        return HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(p.text)
+                .frame(width: 30, height: 30)
+                .background(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(p.barTrack.opacity(0.9))
+                )
 
-            ForEach(Array(appState.allPeriodOptions.enumerated()), id: \.element.id) { index, option in
-                if index > 0 {
-                    Divider().overlay(p.cardBorder)
-                }
-                let isOn = appState.isPeriodVisible(option.code)
-                let isLastVisible = isOn && visibleCount <= 1
-                Toggle(isOn: Binding(
-                    get: { isOn },
-                    set: { appState.setPeriodVisible(option.code, visible: $0) }
-                )) {
-                    (Text(option.fullLabel).foregroundStyle(p.text)
-                     + (option.shortLabel != option.fullLabel && option.code != AverageCalculator.shared.ANNUAL_PERIOD_CODE
-                        ? Text(" (\(option.shortLabel))").foregroundStyle(p.muted)
-                        : Text("")))
-                        .font(.subheadline)
-                        .lineLimit(1)
-                }
-                .tint(p.accent)
-                .disabled(isLastVisible)
-            }
-        }
-        .padding(14)
-        .notEdCard(theme: theme)
-    }
-
-    private func themeCard(theme: NotEdThemeID) -> some View {
-        let p = theme.palette
-        return VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                NotEdSectionTitle(title: "THÈME", theme: theme)
-                Spacer()
-                if !storeKit.isProUnlocked {
-                    Text("Aperçu 20s gratuit")
-                        .font(.caption2)
-                        .foregroundStyle(p.muted)
-                }
-            }
-
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                ForEach(NotEdThemeID.allCases) { item in
-                    let isSelected = appState.activeTheme == item
-                    Button {
-                        appState.selectTheme(item, isProUnlocked: storeKit.isProUnlocked)
-                    } label: {
-                        VStack(alignment: .leading, spacing: 6) {
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .fill(item.swatchGradient)
-                                .frame(height: 44)
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                        .stroke(Color.primary.opacity(0.08), lineWidth: 1)
-                                )
-                            HStack {
-                                Text(item.displayName)
-                                    .font(.system(size: 12, weight: .semibold))
-                                    .foregroundStyle(p.text)
-                                    .lineLimit(1)
-                                Spacer()
-                                if item.isPro && !storeKit.isProUnlocked {
-                                    Text("★")
-                                        .font(.caption)
-                                        .foregroundStyle(p.accent)
-                                } else if isSelected {
-                                    Image(systemName: "checkmark")
-                                        .font(.caption.bold())
-                                        .foregroundStyle(p.accent)
-                                }
-                            }
-                        }
-                        .padding(8)
-                        .background(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .fill(p.barTrack.opacity(0.35))
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .stroke(isSelected ? p.accent : p.cardBorder, lineWidth: isSelected ? 2 : 1)
-                        )
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-        }
-        .padding(14)
-        .notEdCard(theme: theme)
-    }
-
-    private func bugReportCard(theme: NotEdThemeID) -> some View {
-        let p = theme.palette
-        return Button {
-            isBugReportPresented = true
-        } label: {
-            HStack(spacing: 10) {
-                Image(systemName: "exclamationmark.bubble")
-                    .font(.system(size: 16, weight: .semibold))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(theme.uiFont(size: 15, weight: .semibold))
+                    .foregroundStyle(p.text)
+                Text(subtitle)
+                    .font(theme.uiFont(size: 12))
                     .foregroundStyle(p.muted)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Signaler un problème")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(p.text)
-                    Text("Envoi rapide en 1 clic, 100 % anonymisé")
-                        .font(.caption)
-                        .foregroundStyle(p.muted)
-                }
-                Spacer()
-                Image(systemName: "chevron.right")
-                    .font(.caption.bold())
-                    .foregroundStyle(p.muted)
+                    .lineLimit(1)
             }
-            .padding(14)
-            .notEdCard(theme: theme)
+
+            Spacer(minLength: 6)
+
+            trailing()
+
+            Image(systemName: "chevron.right")
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(p.muted.opacity(0.75))
         }
-        .buttonStyle(.plain)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .contentShape(Rectangle())
     }
 
     private func activeProCard(theme: NotEdThemeID) -> some View {
@@ -398,29 +259,29 @@ struct SettingsView: View {
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("★ Pack Pro actif")
-                    .font(.subheadline.bold())
+                    .font(theme.uiFont(size: 15, weight: .bold))
                     .foregroundStyle(p.text)
                 Spacer()
                 Text("\(storeKit.product?.displayPrice ?? "0,99 €") · À vie")
-                    .font(.caption2.bold())
+                    .font(theme.uiFont(size: 11, weight: .bold))
                     .foregroundStyle(p.accent)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
                     .background(Capsule().fill(p.accentSoft))
             }
             Text("Simulateur, objectifs et thèmes créatifs débloqués sur ton compte Apple.")
-                .font(.caption)
+                .font(theme.uiFont(size: 12))
                 .foregroundStyle(p.muted)
             Divider().overlay(p.cardBorder)
             HStack {
                 Text("Restaurer sur un nouvel appareil")
-                    .font(.caption)
+                    .font(theme.uiFont(size: 12))
                     .foregroundStyle(p.muted)
                 Spacer()
                 Button("Restaurer") {
                     Task { await storeKit.restorePurchases() }
                 }
-                .font(.caption.bold())
+                .font(theme.uiFont(size: 12, weight: .bold))
                 .foregroundStyle(p.accent)
             }
         }
@@ -431,33 +292,316 @@ struct SettingsView: View {
                 .stroke(p.accent.opacity(0.6), lineWidth: 1.2)
         )
     }
+}
 
-    private func advancedSection(theme: NotEdThemeID) -> some View {
+// MARK: - Sous-page Thème
+
+private struct SettingsThemeSubpage: View {
+    @EnvironmentObject private var appState: AppState
+    @EnvironmentObject private var storeKit: StoreKitManager
+
+    var body: some View {
+        let theme = appState.activeTheme
         let p = theme.palette
-        return VStack(spacing: 12) {
-            Button {
-                withAnimation(.snappy(duration: 0.22)) {
-                    showAdvanced.toggle()
-                }
-            } label: {
+
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    Text("Réglages avancés")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(p.text)
+                    NotEdSectionTitle(title: "CHOIX DU THÈME", theme: theme)
                     Spacer()
-                    Image(systemName: showAdvanced ? "chevron.up" : "chevron.down")
-                        .font(.caption.bold())
-                        .foregroundStyle(p.muted)
+                    if !storeKit.isProUnlocked {
+                        Text("Aperçu 20s gratuit")
+                            .font(theme.uiFont(size: 11))
+                            .foregroundStyle(p.muted)
+                    }
                 }
-                .padding(14)
+
+                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                    ForEach(NotEdThemeID.allCases) { item in
+                        let isSelected = appState.activeTheme == item
+                        Button {
+                            appState.selectTheme(item, isProUnlocked: storeKit.isProUnlocked)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 6) {
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .fill(item.swatchGradient)
+                                    .frame(height: 48)
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                            .stroke(Color.primary.opacity(0.08), lineWidth: 1)
+                                    )
+                                HStack {
+                                    Text(item.displayName)
+                                        .font(theme.uiFont(size: 13, weight: .semibold))
+                                        .foregroundStyle(p.text)
+                                        .lineLimit(1)
+                                    Spacer()
+                                    if item.isPro && !storeKit.isProUnlocked {
+                                        Text("★")
+                                            .font(theme.uiFont(size: 12))
+                                            .foregroundStyle(p.accent)
+                                    } else if isSelected {
+                                        Image(systemName: "checkmark")
+                                            .font(.caption.bold())
+                                            .foregroundStyle(p.accent)
+                                    }
+                                }
+                            }
+                            .padding(8)
+                            .background(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .fill(p.barTrack.opacity(0.35))
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .stroke(isSelected ? p.accent : p.cardBorder, lineWidth: isSelected ? 2 : 1)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .padding(14)
+            .notEdCard(theme: theme)
+            .frame(maxWidth: 680)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+        }
+        .background { ThemeBackgroundView(theme: theme) }
+        .navigationTitle("Thème")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
+    }
+}
+
+// MARK: - Sous-page Matières
+
+private struct SettingsSubjectsSubpage: View {
+    @EnvironmentObject private var appState: AppState
+    @State private var stylePickerSubject: ComputedSubject?
+
+    var body: some View {
+        let theme = appState.activeTheme
+        let p = theme.palette
+        let subjects = appState.sortedSubjects
+
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Touche une matière ou le crayon pour changer son icône ou sa couleur.")
+                    .font(theme.uiFont(size: 12.5))
+                    .foregroundStyle(p.muted)
+                    .padding(.horizontal, 4)
+
+                HStack(spacing: 8) {
+                    Button {
+                        withAnimation(.snappy(duration: 0.2)) {
+                            appState.sortSubjectsAlphabetically()
+                        }
+                    } label: {
+                        Text("Trier A-Z")
+                            .font(theme.uiFont(size: 12.5, weight: .semibold))
+                            .foregroundStyle(p.text)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 8)
+                            .background(Capsule().fill(p.cardFill))
+                            .overlay(Capsule().stroke(p.cardBorder, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        withAnimation(.snappy(duration: 0.2)) {
+                            appState.sortSubjectsByCoefficientDescending()
+                        }
+                    } label: {
+                        Text("Trier par coefficient")
+                            .font(theme.uiFont(size: 12.5, weight: .semibold))
+                            .foregroundStyle(p.text)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 8)
+                            .background(Capsule().fill(p.cardFill))
+                            .overlay(Capsule().stroke(p.cardBorder, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                VStack(spacing: 0) {
+                    ForEach(Array(subjects.enumerated()), id: \.element.code) { index, subject in
+                        if index > 0 {
+                            Divider().overlay(p.cardBorder)
+                        }
+                        let icon = appState.subjectIcon(for: subject)
+                        let subjectColor = appState.subjectColor(for: subject)
+
+                        HStack(spacing: 10) {
+                            // Toute la zone [icône + nom] ouvre le sélecteur de personnalisation
+                            Button {
+                                stylePickerSubject = subject
+                            } label: {
+                                HStack(spacing: 10) {
+                                    SubjectIconGlyph(icon: icon, size: 14)
+                                        .foregroundStyle(.white)
+                                        .frame(width: 34, height: 34)
+                                        .background(Circle().fill(subjectColor.color))
+                                        .overlay(
+                                            Circle()
+                                                .stroke(Color.primary.opacity(0.12), lineWidth: 1)
+                                        )
+
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(subject.name)
+                                            .font(theme.uiFont(size: 14.5, weight: .medium))
+                                            .foregroundStyle(p.text)
+                                            .lineLimit(1)
+                                        Text("coef \(NumberFormatters.coef(subject.coefficient))")
+                                            .font(theme.uiFont(size: 11.5))
+                                            .foregroundStyle(p.muted)
+                                    }
+
+                                    Spacer(minLength: 4)
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Personnaliser \(subject.name)")
+
+                            // Bouton crayon explicite pour modifier icône & couleur
+                            Button {
+                                stylePickerSubject = subject
+                            } label: {
+                                Image(systemName: "pencil")
+                                    .font(.system(size: 12, weight: .bold))
+                                    .foregroundStyle(p.text)
+                                    .frame(width: 28, height: 28)
+                                    .background(Circle().fill(p.barTrack.opacity(0.75)))
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Modifier \(subject.name)")
+
+                            HStack(spacing: 4) {
+                                Button {
+                                    withAnimation(.snappy(duration: 0.2)) {
+                                        appState.moveSubject(code: subject.code, direction: -1)
+                                    }
+                                } label: {
+                                    Image(systemName: "arrow.up")
+                                        .font(.system(size: 12, weight: .bold))
+                                        .foregroundStyle(index == 0 ? p.muted.opacity(0.35) : p.text)
+                                        .frame(width: 28, height: 28)
+                                        .background(Circle().fill(p.barTrack.opacity(0.6)))
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(index == 0)
+
+                                Button {
+                                    withAnimation(.snappy(duration: 0.2)) {
+                                        appState.moveSubject(code: subject.code, direction: 1)
+                                    }
+                                } label: {
+                                    Image(systemName: "arrow.down")
+                                        .font(.system(size: 12, weight: .bold))
+                                        .foregroundStyle(index == subjects.count - 1 ? p.muted.opacity(0.35) : p.text)
+                                        .frame(width: 28, height: 28)
+                                        .background(Circle().fill(p.barTrack.opacity(0.6)))
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(index == subjects.count - 1)
+                            }
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 10)
+                    }
+                }
                 .notEdCard(theme: theme)
             }
-            .buttonStyle(.plain)
+            .frame(maxWidth: 680)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+        }
+        .background { ThemeBackgroundView(theme: theme) }
+        .navigationTitle("Matières")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
+        .sheet(item: Binding(
+            get: { stylePickerSubject.map(IdentifiableSubjectBox.init) },
+            set: { stylePickerSubject = $0?.subject }
+        )) { box in
+            SubjectStylePickerSheet(
+                appState: appState,
+                subject: box.subject,
+                theme: theme
+            ) {
+                stylePickerSubject = nil
+            }
+            .presentationDetents([.fraction(0.68), .large])
+            .presentationDragIndicator(.visible)
+        }
+    }
+}
 
-            if showAdvanced {
+// MARK: - Sous-page Périodes
+
+private struct SettingsPeriodsSubpage: View {
+    @EnvironmentObject private var appState: AppState
+
+    var body: some View {
+        let theme = appState.activeTheme
+        let p = theme.palette
+        let visibleCount = appState.periodOptions.count
+
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(Array(appState.allPeriodOptions.enumerated()), id: \.element.id) { index, option in
+                    if index > 0 {
+                        Divider().overlay(p.cardBorder)
+                    }
+                    let isOn = appState.isPeriodVisible(option.code)
+                    let isLastVisible = isOn && visibleCount <= 1
+                    Toggle(isOn: Binding(
+                        get: { isOn },
+                        set: { appState.setPeriodVisible(option.code, visible: $0) }
+                    )) {
+                        (Text(option.fullLabel).foregroundStyle(p.text)
+                         + (option.shortLabel != option.fullLabel && option.code != AverageCalculator.shared.ANNUAL_PERIOD_CODE
+                            ? Text(" (\(option.shortLabel))").foregroundStyle(p.muted)
+                            : Text("")))
+                            .font(theme.uiFont(size: 15))
+                            .lineLimit(1)
+                    }
+                    .tint(p.accent)
+                    .disabled(isLastVisible)
+                }
+            }
+            .padding(14)
+            .notEdCard(theme: theme)
+            .frame(maxWidth: 680)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+        }
+        .background { ThemeBackgroundView(theme: theme) }
+        .navigationTitle("Périodes")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
+    }
+}
+
+// MARK: - Sous-page Réglages avancés
+
+private struct SettingsAdvancedSubpage: View {
+    @EnvironmentObject private var appState: AppState
+    @EnvironmentObject private var storeKit: StoreKitManager
+
+    var body: some View {
+        let theme = appState.activeTheme
+        let p = theme.palette
+
+        ScrollView {
+            VStack(spacing: 14) {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("COMPTE & CONNEXION")
-                        .font(.caption.weight(.semibold))
+                        .font(theme.uiFont(size: 12, weight: .semibold))
                         .foregroundStyle(p.muted)
                     HStack(alignment: .center, spacing: 8) {
                         Text("Compte connecté")
@@ -466,13 +610,13 @@ struct SettingsView: View {
                             .fontWeight(.semibold)
                             .multilineTextAlignment(.trailing)
                         Text(appState.isFamilyAccount ? "Parent" : "Élève")
-                            .font(.system(size: 10, weight: .semibold))
+                            .font(theme.uiFont(size: 10, weight: .semibold))
                             .foregroundStyle(p.accent)
                             .padding(.horizontal, 7)
                             .padding(.vertical, 2)
                             .background(Capsule().fill(p.accentSoft))
                     }
-                    .font(.footnote)
+                    .font(theme.uiFont(size: 13.5))
                     if appState.isFamilyAccount && !appState.students.isEmpty {
                         Divider().overlay(p.cardBorder)
                         HStack(alignment: .top, spacing: 8) {
@@ -482,7 +626,7 @@ struct SettingsView: View {
                                 .fontWeight(.semibold)
                                 .multilineTextAlignment(.trailing)
                         }
-                        .font(.footnote)
+                        .font(theme.uiFont(size: 13.5))
                     }
                     Divider().overlay(p.cardBorder)
                     HStack {
@@ -491,7 +635,7 @@ struct SettingsView: View {
                         Text("Keychain chiffré")
                             .foregroundStyle(p.muted)
                     }
-                    .font(.footnote)
+                    .font(theme.uiFont(size: 13.5))
                     Divider().overlay(p.cardBorder)
                     if let synced = appState.lastSyncedAt {
                         HStack {
@@ -500,25 +644,25 @@ struct SettingsView: View {
                             Text(synced, style: .time)
                                 .foregroundStyle(p.muted)
                         }
-                        .font(.footnote)
+                        .font(theme.uiFont(size: 13.5))
                         Divider().overlay(p.cardBorder)
                     }
                     Button("Se déconnecter") {
                         appState.logout()
                     }
-                    .font(.footnote.weight(.semibold))
+                    .font(theme.uiFont(size: 13.5, weight: .semibold))
                     .foregroundStyle(p.accent)
                     if !storeKit.isProUnlocked {
                         Divider().overlay(p.cardBorder)
                         Button("Restaurer mon Pack Pro (déjà acheté)") {
                             Task { await storeKit.restorePurchases() }
                         }
-                        .font(.footnote)
+                        .font(theme.uiFont(size: 13.5))
                         .foregroundStyle(p.text)
                     }
                     if let msg = storeKit.statusMessage {
                         Text(msg)
-                            .font(.caption)
+                            .font(theme.uiFont(size: 12))
                             .foregroundStyle(p.muted)
                     }
                 }
@@ -527,18 +671,18 @@ struct SettingsView: View {
 
                 VStack(alignment: .leading, spacing: 10) {
                     Text("IMPORT / EXPORT")
-                        .font(.caption.weight(.semibold))
+                        .font(theme.uiFont(size: 12, weight: .semibold))
                         .foregroundStyle(p.muted)
                     Button("Exporter le JSON brut anonymisé") {
                         appState.prepareAnonymizedExport()
                     }
-                    .font(.footnote)
+                    .font(theme.uiFont(size: 13.5))
                     .foregroundStyle(p.accent)
 
                     if let json = appState.exportedAnonymizedJson {
                         ShareLink(item: json) {
                             Label("Partager le JSON anonymisé", systemImage: "square.and.arrow.up")
-                                .font(.footnote.weight(.semibold))
+                                .font(theme.uiFont(size: 13.5, weight: .semibold))
                                 .foregroundStyle(p.accent)
                         }
                     }
@@ -547,7 +691,15 @@ struct SettingsView: View {
                 .padding(14)
                 .notEdCard(theme: theme)
             }
+            .frame(maxWidth: 680)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
         }
+        .background { ThemeBackgroundView(theme: theme) }
+        .navigationTitle("Réglages avancés")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
     }
 }
 
