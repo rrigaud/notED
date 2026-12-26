@@ -80,12 +80,6 @@ struct RootView: View {
                 }
                 .badge(appState.unreadMessagesCount)
                 .tag(AppTab.messages)
-
-            SimulatorView()
-                .tabItem {
-                    Label("Et si…", systemImage: "plus.forwardslash.minus")
-                }
-                .tag(AppTab.simulator)
         }
         .tint(p.accent)
         .sheet(isPresented: $appState.isSettingsPresented) {

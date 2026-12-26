@@ -218,103 +218,23 @@ struct NotesView: View {
         theme: NotEdThemeID,
         isDark: Bool
     ) -> some View {
-        let p = theme.palette
-        let subjectsWithAvg = appState.sortedSubjects.filter { $0.average != nil }
-
-        return ZStack {
-            Rectangle()
-                .fill(.ultraThinMaterial)
-                .overlay(Color.black.opacity(isDark ? 0.28 : 0.14))
-                .ignoresSafeArea()
-                .contentShape(Rectangle())
-                .onTapGesture {
-                    withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) {
-                        expandedCard = nil
-                    }
+        SummaryOverviewOverlayView(
+            summary: summary,
+            appState: appState,
+            theme: theme,
+            isDark: isDark,
+            onClose: {
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) {
+                    expandedCard = nil
                 }
-
-            Group {
-                switch expanded {
-                case .radar:
-                    VStack(spacing: 10) {
-                        radarCardContent(summary: summary, theme: theme, chartHeight: 205, showLegend: true)
-                            .contentShape(Rectangle())
-                            .onTapGesture {
-                                withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) {
-                                    expandedCard = nil
-                                }
-                            }
-
-                        if !subjectsWithAvg.isEmpty {
-                            Divider().overlay(p.cardBorder)
-
-                            ScrollView(showsIndicators: false) {
-                                VStack(spacing: 8) {
-                                    ForEach(subjectsWithAvg, id: \.code) { subject in
-                                        let avg = subject.average?.doubleValue ?? 0
-                                        let icon = appState.subjectIcon(for: subject)
-                                        let subjectColor = appState.subjectColor(for: subject).color
-                                        let barColor = appState.barAccentOverride(forSubjectCode: subject.code, name: subject.name) ?? subjectColor
-                                        let rawCode = subject.code.trimmingCharacters(in: .whitespacesAndNewlines)
-                                        let pillLabel = rawCode.isEmpty ? subject.name : rawCode
-
-                                        Button {
-                                            withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
-                                                expandedCard = nil
-                                                selectedSubjectCode = subject.code
-                                            }
-                                        } label: {
-                                            CompactWeatherGradeBar(
-                                                value: avg,
-                                                outOf: 20,
-                                                classAverage: subject.classAverage?.doubleValue,
-                                                classMin: subject.classMin?.doubleValue,
-                                                classMax: subject.classMax?.doubleValue,
-                                                barColor: barColor,
-                                                theme: theme,
-                                                isDark: isDark,
-                                                isAverage: true,
-                                                isHero: false,
-                                                showClassLabels: false
-                                            ) {
-                                                SubjectPillBadge(
-                                                    label: pillLabel,
-                                                    icon: icon,
-                                                    color: subjectColor,
-                                                    pillMode: .iconAndText,
-                                                    theme: theme,
-                                                    isSelected: false,
-                                                    isDark: isDark,
-                                                    compact: true
-                                                )
-                                            }
-                                        }
-                                        .buttonStyle(.plain)
-                                    }
-                                }
-                                .padding(.vertical, 2)
-                            }
-                            .frame(maxHeight: 420)
-                        }
-                    }
-                    .padding(14)
-                    .notEdCard(theme: theme)
-                case .generalBar:
-                    moyGenBarCard(summary: summary, theme: theme, isDark: isDark, height: 82, horizontalPadding: 14)
-                        .onTapGesture {
-                            withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) {
-                                expandedCard = nil
-                            }
-                        }
+            },
+            onSelectSubject: { code in
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                    expandedCard = nil
+                    selectedSubjectCode = code
                 }
             }
-            .shadow(color: .black.opacity(isDark ? 0.35 : 0.18), radius: 24, y: 10)
-            .padding(.horizontal, 18)
-            .padding(.vertical, 16)
-            .transition(.scale(scale: 0.78).combined(with: .opacity))
-        }
-        .transition(.opacity)
-        .zIndex(10)
+        )
     }
 }
 

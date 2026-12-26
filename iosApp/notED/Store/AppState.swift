@@ -124,6 +124,7 @@ final class AppState: ObservableObject {
 
     // Messagerie (lecture seule)
     @Published var messagesPayload: MessagesPayload?
+    @Published private(set) var homeRecentMessages: [MailMessage] = []
     @Published var knownMessageFolders: [MessageFolder] = []
     @Published var knownMessageFolderCounts: [String: Int] = [:]
     @Published var unreadMessagesServerCount: Int = 0
@@ -415,6 +416,7 @@ final class AppState: ObservableObject {
         let demoMail = repository.loadDemoMessages(folderType: "received", folderId: 0)
         messagesPayload = demoMail
         knownMessageFolders = demoMail.folders
+        homeRecentMessages = Array(demoMail.messages.prefix(3))
         recordMessageFolderCounts(from: demoMail)
         selectedMessageFolder = .inbox
         messageDetailsCache = [:]
@@ -438,6 +440,7 @@ final class AppState: ObservableObject {
         oldestContentCursor = nil
         hasAutoLoadedPastContent = false
         messagesPayload = nil
+        homeRecentMessages = []
         knownMessageFolders = []
         knownMessageFolderCounts = [:]
         unreadMessagesServerCount = 0
@@ -779,6 +782,9 @@ final class AppState: ObservableObject {
             if !demo.folders.isEmpty {
                 knownMessageFolders = demo.folders
             }
+            if targetFolder.type == "received" && targetFolder.folderId == 0 {
+                homeRecentMessages = Array(demo.messages.prefix(3))
+            }
             recordMessageFolderCounts(from: demo)
             messagesError = nil
             let now = Date()
@@ -807,6 +813,9 @@ final class AppState: ObservableObject {
                 messagesPayload = ok.payload
                 if !ok.payload.folders.isEmpty {
                     knownMessageFolders = ok.payload.folders
+                }
+                if targetFolder.type == "received" && targetFolder.folderId == 0 {
+                    homeRecentMessages = Array(ok.payload.messages.prefix(3))
                 }
                 recordMessageFolderCounts(from: ok.payload)
                 let now = Date()
@@ -1173,6 +1182,7 @@ final class AppState: ObservableObject {
         localHomeworkDoneOverrides = [:]
         syncedHomeworkDone = [:]
         messagesPayload = nil
+        homeRecentMessages = []
         knownMessageFolders = []
         knownMessageFolderCounts = [:]
         unreadMessagesServerCount = 0

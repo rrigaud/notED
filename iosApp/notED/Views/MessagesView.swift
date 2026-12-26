@@ -165,7 +165,22 @@ struct MessagesView: View {
             }
 
             if let message = openedMessage {
-                messageDetailOverlay(message: message, theme: theme, isDark: isDark)
+                MessageDetailOverlayView(
+                    message: message,
+                    detail: openedMessageDetail,
+                    isLoadingDetail: isLoadingDetail,
+                    appState: appState,
+                    theme: theme,
+                    isDark: isDark,
+                    onClose: {
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                            openedMessage = nil
+                        }
+                    },
+                    onTapAttachment: { doc in
+                        openAttachment(doc)
+                    }
+                )
             }
             }
             .onGeometryChange(for: CGFloat.self) { proxy in
@@ -258,170 +273,6 @@ struct MessagesView: View {
         .modifier(MessagesSyncPillSurface(borderColor: p.cardBorder))
         .shadow(color: .black.opacity(0.14), radius: 10, y: 4)
         .allowsHitTesting(false)
-    }
-
-    private func messageDetailOverlay(
-        message: MailMessage,
-        theme: NotEdThemeID,
-        isDark: Bool
-    ) -> some View {
-        let p = theme.palette
-        let resolved = appState.resolveSubject(forSenderName: message.senderName)
-        let subjectIcon = resolved.map { appState.subjectIcon(forCode: $0.code, name: $0.name) }
-        let subjectColor = resolved.map { appState.subjectColor(forCode: $0.code, name: $0.name).color }
-        let bodyText = openedMessageDetail?.contentText.isEmpty == false
-            ? openedMessageDetail!.contentText
-            : message.contentText
-        let attachments = (openedMessageDetail?.attachments.isEmpty == false)
-            ? openedMessageDetail!.attachments
-            : message.attachments
-
-        return ZStack {
-            Rectangle()
-                .fill(.ultraThinMaterial)
-                .overlay(Color.black.opacity(isDark ? 0.30 : 0.16))
-                .ignoresSafeArea()
-                .onTapGesture {
-                    withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
-                        openedMessage = nil
-                    }
-                }
-
-            VStack(spacing: 0) {
-                // Ligne 1 : pastille + correspondant · croix de fermeture (en-tête pleine largeur comme Accueil)
-                HStack(alignment: .center, spacing: 8) {
-                    HStack(spacing: 6) {
-                        if let resolved, let subjectIcon, let subjectColor {
-                            SubjectPillBadge(
-                                label: resolved.name,
-                                icon: subjectIcon,
-                                color: subjectColor,
-                                pillMode: .iconAndText,
-                                theme: theme,
-                                isSelected: false,
-                                isDark: isDark,
-                                compact: true,
-                                allowTruncation: true
-                            )
-                        } else {
-                            OtherSenderBadge(
-                                label: Self.otherSenderLabel(for: message),
-                                color: p.muted,
-                                pillMode: .iconAndText,
-                                theme: theme,
-                                isSelected: false,
-                                isDark: isDark,
-                                compact: true
-                            )
-                        }
-
-                        if !message.senderName.isEmpty {
-                            Text(message.senderName)
-                                .font(theme.uiFont(size: 12.5, weight: .semibold))
-                                .foregroundStyle(p.muted)
-                                .lineLimit(1)
-                        }
-                    }
-
-                    Spacer(minLength: 4)
-
-                    Button {
-                        withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
-                            openedMessage = nil
-                        }
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 22))
-                            .foregroundStyle(p.muted.opacity(0.8))
-                    }
-                    .buttonStyle(.plain)
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-
-                Divider().overlay(p.cardBorder)
-
-                VStack(alignment: .leading, spacing: 12) {
-                    // Ligne 2 : titre du message · date tout à droite
-                    HStack(alignment: .firstTextBaseline, spacing: 10) {
-                        Text(message.subject)
-                            .font(theme.uiFont(size: 16, weight: .bold))
-                            .foregroundStyle(p.text)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-
-                        let dateLabel = Self.compactDateLabel(message.date)
-                        if !dateLabel.isEmpty {
-                            Text(dateLabel)
-                                .font(theme.uiFont(size: 11.5, weight: .medium))
-                                .foregroundStyle(p.muted)
-                                .lineLimit(1)
-                                .fixedSize()
-                        }
-                    }
-
-                    Divider()
-
-                    if !attachments.isEmpty {
-                        VStack(alignment: .trailing, spacing: 6) {
-                            ForEach(attachments, id: \.id) { doc in
-                                Button {
-                                    openAttachment(doc)
-                                } label: {
-                                    HStack(spacing: 6) {
-                                        Image(systemName: "paperclip")
-                                            .font(.system(size: 11, weight: .semibold))
-                                        Text(doc.libelle.isEmpty ? "Pièce jointe" : doc.libelle)
-                                            .font(theme.uiFont(size: 12, weight: .medium))
-                                            .lineLimit(1)
-                                    }
-                                    .foregroundStyle(p.muted)
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 6)
-                                    .overlay(Capsule().stroke(p.cardBorder, lineWidth: 0.9))
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .trailing)
-
-                        Divider()
-                    }
-
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 12) {
-                            if isLoadingDetail {
-                                HStack(spacing: 8) {
-                                    ProgressView().controlSize(.small)
-                                    Text("Chargement du message…")
-                                        .font(theme.uiFont(size: 13))
-                                        .foregroundStyle(p.muted)
-                                }
-                                .frame(maxWidth: .infinity, alignment: .center)
-                                .padding(.vertical, 24)
-                            } else if bodyText.isEmpty {
-                                Text("Aucun contenu texte disponible pour ce message.")
-                                    .font(theme.uiFont(size: 13.5))
-                                    .foregroundStyle(p.muted)
-                                    .padding(.vertical, 12)
-                            } else {
-                                MessageBodyView(text: bodyText, theme: theme, isDark: isDark)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .frame(maxHeight: 420)
-                }
-                .padding(16)
-            }
-            .background(RoundedRectangle(cornerRadius: p.cornerRadius + 4, style: .continuous).fill(p.cardFill))
-            .overlay(RoundedRectangle(cornerRadius: p.cornerRadius + 4, style: .continuous).stroke(p.cardBorder, lineWidth: 1))
-            .shadow(color: .black.opacity(isDark ? 0.35 : 0.20), radius: 24, y: 10)
-            .padding(.horizontal, 16)
-            .transition(.scale(scale: 0.9).combined(with: .opacity))
-        }
-        .transition(.opacity)
-        .zIndex(40)
     }
 
     private var emptyMessageText: String {
@@ -619,7 +470,7 @@ struct MessagesView: View {
         return df
     }()
 
-    private static func compactDateLabel(_ raw: String) -> String {
+    static func compactDateLabel(_ raw: String) -> String {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return "" }
         for parser in dateParsers {
@@ -643,6 +494,178 @@ struct MessagesView: View {
         case "1", "2": return "Famille"
         default: return "Autre"
         }
+    }
+
+    static func shortOtherSenderLabel(for message: MailMessage) -> String {
+        let full = otherSenderLabel(for: message)
+        let lower = full.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "fr_FR"))
+        if lower.contains("vie scolaire") { return "Vie scol." }
+        if lower.contains("direction") || lower.contains("chef d") || lower.contains("principal") || lower.contains("directeur") || lower.contains("proviseur") { return "Dir." }
+        if lower.contains("secretar") { return "Secr." }
+        if lower.contains("infirm") { return "Infirm." }
+        if lower.contains("intend") || lower.contains("comptab") || lower.contains("gestion") { return "Intend." }
+        if lower.contains("documental") || lower == "cdi" { return "CDI" }
+        if lower.contains("professeur") { return "Prof." }
+        if lower.contains("etablissement") { return "Établ." }
+        if full.count <= 9 { return full }
+        return String(full.prefix(8)) + "…"
+    }
+}
+
+struct MessageDetailOverlayView: View {
+    let message: MailMessage
+    let detail: MessageDetail?
+    let isLoadingDetail: Bool
+    @ObservedObject var appState: AppState
+    let theme: NotEdThemeID
+    let isDark: Bool
+    let onClose: () -> Void
+    let onTapAttachment: (MessageAttachment) -> Void
+
+    var body: some View {
+        let p = theme.palette
+        let resolved = appState.resolveSubject(forSenderName: message.senderName)
+        let subjectIcon = resolved.map { appState.subjectIcon(forCode: $0.code, name: $0.name) }
+        let subjectColor = resolved.map { appState.subjectColor(forCode: $0.code, name: $0.name).color }
+        let bodyText = detail?.contentText.isEmpty == false ? detail!.contentText : message.contentText
+        let attachments = detail?.attachments.isEmpty == false ? detail!.attachments : message.attachments
+
+        ZStack {
+            Rectangle()
+                .fill(.ultraThinMaterial)
+                .overlay(Color.black.opacity(isDark ? 0.30 : 0.16))
+                .ignoresSafeArea()
+                .onTapGesture(perform: onClose)
+
+            VStack(spacing: 0) {
+                HStack(alignment: .center, spacing: 8) {
+                    HStack(spacing: 6) {
+                        if let resolved, let subjectIcon, let subjectColor {
+                            SubjectPillBadge(
+                                label: resolved.name,
+                                icon: subjectIcon,
+                                color: subjectColor,
+                                pillMode: .iconAndText,
+                                theme: theme,
+                                isSelected: false,
+                                isDark: isDark,
+                                compact: true,
+                                allowTruncation: true
+                            )
+                        } else {
+                            OtherSenderBadge(
+                                label: MessagesView.otherSenderLabel(for: message),
+                                color: p.muted,
+                                pillMode: .iconAndText,
+                                theme: theme,
+                                isSelected: false,
+                                isDark: isDark,
+                                compact: true
+                            )
+                        }
+
+                        if !message.senderName.isEmpty {
+                            Text(message.senderName)
+                                .font(theme.uiFont(size: 12.5, weight: .semibold))
+                                .foregroundStyle(p.muted)
+                                .lineLimit(1)
+                        }
+                    }
+
+                    Spacer(minLength: 4)
+
+                    Button(action: onClose) {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 22))
+                            .foregroundStyle(p.muted.opacity(0.8))
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+
+                Divider().overlay(p.cardBorder)
+
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Text(message.subject)
+                            .font(theme.uiFont(size: 16, weight: .bold))
+                            .foregroundStyle(p.text)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+
+                        let dateLabel = MessagesView.compactDateLabel(message.date)
+                        if !dateLabel.isEmpty {
+                            Text(dateLabel)
+                                .font(theme.uiFont(size: 11.5, weight: .medium))
+                                .foregroundStyle(p.muted)
+                                .lineLimit(1)
+                                .fixedSize()
+                        }
+                    }
+
+                    Divider()
+
+                    if !attachments.isEmpty {
+                        VStack(alignment: .trailing, spacing: 6) {
+                            ForEach(attachments, id: \.id) { doc in
+                                Button {
+                                    onTapAttachment(doc)
+                                } label: {
+                                    HStack(spacing: 6) {
+                                        Image(systemName: "paperclip")
+                                            .font(.system(size: 11, weight: .semibold))
+                                        Text(doc.libelle.isEmpty ? "Pièce jointe" : doc.libelle)
+                                            .font(theme.uiFont(size: 12, weight: .medium))
+                                            .lineLimit(1)
+                                    }
+                                    .foregroundStyle(p.muted)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .overlay(Capsule().stroke(p.cardBorder, lineWidth: 0.9))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+
+                        Divider()
+                    }
+
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 12) {
+                            if isLoadingDetail {
+                                HStack(spacing: 8) {
+                                    ProgressView().controlSize(.small)
+                                    Text("Chargement du message…")
+                                        .font(theme.uiFont(size: 13))
+                                        .foregroundStyle(p.muted)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .center)
+                                .padding(.vertical, 24)
+                            } else if bodyText.isEmpty {
+                                Text("Aucun contenu texte disponible pour ce message.")
+                                    .font(theme.uiFont(size: 13.5))
+                                    .foregroundStyle(p.muted)
+                                    .padding(.vertical, 12)
+                            } else {
+                                MessageBodyView(text: bodyText, theme: theme, isDark: isDark)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(maxHeight: 420)
+                }
+                .padding(16)
+            }
+            .background(RoundedRectangle(cornerRadius: p.cornerRadius + 4, style: .continuous).fill(p.cardFill))
+            .overlay(RoundedRectangle(cornerRadius: p.cornerRadius + 4, style: .continuous).stroke(p.cardBorder, lineWidth: 1))
+            .shadow(color: .black.opacity(isDark ? 0.35 : 0.20), radius: 24, y: 10)
+            .padding(.horizontal, 16)
+            .transition(.scale(scale: 0.9).combined(with: .opacity))
+        }
+        .transition(.opacity)
+        .zIndex(40)
     }
 }
 
@@ -760,7 +783,7 @@ private struct MessageCardView: View {
     }
 }
 
-private struct OtherSenderBadge: View {
+struct OtherSenderBadge: View {
     var label: String = "Autre"
     let color: Color
     let pillMode: SubjectPillDisplayMode
