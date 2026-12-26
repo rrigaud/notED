@@ -31,6 +31,9 @@ object EcoleDirecteEndpoints {
     fun homeworkDayUrl(studentId: Long, isoDate: String): String =
         "$BASE_URL/Eleves/$studentId/cahierdetexte/$isoDate.awp?verbe=get"
 
+    fun timetableUrl(studentId: Long): String =
+        "$BASE_URL/E/$studentId/emploidutemps.awp?verbe=get"
+
     fun messagesUrl(
         accountId: Long,
         isFamilyAccount: Boolean,

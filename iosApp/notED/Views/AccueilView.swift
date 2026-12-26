@@ -1,6 +1,12 @@
 import SwiftUI
 import NotEdShared
 
+private enum AccueilMode: String, CaseIterable, Identifiable {
+    case dashboard = "Accueil"
+    case edt = "EDT"
+    var id: String { rawValue }
+}
+
 private enum AccueilHomeworkBucket: Identifiable {
     case singleDay(date: String, entries: [HomeworkEntry])
     case future(entries: [HomeworkEntry])
@@ -21,6 +27,7 @@ struct AccueilView: View {
     @EnvironmentObject private var storeKit: StoreKitManager
     @Environment(\.colorScheme) private var colorScheme
 
+    @State private var accueilMode: AccueilMode = .dashboard
     @State private var expandedBucket: AccueilHomeworkBucket?
     @State private var isSummaryExpanded = false
     @State private var isSimulatorPresented = false
@@ -73,53 +80,80 @@ struct AccueilView: View {
 
         let upcomingDays = groupedUpcomingDays()
 
+        let modePicker = AnyView(
+            Picker("Vue Accueil", selection: $accueilMode) {
+                ForEach(AccueilMode.allCases) { item in
+                    Text(item.rawValue).tag(item)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+        )
+
         NavigationStack {
             ZStack {
                 VStack(spacing: 0) {
-                    SharedHeaderView(appState: appState, showPeriodBar: false)
+                    SharedHeaderView(
+                        appState: appState,
+                        showPeriodBar: false,
+                        customSegmentPicker: modePicker
+                    )
 
-                    ScrollView {
-                        Group {
-                            if isWide {
-                                VStack(spacing: 14) {
-                                    HStack(alignment: .top, spacing: 14) {
+                    ZStack {
+                        ScrollView {
+                            Group {
+                                if isWide {
+                                    VStack(spacing: 14) {
+                                        HStack(alignment: .top, spacing: 14) {
+                                            homeworkWidgetCard(
+                                                upcomingDays: upcomingDays,
+                                                theme: theme,
+                                                isDark: isDark
+                                            )
+                                            .frame(maxWidth: .infinity)
+
+                                            summaryWidgetCard(theme: theme, isDark: isDark)
+                                                .frame(maxWidth: .infinity)
+                                        }
+
+                                        messagesWidgetCard(theme: theme, isDark: isDark)
+                                    }
+                                } else {
+                                    VStack(spacing: 14) {
                                         homeworkWidgetCard(
                                             upcomingDays: upcomingDays,
                                             theme: theme,
                                             isDark: isDark
                                         )
-                                        .frame(maxWidth: .infinity)
 
                                         summaryWidgetCard(theme: theme, isDark: isDark)
-                                            .frame(maxWidth: .infinity)
+
+                                        messagesWidgetCard(theme: theme, isDark: isDark)
                                     }
-
-                                    messagesWidgetCard(theme: theme, isDark: isDark)
-                                }
-                            } else {
-                                VStack(spacing: 14) {
-                                    homeworkWidgetCard(
-                                        upcomingDays: upcomingDays,
-                                        theme: theme,
-                                        isDark: isDark
-                                    )
-
-                                    summaryWidgetCard(theme: theme, isDark: isDark)
-
-                                    messagesWidgetCard(theme: theme, isDark: isDark)
                                 }
                             }
+                            .padding(.horizontal, 16)
+                            .padding(.top, 6)
+                            .padding(.bottom, 120)
                         }
-                        .padding(.horizontal, 16)
-                        .padding(.top, 6)
-                        .padding(.bottom, 120)
+                        .refreshable {
+                            async let notesRefresh: Void = appState.refreshNotes()
+                            async let hwRefresh: Void = appState.refreshHomework()
+                            async let msgRefresh: Void = appState.refreshMessages(folder: .inbox)
+                            _ = await (notesRefresh, hwRefresh, msgRefresh)
+                        }
+                        .opacity(accueilMode == .dashboard ? 1 : 0)
+                        .allowsHitTesting(accueilMode == .dashboard)
+                        .accessibilityHidden(accueilMode != .dashboard)
+                        .zIndex(accueilMode == .dashboard ? 1 : 0)
+
+                        EdtView(appState: appState, theme: theme, isDark: isDark)
+                            .opacity(accueilMode == .edt ? 1 : 0)
+                            .allowsHitTesting(accueilMode == .edt)
+                            .accessibilityHidden(accueilMode != .edt)
+                            .zIndex(accueilMode == .edt ? 1 : 0)
                     }
-                    .refreshable {
-                        async let notesRefresh: Void = appState.refreshNotes()
-                        async let hwRefresh: Void = appState.refreshHomework()
-                        async let msgRefresh: Void = appState.refreshMessages(folder: .inbox)
-                        _ = await (notesRefresh, hwRefresh, msgRefresh)
-                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 .background {
                     ThemeBackgroundView(theme: theme)

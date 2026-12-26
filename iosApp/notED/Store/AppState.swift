@@ -21,6 +21,34 @@ enum MessagesSyncFeedback: Equatable {
     case refreshFailed
 }
 
+enum TimetableSyncFeedback: Equatable {
+    case refreshed(String)
+    case refreshFailed
+}
+
+enum EdtWeekParityMode: String, CaseIterable, Identifiable {
+    case none = "Numéro"
+    case oddIsA = "A = Impair"
+    case evenIsA = "A = Pair"
+    var id: String { rawValue }
+}
+
+struct TimetableSlotSnapshot: Codable, Equatable {
+    let room: String
+    let teacherName: String
+    let isCancelled: Bool
+}
+
+struct TimetableSlotDiff: Equatable {
+    let previousRoom: String?
+    let previousTeacher: String?
+    let newlyCancelled: Bool
+
+    var hasAnyDiff: Bool {
+        previousRoom != nil || previousTeacher != nil || newlyCancelled
+    }
+}
+
 struct MessageFolderSelection: Hashable, Identifiable {
     let type: String
     let folderId: Int64
@@ -133,6 +161,15 @@ final class AppState: ObservableObject {
     @Published var locallyReadMessageIds: Set<Int64> = []
     private var locallyReadUnreadIds: Set<Int64> = []
 
+    // Emploi du temps (cache hebdomadaire + détection locale des changements)
+    @Published var timetableByWeek: [String: [TimetableSlot]] = [:]
+    @Published var timetableDiffsBySlotId: [String: TimetableSlotDiff] = [:]
+    @Published var loadingTimetableWeeks: Set<String> = []
+    @Published var timetableError: String?
+    @Published var timetableSyncFeedback: TimetableSyncFeedback?
+    private var timetableFeedbackTask: Task<Void, Never>?
+    private var timetableBaseline: [String: TimetableSlotSnapshot] = [:]
+
     // Badges « nouveautés » calculés localement (aucun faux positif au premier lancement)
     @Published private(set) var unseenGradesCount: Int = 0
     @Published private(set) var unseenHomeworkCount: Int = 0
@@ -185,6 +222,11 @@ final class AppState: ObservableObject {
     @Published var progressBarColorMode: ProgressBarColorMode = .subject {
         didSet {
             UserDefaults.standard.set(progressBarColorMode.rawValue, forKey: progressBarColorModeDefaultsKey)
+        }
+    }
+    @Published var edtWeekParityMode: EdtWeekParityMode = .none {
+        didSet {
+            UserDefaults.standard.set(edtWeekParityMode.rawValue, forKey: edtWeekParityModeDefaultsKey)
         }
     }
     @Published var customSubjectOrder: [String] = []
@@ -259,6 +301,7 @@ final class AppState: ObservableObject {
     private let showNonSignificantDefaultsKey = "noted.showNonSignificant"
     private let subjectPillModeDefaultsKey = "noted.subjectPillMode"
     private let progressBarColorModeDefaultsKey = "noted.progressBarColorMode"
+    private let edtWeekParityModeDefaultsKey = "noted.edtWeekParityMode"
     private let subjectOrderDefaultsKey = "noted.subjectOrder"
     private let subjectIconsDefaultsKey = "noted.subjectIcons"
     private let subjectColorsDefaultsKey = "noted.subjectColors"
@@ -291,6 +334,10 @@ final class AppState: ObservableObject {
         if let storedBarMode = UserDefaults.standard.string(forKey: progressBarColorModeDefaultsKey),
            let parsedBarMode = ProgressBarColorMode(rawValue: storedBarMode) {
             self.progressBarColorMode = parsedBarMode
+        }
+        if let storedParity = UserDefaults.standard.string(forKey: edtWeekParityModeDefaultsKey),
+           let parsedParity = EdtWeekParityMode(rawValue: storedParity) {
+            self.edtWeekParityMode = parsedParity
         }
         if let storedOrder = UserDefaults.standard.stringArray(forKey: subjectOrderDefaultsKey) {
             self.customSubjectOrder = storedOrder
@@ -413,6 +460,10 @@ final class AppState: ObservableObject {
         homeworkLastSyncedAt = Date()
         localHomeworkDoneOverrides = [:]
         syncedHomeworkDone = [:]
+        timetableByWeek = [:]
+        timetableDiffsBySlotId = [:]
+        timetableError = nil
+        timetableSyncFeedback = nil
         let demoMail = repository.loadDemoMessages(folderType: "received", folderId: 0)
         messagesPayload = demoMail
         knownMessageFolders = demoMail.folders
@@ -448,6 +499,12 @@ final class AppState: ObservableObject {
         unseenGradesCount = 0
         unseenHomeworkCount = 0
         selectedMessageFolder = .inbox
+        timetableByWeek = [:]
+        timetableDiffsBySlotId = [:]
+        loadingTimetableWeeks = []
+        timetableError = nil
+        timetableSyncFeedback = nil
+        timetableBaseline = [:]
         messageDetailsCache = [:]
         locallyReadMessageIds = []
         messagesError = nil
@@ -1079,6 +1136,132 @@ final class AppState: ObservableObject {
         }
     }
 
+    // MARK: - Emploi du temps (EDT)
+
+    private func timetableBaselineKey(for studentId: Int64) -> String {
+        "noted.edtBaseline.\(studentId)"
+    }
+
+    private func loadTimetableBaselineIfNeeded(for studentId: Int64) {
+        guard timetableBaseline.isEmpty,
+              let data = UserDefaults.standard.data(forKey: timetableBaselineKey(for: studentId)),
+              let decoded = try? JSONDecoder().decode([String: TimetableSlotSnapshot].self, from: data) else {
+            return
+        }
+        timetableBaseline = decoded
+    }
+
+    private func persistTimetableBaseline(for studentId: Int64) {
+        if let data = try? JSONEncoder().encode(timetableBaseline) {
+            UserDefaults.standard.set(data, forKey: timetableBaselineKey(for: studentId))
+        }
+    }
+
+    func refreshTimetable(mondayIso: String, sundayIso: String, showToast: Bool = false) async {
+        guard let student = selectedStudent else { return }
+        if isDemoMode {
+            let demo = repository.loadDemoTimetable(mondayIso: mondayIso, fridayIso: sundayIso)
+            timetableByWeek[mondayIso] = demo.slots
+            timetableError = nil
+            if showToast {
+                showTimetableFeedback(.refreshed(Self.syncTimeFormatter.string(from: Date())))
+            }
+            return
+        }
+        guard !loadingTimetableWeeks.contains(mondayIso) else { return }
+
+        loadTimetableBaselineIfNeeded(for: student.id)
+        let hadWeek = timetableByWeek[mondayIso] != nil
+        loadingTimetableWeeks.insert(mondayIso)
+        defer { loadingTimetableWeeks.remove(mondayIso) }
+
+        do {
+            let outcome = try await Task { [repository] in
+                try await repository.refreshTimetableWithAutoReLogin(
+                    studentId: student.id,
+                    dateDebut: mondayIso,
+                    dateFin: sundayIso
+                )
+            }.value
+
+            switch onEnum(of: outcome) {
+            case .success(let ok):
+                timetableError = nil
+                let slots = ok.payload.slots
+                computeTimetableDiffs(for: slots, studentId: student.id)
+                timetableByWeek[mondayIso] = slots
+                if hadWeek || showToast {
+                    showTimetableFeedback(.refreshed(Self.syncTimeFormatter.string(from: Date())))
+                }
+            case .requiresDoubleAuth(let challengeState):
+                activeChallenge = challengeState.challenge
+            case .failure(let fail):
+                print("[notED] refreshTimetable failure (requiresLogin=\(fail.requiresLogin)): \(fail.message)")
+                if fail.requiresLogin {
+                    logout(clearError: false)
+                    errorMessage = fail.message
+                } else {
+                    timetableError = fail.message
+                    if hadWeek || showToast {
+                        showTimetableFeedback(.refreshFailed)
+                    }
+                }
+            }
+        } catch is CancellationError {
+            print("[notED] refreshTimetable cancelled (ignored)")
+        } catch {
+            let nsErr = error as NSError
+            if nsErr.domain == NSURLErrorDomain && nsErr.code == NSURLErrorCancelled {
+                return
+            }
+            if Task.isCancelled { return }
+            print("[notED] refreshTimetable error: \(error.localizedDescription)")
+            timetableError = "Erreur de chargement : \(error.localizedDescription)"
+            if hadWeek || showToast {
+                showTimetableFeedback(.refreshFailed)
+            }
+        }
+    }
+
+    private func computeTimetableDiffs(for slots: [TimetableSlot], studentId: Int64) {
+        var didChangeBaseline = false
+        for slot in slots {
+            let current = TimetableSlotSnapshot(
+                room: slot.room,
+                teacherName: slot.teacherName,
+                isCancelled: slot.isCancelled
+            )
+            if let previous = timetableBaseline[slot.id] {
+                let roomDiff = (previous.room != current.room && !previous.room.isEmpty) ? previous.room : nil
+                let teacherDiff = (previous.teacherName != current.teacherName && !previous.teacherName.isEmpty) ? previous.teacherName : nil
+                let newlyCancelled = (!previous.isCancelled && current.isCancelled)
+                if roomDiff != nil || teacherDiff != nil || newlyCancelled {
+                    timetableDiffsBySlotId[slot.id] = TimetableSlotDiff(
+                        previousRoom: roomDiff,
+                        previousTeacher: teacherDiff,
+                        newlyCancelled: newlyCancelled
+                    )
+                }
+            } else {
+                timetableBaseline[slot.id] = current
+                didChangeBaseline = true
+            }
+        }
+        if didChangeBaseline {
+            persistTimetableBaseline(for: studentId)
+        }
+    }
+
+    private func showTimetableFeedback(_ feedback: TimetableSyncFeedback) {
+        timetableFeedbackTask?.cancel()
+        timetableSyncFeedback = feedback
+        timetableFeedbackTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            guard !Task.isCancelled else { return }
+            timetableSyncFeedback = nil
+        }
+    }
+
     /// Associe un nom d'expéditeur (ex. `Mme Martin`) à la matière correspondante
     /// via les professeurs présents dans les notes (`DisciplineDto.professeurs`) et le cahier de textes (`nomProf`).
     func resolveSubject(forSenderName rawName: String) -> (code: String, name: String)? {
@@ -1190,6 +1373,12 @@ final class AppState: ObservableObject {
         unseenGradesCount = 0
         unseenHomeworkCount = 0
         selectedMessageFolder = .inbox
+        timetableByWeek = [:]
+        timetableDiffsBySlotId = [:]
+        loadingTimetableWeeks = []
+        timetableError = nil
+        timetableSyncFeedback = nil
+        timetableBaseline = [:]
         messageDetailsCache = [:]
         locallyReadMessageIds = []
         messagesError = nil

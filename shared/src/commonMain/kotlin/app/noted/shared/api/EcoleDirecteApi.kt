@@ -25,6 +25,8 @@ import app.noted.shared.model.NotesPayloadDto
 import app.noted.shared.model.NotesRequest
 import app.noted.shared.model.RawApiEnvelope
 import app.noted.shared.model.StudentSummary
+import app.noted.shared.model.TimetablePayload
+import app.noted.shared.model.TimetableSlot
 import app.noted.shared.model.TrustedDeviceTokens
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
@@ -477,6 +479,81 @@ class EcoleDirecteApi(
         }.getOrNull()
         println("[notED API] homework PUT id=$homeworkId done=$isDone HTTP=${response.status.value} code=${envelope?.code} msg='${envelope?.message.orEmpty()}'")
         return envelope?.code == 200
+    }
+
+    /**
+     * Récupère l'emploi du temps sur une plage de dates (`E/{studentId}/emploidutemps.awp?verbe=get`).
+     * Ne journalise que des métadonnées anonymisées (HTTP, code, compteur, noms de clés).
+     */
+    suspend fun fetchTimetable(
+        token: String,
+        studentId: Long,
+        dateDebut: String,
+        dateFin: String,
+    ): TimetablePayload {
+        val body = """{"dateDebut":"$dateDebut","dateFin":"$dateFin","avecTrous":false}"""
+        val response = postFormResponse(
+            url = EcoleDirecteEndpoints.timetableUrl(studentId),
+            dataJson = body,
+            token = token,
+            includeGtk = false,
+        )
+        val rawBody = response.bodyAsText()
+        val envelope = json.decodeFromString(RawApiEnvelope.serializer(), rawBody)
+        if (envelope.code != 200) {
+            println("[notED API] timetable FAILED range=$dateDebut..$dateFin HTTP=${response.status.value} code=${envelope.code} msg='${envelope.message}'")
+            throw EcoleDirecteApiException(
+                code = envelope.code,
+                message = mapErrorMessage(envelope.code, envelope.message),
+            )
+        }
+
+        val arr = envelope.data as? JsonArray ?: run {
+            println("[notED API] timetable EMPTY range=$dateDebut..$dateFin HTTP=${response.status.value} code=${envelope.code}")
+            return TimetablePayload(dateDebut = dateDebut, dateFin = dateFin)
+        }
+
+        val observedKeys = linkedSetOf<String>()
+        val slots = arr.mapIndexedNotNull { idx, el ->
+            val obj = el as? JsonObject ?: return@mapIndexedNotNull null
+            observedKeys.addAll(obj.keys.map { "slot.$it" })
+
+            val start = obj.string("start_date")
+            val end = obj.string("end_date")
+            if (start.isBlank()) return@mapIndexedNotNull null
+
+            val rawId = obj.long("id")
+            val code = obj.string("codeMatiere").trim()
+            val rawMatiere = obj.string("matiere").trim()
+            val rawText = obj.string("text").trim()
+            val name = rawMatiere.ifBlank { rawText }
+            val slotId = rawId?.let { "${it}_$start" } ?: "${start}_${code}_$idx"
+
+            TimetableSlot(
+                id = slotId,
+                subjectCode = code,
+                subjectName = name,
+                teacherName = obj.string("prof").trim(),
+                room = obj.string("salle").trim(),
+                startDate = start.trim(),
+                endDate = end.trim(),
+                isCancelled = obj.boolean("isAnnule") ?: false,
+                isModified = obj.boolean("isModifie") ?: false,
+                isExempt = obj.boolean("dispense") ?: false,
+                typeCours = obj.string("typeCours").trim().ifBlank { "COURS" },
+                colorHex = obj.string("color").trim(),
+                text = rawText,
+            )
+        }.sortedBy { it.startDate }
+
+        println("[notED API] timetable range=$dateDebut..$dateFin HTTP=${response.status.value} code=${envelope.code} count=${slots.size} keys=${observedKeys.sorted()}")
+
+        return TimetablePayload(
+            dateDebut = dateDebut,
+            dateFin = dateFin,
+            slots = slots,
+            rawDetailKeys = observedKeys.sorted(),
+        )
     }
 
     /**

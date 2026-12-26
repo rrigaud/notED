@@ -180,6 +180,34 @@ struct SettingsView: View {
                 .padding(3)
                 .background(Capsule().fill(p.barTrack))
             }
+            Divider().overlay(p.cardBorder)
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Semaines A / B (emploi du temps)")
+                    .font(.subheadline)
+                    .foregroundStyle(p.text)
+                HStack(spacing: 2) {
+                    ForEach(EdtWeekParityMode.allCases) { mode in
+                        let isSelected = appState.edtWeekParityMode == mode
+                        Button {
+                            withAnimation(.snappy(duration: 0.18)) {
+                                appState.edtWeekParityMode = mode
+                            }
+                        } label: {
+                            Text(mode.rawValue)
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(isSelected ? p.onAccent : p.muted)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 6)
+                                .background { if isSelected { Capsule().fill(p.accent) } }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(3)
+                .background(Capsule().fill(p.barTrack))
+            }
         }
         .padding(14)
         .notEdCard(theme: theme)

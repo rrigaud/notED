@@ -84,7 +84,7 @@ enum SubjectIconCatalog {
     /// Set natif concis (32 clés logiques) couvrant matières classiques et exotiques.
     static let symbols: [SubjectSymbolEntry] = [
         .init(key: "generic", sfName: "book.closed", label: "Générique"),
-        .init(key: "math", sfName: "function", label: "Maths"),
+        .init(key: "math", sfName: "triangle", label: "Maths"),
         .init(key: "french", sfName: "text.book.closed", label: "Français"),
         .init(key: "history", sfName: "globe.europe.africa", label: "Hist-Géo"),
         .init(key: "emc", sfName: "scale.3d", label: "EMC"),

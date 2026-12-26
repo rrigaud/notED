@@ -16,6 +16,8 @@ import app.noted.shared.model.MessagesPayload
 import app.noted.shared.model.NotesPayloadDto
 import app.noted.shared.model.PeriodDto
 import app.noted.shared.model.StudentSummary
+import app.noted.shared.model.TimetablePayload
+import app.noted.shared.model.TimetableSlot
 
 /**
  * Profil fictif réaliste d'élève de collège (3 trimestres complets) pour le mode Démo
@@ -361,5 +363,64 @@ object DemoProfileProvider {
             draftCount = 0,
             archivedCount = archived.size,
         )
+    }
+
+    fun createTimetablePayload(mondayIso: String, fridayIso: String): TimetablePayload {
+        // Génère des dates ISO Lun..Ven à partir de `mondayIso` (format YYYY-MM-DD)
+        val dates = listOf(0, 1, 2, 3, 4).map { addDaysIso(mondayIso, it) }
+        val slots = listOf(
+            // Lundi
+            TimetableSlot(id = "d_${dates[0]}_1", subjectCode = "MATH", subjectName = "Mathématiques", teacherName = "Mme Martin", room = "S.204", startDate = "${dates[0]} 08:10", endDate = "${dates[0]} 09:05"),
+            TimetableSlot(id = "d_${dates[0]}_2", subjectCode = "ANGL", subjectName = "Anglais LV1", teacherName = "Mrs Smith", room = "S.112", startDate = "${dates[0]} 09:10", endDate = "${dates[0]} 10:05", isModified = true),
+            TimetableSlot(id = "d_${dates[0]}_3", subjectCode = "HIST", subjectName = "Histoire-Géographie", teacherName = "Mme Bernard", room = "S.201", startDate = "${dates[0]} 10:20", endDate = "${dates[0]} 11:15"),
+            TimetableSlot(id = "d_${dates[0]}_4", subjectCode = "FRAN", subjectName = "Français", teacherName = "M. Lefèvre", room = "S.102", startDate = "${dates[0]} 11:20", endDate = "${dates[0]} 12:15"),
+            TimetableSlot(id = "d_${dates[0]}_5", subjectCode = "EPS", subjectName = "Éducation physique et sportive", teacherName = "M. Durand", room = "Gymnase", startDate = "${dates[0]} 14:00", endDate = "${dates[0]} 15:55"),
+            // Mardi
+            TimetableSlot(id = "d_${dates[1]}_1", subjectCode = "FRAN", subjectName = "Français", teacherName = "M. Lefèvre", room = "S.102", startDate = "${dates[1]} 08:10", endDate = "${dates[1]} 09:05"),
+            TimetableSlot(id = "d_${dates[1]}_2", subjectCode = "MATH", subjectName = "Mathématiques", teacherName = "Mme Martin", room = "S.204", startDate = "${dates[1]} 09:10", endDate = "${dates[1]} 10:05"),
+            TimetableSlot(id = "d_${dates[1]}_3", subjectCode = "PHYS", subjectName = "Physique-Chimie", teacherName = "M. Petit", room = "Labo P1", startDate = "${dates[1]} 10:20", endDate = "${dates[1]} 11:15"),
+            TimetableSlot(id = "d_${dates[1]}_4", subjectCode = "SVT", subjectName = "Sciences de la vie et de la Terre", teacherName = "M. Moreau", room = "Labo S2", startDate = "${dates[1]} 14:00", endDate = "${dates[1]} 14:55", isCancelled = true),
+            // Mercredi
+            TimetableSlot(id = "d_${dates[2]}_1", subjectCode = "ANGL", subjectName = "Anglais LV1", teacherName = "Mrs Smith", room = "S.108", startDate = "${dates[2]} 08:10", endDate = "${dates[2]} 09:05"),
+            TimetableSlot(id = "d_${dates[2]}_2", subjectCode = "MATH", subjectName = "Mathématiques", teacherName = "Mme Martin", room = "S.204", startDate = "${dates[2]} 09:10", endDate = "${dates[2]} 10:05"),
+            TimetableSlot(id = "d_${dates[2]}_3", subjectCode = "HIST", subjectName = "Histoire-Géographie", teacherName = "Mme Bernard", room = "S.201", startDate = "${dates[2]} 10:20", endDate = "${dates[2]} 11:15"),
+            // Jeudi
+            TimetableSlot(id = "d_${dates[3]}_1", subjectCode = "HIST", subjectName = "Histoire-Géographie", teacherName = "Mme Bernard", room = "S.201", startDate = "${dates[3]} 08:10", endDate = "${dates[3]} 09:05"),
+            TimetableSlot(id = "d_${dates[3]}_2", subjectCode = "FRAN", subjectName = "Français", teacherName = "M. Lefèvre", room = "S.102", startDate = "${dates[3]} 09:10", endDate = "${dates[3]} 10:05"),
+            TimetableSlot(id = "d_${dates[3]}_3", subjectCode = "SVT", subjectName = "Sciences de la vie et de la Terre", teacherName = "M. Moreau", room = "Labo S2", startDate = "${dates[3]} 10:20", endDate = "${dates[3]} 11:15"),
+            TimetableSlot(id = "d_${dates[3]}_4", subjectCode = "PHYS", subjectName = "Physique-Chimie", teacherName = "M. Petit", room = "Labo P1", startDate = "${dates[3]} 14:00", endDate = "${dates[3]} 15:55"),
+            // Vendredi
+            TimetableSlot(id = "d_${dates[4]}_1", subjectCode = "MATH", subjectName = "Mathématiques", teacherName = "Mme Martin", room = "S.204", startDate = "${dates[4]} 08:10", endDate = "${dates[4]} 09:05"),
+            TimetableSlot(id = "d_${dates[4]}_2", subjectCode = "ANGL", subjectName = "Anglais LV1", teacherName = "Mrs Smith", room = "S.108", startDate = "${dates[4]} 09:10", endDate = "${dates[4]} 10:05"),
+            TimetableSlot(id = "d_${dates[4]}_3", subjectCode = "FRAN", subjectName = "Français", teacherName = "M. Lefèvre", room = "S.102", startDate = "${dates[4]} 10:20", endDate = "${dates[4]} 11:15"),
+            TimetableSlot(id = "d_${dates[4]}_4", subjectCode = "EPS", subjectName = "Éducation physique et sportive", teacherName = "M. Durand", room = "Gymnase", startDate = "${dates[4]} 14:00", endDate = "${dates[4]} 14:55"),
+        )
+        return TimetablePayload(dateDebut = mondayIso, dateFin = fridayIso, slots = slots)
+    }
+
+    private fun addDaysIso(isoDate: String, daysToAdd: Int): String {
+        val parts = isoDate.split("-")
+        if (parts.size != 3) return isoDate
+        var y = parts[0].toIntOrNull() ?: return isoDate
+        var m = parts[1].toIntOrNull() ?: return isoDate
+        var d = (parts[2].toIntOrNull() ?: return isoDate) + daysToAdd
+        while (true) {
+            val dim = daysInMonth(y, m)
+            if (d <= dim) break
+            d -= dim
+            m += 1
+            if (m > 12) {
+                m = 1
+                y += 1
+            }
+        }
+        return "${y.toString().padStart(4, '0')}-${m.toString().padStart(2, '0')}-${d.toString().padStart(2, '0')}"
+    }
+
+    private fun daysInMonth(year: Int, month: Int): Int = when (month) {
+        1, 3, 5, 7, 8, 10, 12 -> 31
+        4, 6, 9, 11 -> 30
+        2 -> if ((year % 4 == 0 && year % 100 != 0) || (year % 400 == 0)) 29 else 28
+        else -> 30
     }
 }

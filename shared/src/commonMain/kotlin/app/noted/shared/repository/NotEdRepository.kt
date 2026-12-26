@@ -12,6 +12,7 @@ import app.noted.shared.model.MessageDetail
 import app.noted.shared.model.MessagesPayload
 import app.noted.shared.model.StoredSession
 import app.noted.shared.model.StudentSummary
+import app.noted.shared.model.TimetablePayload
 import app.noted.shared.model.TrustedDeviceTokens
 import app.noted.shared.storage.CachedNotesEntry
 import app.noted.shared.storage.OfflineNotesCache
@@ -40,6 +41,12 @@ sealed interface FetchMessagesOutcome {
     data class Success(val payload: MessagesPayload) : FetchMessagesOutcome
     data class RequiresDoubleAuth(val challenge: DoubleAuthChallenge) : FetchMessagesOutcome
     data class Failure(val message: String, val requiresLogin: Boolean = false) : FetchMessagesOutcome
+}
+
+sealed interface FetchTimetableOutcome {
+    data class Success(val payload: TimetablePayload) : FetchTimetableOutcome
+    data class RequiresDoubleAuth(val challenge: DoubleAuthChallenge) : FetchTimetableOutcome
+    data class Failure(val message: String, val requiresLogin: Boolean = false) : FetchTimetableOutcome
 }
 
 /**
@@ -233,6 +240,78 @@ class NotEdRepository(
 
     fun loadDemoMessages(folderType: String = "received", folderId: Long = 0L): MessagesPayload =
         DemoProfileProvider.createMessagesPayload(folderType = folderType, folderId = folderId)
+
+    fun loadDemoTimetable(mondayIso: String, fridayIso: String): TimetablePayload =
+        DemoProfileProvider.createTimetablePayload(mondayIso = mondayIso, fridayIso = fridayIso)
+
+    /**
+     * Charge l'emploi du temps sur une plage de dates (`dateDebut` → `dateFin`)
+     * avec reconnexion silencieuse automatique si le jeton EcoleDirecte a expiré.
+     */
+    @Throws(Exception::class)
+    suspend fun refreshTimetableWithAutoReLogin(
+        studentId: Long,
+        dateDebut: String,
+        dateFin: String,
+    ): FetchTimetableOutcome {
+        val token = currentToken ?: secureStorage.getAuthToken()
+        if (!token.isNullOrBlank()) {
+            try {
+                val payload = api.fetchTimetable(
+                    token = token,
+                    studentId = studentId,
+                    dateDebut = dateDebut,
+                    dateFin = dateFin,
+                )
+                return FetchTimetableOutcome.Success(payload)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: EcoleDirecteApiException) {
+                if (e.code != 520 && e.code != 525 && e.code != 401) {
+                    return FetchTimetableOutcome.Failure(e.message, requiresLogin = false)
+                }
+            } catch (e: Exception) {
+                return FetchTimetableOutcome.Failure(
+                    e.message ?: "Erreur réseau lors du chargement de l'emploi du temps.",
+                    requiresLogin = false,
+                )
+            }
+        }
+
+        val savedId = secureStorage.getIdentifier()
+        val savedPassword = secureStorage.getPassword()
+        if (savedId.isNullOrBlank() || savedPassword.isNullOrBlank()) {
+            return FetchTimetableOutcome.Failure("Session expirée. Veuillez vous reconnecter.", requiresLogin = true)
+        }
+
+        return when (val loginResult = login(savedId, savedPassword)) {
+            is LoginResult.Authenticated -> {
+                try {
+                    val payload = api.fetchTimetable(
+                        token = loginResult.token,
+                        studentId = studentId,
+                        dateDebut = dateDebut,
+                        dateFin = dateFin,
+                    )
+                    FetchTimetableOutcome.Success(payload)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    FetchTimetableOutcome.Failure(
+                        e.message ?: "Erreur lors du chargement de l'emploi du temps.",
+                        requiresLogin = false,
+                    )
+                }
+            }
+
+            is LoginResult.RequiresDoubleAuth -> FetchTimetableOutcome.RequiresDoubleAuth(loginResult.challenge)
+
+            is LoginResult.Failure -> FetchTimetableOutcome.Failure(
+                message = loginResult.message,
+                requiresLogin = loginResult.code == 505,
+            )
+        }
+    }
 
     /**
      * Télécharge une pièce jointe (`PIECE_JOINTE` pour la messagerie, `FICHIER_CDT` pour le cahier de textes).
