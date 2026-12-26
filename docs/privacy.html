@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Politique de confidentialité — notED</title>
+<meta name="description" content="Politique de confidentialité officielle de l’application notED (iOS, iPadOS, macOS, Android).">
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+    color: #1E293B; line-height: 1.62;
+    background-color: #FFFDF7;
+    background-image:
+      linear-gradient(to right, transparent 34px, rgba(220,38,38,0.22) 34px, rgba(220,38,38,0.22) 35.5px, transparent 35.5px),
+      repeating-linear-gradient(to bottom, transparent 0, transparent 23px, rgba(59,130,246,0.09) 23px, rgba(59,130,246,0.09) 24px),
+      repeating-linear-gradient(to right, transparent 0, transparent 23px, rgba(59,130,246,0.09) 23px, rgba(59,130,246,0.09) 24px);
+  }
+  .wrap { max-width: 820px; margin: 0 auto; padding: 0 24px 48px 50px; }
+  @media (max-width: 680px) { .wrap { padding: 0 16px 40px; } }
+  .logo { font-family: "Noteworthy", "Bradley Hand", cursive; line-height: 1; display: inline-flex; align-items: baseline; text-decoration: none; font-size: 26px; }
+  .logo .not { font-weight: 300; color: rgba(30,41,59,0.78); }
+  .logo .ed { font-weight: 800; color: #C81A1A; padding: 0 7px; border: 2.3px solid #C81A1A; border-radius: 52% 48% 55% 45% / 44% 58% 42% 56%; transform: rotate(-2.5deg); }
+  nav { display: flex; justify-content: space-between; align-items: center; padding: 20px 0; border-bottom: 1px dashed rgba(30,58,138,0.16); margin-bottom: 26px; flex-wrap: wrap; gap: 10px; }
+  nav a { color: #1E3A8A; text-decoration: none; font-weight: 600; font-size: 13.5px; margin-left: 14px; }
+  .card { background: rgba(255,253,240,0.96); border: 1px solid rgba(30,58,138,0.22); border-radius: 16px; padding: 24px 26px; box-shadow: 0 8px 24px rgba(15,23,42,0.05); margin-bottom: 18px; }
+  h1 { margin: 0 0 6px; font-size: 28px; }
+  h2 { margin: 22px 0 8px; font-size: 18px; color: #1E3A8A; }
+  h2:first-of-type { margin-top: 6px; }
+  p, li { font-size: 14.5px; color: #334155; }
+  ul { padding-left: 20px; }
+  .meta { font-size: 12.5px; color: #64748B; margin-bottom: 18px; }
+  .badge { display: inline-block; background: rgba(22,163,74,0.12); color: #166534; font-weight: 700; font-size: 12px; padding: 4px 10px; border-radius: 999px; margin-bottom: 10px; }
+  footer { font-size: 12.5px; color: #64748B; border-top: 1px dashed rgba(30,58,138,0.20); padding-top: 18px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+  footer a { color: #1E3A8A; text-decoration: none; font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav>
+    <a class="logo" href="index.html" style="margin-left:0;"><span class="not">not</span><span class="ed">ED</span></a>
+    <div>
+      <a href="index.html">Accueil</a>
+      <a href="support.html">Support</a>
+      <a href="https://github.com/rrigaud/notED" target="_blank" rel="noopener">GitHub</a>
+    </div>
+  </nav>
+
+  <div class="card">
+    <span class="badge">Zéro pub · Zéro serveur tiers · Open source MIT</span>
+    <h1>Politique de confidentialité</h1>
+    <div class="meta">Dernière mise à jour : 26 décembre 2026 — Applicable à notED sur iOS, iPadOS, macOS et Android.</div>
+
+    <h2>1. Principe général</h2>
+    <p><strong>notED</strong> est un client indépendant et open source (licence MIT) permettant aux élèves et parents de consulter leurs données scolaires <strong>EcoleDirecte</strong>. L’application ne dispose d’<strong>aucun serveur intermédiaire</strong>, n’intègre <strong>aucune publicité</strong> et n’utilise <strong>aucun traceur analytique ou marketing</strong>.</p>
+
+    <h2>2. Données traitées localement sur votre appareil</h2>
+    <ul>
+      <li><strong>Identifiants et jetons de session (dont QCM double authentification) :</strong> stockés exclusivement dans le coffre-fort matériel chiffré de votre système (<strong>Keychain</strong> sur iOS / iPadOS / macOS, <strong>Keystore</strong> sur Android).</li>
+      <li><strong>Données scolaires (notes, devoirs, contenus, emploi du temps, messages) :</strong> récupérées directement en HTTPS depuis les serveurs officiels d’EcoleDirecte (<code>api.ecoledirecte.com</code>) et mises en cache localement sur l’appareil uniquement pour permettre la consultation hors ligne.</li>
+      <li><strong>Préférences d’affichage :</strong> thème choisi, icônes, couleurs et ordre des matières, périodes visibles, état local des devoirs cochés, enregistrés localement sur l’appareil (<code>UserDefaults</code> sur Apple / préférences locales sur Android).</li>
+    </ul>
+
+    <h2>3. Aucun partage commercial</h2>
+    <p>notED ne collecte, ne vend, ne loue et ne transmet jamais vos données personnelles, scolaires ou d’identification à des tiers.</p>
+
+    <h2>4. Rapport d’incident anonymisé (strictement facultatif)</h2>
+    <p>Si vous appuyez volontairement sur <strong>« Signaler un problème »</strong> puis sur <strong>« Envoyer le rapport »</strong>, l’application transmet un message technique <strong>anonymisé</strong> via un formulaire Google Forms sécurisé, contenant uniquement :</p>
+    <ul>
+      <li>la version de l’application, la plateforme (iOS / Android), la version du système et le type d’appareil (ex. iPhone, iPad) ;</li>
+      <li>le type de profil (élève, parent ou démo) et le contexte d’ouverture du signalement ;</li>
+      <li>les derniers événements techniques anonymisés (codes HTTP, codes retour API, compteurs, <em>noms</em> de champs JSON observés) ;</li>
+      <li>le commentaire facultatif que vous décidez d’écrire (merci de ne jamais y saisir de donnée personnelle).</li>
+    </ul>
+    <p>Aucun nom, prénom, identifiant, mot de passe, note, texte de devoir, message ou pièce jointe n’est jamais inclus. Vous pouvez consulter le contenu JSON exact avant chaque envoi.</p>
+
+    <h2>5. Protection des mineurs (RGPD)</h2>
+    <p>notED étant conçu pour des élèves et leurs familles, la minimisation des données est totale : aucune donnée nominative n’est stockée hors de l’appareil de l’utilisateur.</p>
+
+    <h2>6. Suppression de vos données</h2>
+    <p>Vous pouvez effacer instantanément vos identifiants et votre session via <em>Réglages → Réglages avancés → Se déconnecter</em>. La désinstallation de l’application supprime définitivement l’intégralité du cache et des préférences locales.</p>
+
+    <h2>7. Indépendance &amp; Contact</h2>
+    <p>notED est un projet indépendant non affilié à EcoleDirecte / Aplim. Son code source est intégralement consultable sur <a href="https://github.com/rrigaud/notED" target="_blank" rel="noopener">GitHub</a>. Pour toute question relative à la confidentialité, vous pouvez utiliser la page <a href="support.html">Support</a>.</p>
+  </div>
+
+  <footer>
+    <span>© 2026 notED — Licence MIT</span>
+    <a href="index.html">← Retour à l’accueil</a>
+  </footer>
+</div>
+</body>
+</html>

@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Support — notED</title>
+<meta name="description" content="Aide, dépannage et contact pour l’application notED.">
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+    color: #1E293B; line-height: 1.62;
+    background-color: #FFFDF7;
+    background-image:
+      linear-gradient(to right, transparent 34px, rgba(220,38,38,0.22) 34px, rgba(220,38,38,0.22) 35.5px, transparent 35.5px),
+      repeating-linear-gradient(to bottom, transparent 0, transparent 23px, rgba(59,130,246,0.09) 23px, rgba(59,130,246,0.09) 24px),
+      repeating-linear-gradient(to right, transparent 0, transparent 23px, rgba(59,130,246,0.09) 23px, rgba(59,130,246,0.09) 24px);
+  }
+  .wrap { max-width: 820px; margin: 0 auto; padding: 0 24px 48px 50px; }
+  @media (max-width: 680px) { .wrap { padding: 0 16px 40px; } }
+  .logo { font-family: "Noteworthy", "Bradley Hand", cursive; line-height: 1; display: inline-flex; align-items: baseline; text-decoration: none; font-size: 26px; }
+  .logo .not { font-weight: 300; color: rgba(30,41,59,0.78); }
+  .logo .ed { font-weight: 800; color: #C81A1A; padding: 0 7px; border: 2.3px solid #C81A1A; border-radius: 52% 48% 55% 45% / 44% 58% 42% 56%; transform: rotate(-2.5deg); }
+  nav { display: flex; justify-content: space-between; align-items: center; padding: 20px 0; border-bottom: 1px dashed rgba(30,58,138,0.16); margin-bottom: 26px; flex-wrap: wrap; gap: 10px; }
+  nav a { color: #1E3A8A; text-decoration: none; font-weight: 600; font-size: 13.5px; margin-left: 14px; }
+  .card { background: rgba(255,253,240,0.96); border: 1px solid rgba(30,58,138,0.22); border-radius: 16px; padding: 24px 26px; box-shadow: 0 8px 24px rgba(15,23,42,0.05); margin-bottom: 18px; }
+  h1 { margin: 0 0 8px; font-size: 28px; }
+  h2 { margin: 18px 0 8px; font-size: 17px; color: #1E3A8A; }
+  p, li { font-size: 14.5px; color: #334155; }
+  ul { padding-left: 20px; }
+  .btn { display: inline-block; background: #C81A1A; color: #fff; text-decoration: none; padding: 10px 18px; border-radius: 999px; font-weight: 700; font-size: 13.5px; margin-top: 6px; }
+  footer { font-size: 12.5px; color: #64748B; border-top: 1px dashed rgba(30,58,138,0.20); padding-top: 18px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+  footer a { color: #1E3A8A; text-decoration: none; font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav>
+    <a class="logo" href="index.html" style="margin-left:0;"><span class="not">not</span><span class="ed">ED</span></a>
+    <div>
+      <a href="index.html">Accueil</a>
+      <a href="privacy.html">Confidentialité</a>
+      <a href="https://github.com/rrigaud/notED" target="_blank" rel="noopener">GitHub</a>
+    </div>
+  </nav>
+
+  <div class="card">
+    <h1>Support &amp; aide</h1>
+    <p>Un souci de connexion, un bug d’affichage ou une évolution d’EcoleDirecte ? Voici les solutions les plus rapides.</p>
+
+    <h2>1. Signaler un bug en 1 clic depuis l’application</h2>
+    <p>Ouvre <strong>notED → Réglages → Signaler un problème</strong> (ou le bouton affiché sous un message d’erreur). Le rapport envoyé est strictement anonymisé et te montre exactement son contenu JSON avant envoi.</p>
+
+    <h2>2. Dépannage rapide</h2>
+    <ul>
+      <li><strong>Session expirée / erreur de connexion :</strong> vérifie d’abord que ton identifiant et ton mot de passe fonctionnent sur le site officiel EcoleDirecte, puis déconnecte-toi et reconnecte-toi dans <em>Réglages → Réglages avancés</em>.</li>
+      <li><strong>Question de vérification (QCM) :</strong> EcoleDirecte demande parfois une vérification unique par appareil ; notED mémorise automatiquement ton jeton de confiance localement.</li>
+      <li><strong>Pièces jointes :</strong> si un document ne s’ouvre pas, il peut s’agir d’un format protégé — ouvre-le temporairement dans l’application officielle EcoleDirecte.</li>
+      <li><strong>Tester sans compte :</strong> sur l’écran de connexion, touche <em>« Tester avec un profil exemple → »</em>.</li>
+    </ul>
+
+    <h2>3. Contacter le développeur / proposer une idée</h2>
+    <p>Le suivi des bugs, des évolutions et de la version Android est ouvert à tous sur GitHub :</p>
+    <a class="btn" href="https://github.com/rrigaud/notED/issues" target="_blank" rel="noopener">Ouvrir une demande sur GitHub ↗</a>
+  </div>
+
+  <footer>
+    <span>© 2026 notED — Licence MIT</span>
+    <a href="index.html">← Retour à l’accueil</a>
+  </footer>
+</div>
+</body>
+</html>
