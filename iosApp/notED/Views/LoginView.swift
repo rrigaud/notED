@@ -25,11 +25,11 @@ struct LoginView: View {
                 VStack(spacing: 24) {
                     Spacer(minLength: 36)
 
-                    // Logo notED + 3 atouts clés
+                    // Logo notED + 5 atouts clés
                     VStack(spacing: 14) {
                         NotEdLogoView(theme: theme, size: 44)
 
-                        VStack(alignment: .leading, spacing: 10) {
+                        VStack(alignment: .leading, spacing: 9) {
                             HStack(alignment: .center, spacing: 10) {
                                 Text("19")
                                     .font(theme.numberFont(size: 12, weight: .bold))
@@ -44,13 +44,13 @@ struct LoginView: View {
                                     }
                                     .rotationEffect(.degrees(-2.5))
                                     .frame(width: 28, height: 24)
-                                Text("Tes notes et moyennes EcoleDirecte, en un coup d’œil.")
+                                Text("Tes notes et moyennes, en un coup d’œil.")
                                     .fixedSize(horizontal: false, vertical: true)
                             }
 
                             HStack(alignment: .center, spacing: 10) {
                                 Image(systemName: "chart.line.uptrend.xyaxis")
-                                    .font(.system(size: 17, weight: .semibold))
+                                    .font(.system(size: 16, weight: .semibold))
                                     .foregroundStyle(p.accent)
                                     .frame(width: 28, height: 24)
                                 Text("Graphiques intuitifs et dynamiques.")
@@ -58,15 +58,35 @@ struct LoginView: View {
                             }
 
                             HStack(alignment: .center, spacing: 10) {
-                                Image(systemName: "paintpalette")
-                                    .font(.system(size: 17, weight: .semibold))
+                                Image(systemName: "text.book.closed")
+                                    .font(.system(size: 16, weight: .semibold))
                                     .foregroundStyle(p.accent)
                                     .frame(width: 28, height: 24)
-                                Text("Personnalisation avancée (icônes, couleurs…).")
+                                (Text("Devoirs suivis et ")
+                                 + Text("contrôles repérés").foregroundStyle(p.accent).fontWeight(.bold)
+                                 + Text("."))
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+
+                            HStack(alignment: .center, spacing: 10) {
+                                Image(systemName: "calendar")
+                                    .font(.system(size: 16, weight: .semibold))
+                                    .foregroundStyle(p.accent)
+                                    .frame(width: 28, height: 24)
+                                Text("Emploi du temps et messages réunis.")
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+
+                            HStack(alignment: .center, spacing: 10) {
+                                Image(systemName: "paintpalette")
+                                    .font(.system(size: 16, weight: .semibold))
+                                    .foregroundStyle(p.accent)
+                                    .frame(width: 28, height: 24)
+                                Text("Personnalisation (thèmes, icônes, couleurs).")
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                         }
-                        .font(theme.uiFont(size: 14))
+                        .font(theme.uiFont(size: 13.5))
                         .foregroundStyle(p.muted)
                     }
 
@@ -178,19 +198,37 @@ struct LoginView: View {
                     .disabled(identifier.trimmingCharacters(in: .whitespaces).isEmpty || password.isEmpty || appState.isLoading)
                     .opacity((identifier.isEmpty || password.isEmpty) ? 0.55 : 1)
 
-                    // Garanties sobres et rassurantes (alignées l'une sous l'autre)
-                    VStack(alignment: .leading, spacing: 8) {
-                        Label("Sans pub", systemImage: "slash.circle")
-                        Label("100 % sur l’appareil", systemImage: "lock.shield")
+                    // 3 vignettes de confiance (visuelles et rassurantes)
+                    HStack(spacing: 8) {
+                        trustVignette(
+                            icon: "slash.circle",
+                            title: "Sans pub",
+                            subtitle: "Jamais",
+                            tint: Color(red: 0.863, green: 0.149, blue: 0.149),
+                            theme: theme
+                        )
+
+                        trustVignette(
+                            icon: "lock.shield",
+                            title: "100 % local",
+                            subtitle: "Keychain iOS",
+                            tint: Color(red: 0.086, green: 0.639, blue: 0.290),
+                            theme: theme
+                        )
+
                         if let repoURL = URL(string: "https://github.com/rrigaud/notED") {
                             Link(destination: repoURL) {
-                                Label("Code source libre (MIT)", systemImage: "chevron.left.forwardslash.chevron.right")
-                                    .foregroundStyle(p.muted)
+                                trustVignette(
+                                    icon: "chevron.left.forwardslash.chevron.right",
+                                    title: "Open source",
+                                    subtitle: "Licence MIT",
+                                    tint: Color(red: 0.118, green: 0.227, blue: 0.541),
+                                    theme: theme
+                                )
                             }
+                            .buttonStyle(.plain)
                         }
                     }
-                    .font(theme.uiFont(size: 12))
-                    .foregroundStyle(p.muted)
 
                     Divider()
                         .padding(.horizontal, 24)
@@ -222,6 +260,48 @@ struct LoginView: View {
                 .presentationDragIndicator(.visible)
             }
         }
+    }
+    private func trustVignette(
+        icon: String,
+        title: String,
+        subtitle: String,
+        tint: Color,
+        theme: NotEdThemeID
+    ) -> some View {
+        let p = theme.palette
+        let isDark = theme.preferredColorScheme == .dark
+        let iconTint = isDark ? tint.opacity(0.95) : tint
+
+        return VStack(spacing: 4) {
+            Image(systemName: icon)
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(isDark ? .white : iconTint)
+                .frame(width: 28, height: 28)
+                .background(Circle().fill(iconTint.opacity(isDark ? 0.30 : 0.13)))
+
+            Text(title)
+                .font(theme.uiFont(size: 11, weight: .bold))
+                .foregroundStyle(p.text)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+
+            Text(subtitle)
+                .font(theme.uiFont(size: 9.5))
+                .foregroundStyle(p.muted)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 9)
+        .padding(.horizontal, 4)
+        .background(
+            RoundedRectangle(cornerRadius: min(14, p.cornerRadius), style: .continuous)
+                .fill(p.cardFill)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: min(14, p.cornerRadius), style: .continuous)
+                .stroke(p.cardBorder, lineWidth: 1)
+        )
     }
 }
 

@@ -445,7 +445,8 @@ final class AppState: ObservableObject {
         selectedStudent = DemoProfileProvider.shared.demoStudent
         let entry = repository.loadDemoNotes(nowEpochMillis: Int64(Date().timeIntervalSince1970 * 1000))
         applyNotesEntry(entry)
-        homeworkPayload = repository.loadDemoHomework()
+        let todayIso = Self.isoTodayString
+        homeworkPayload = repository.loadDemoHomework(todayIso: todayIso)
         homeworkError = nil
         homeworkLastSyncedAt = Date()
         localHomeworkDoneOverrides = [:]
@@ -454,7 +455,7 @@ final class AppState: ObservableObject {
         timetableDiffsBySlotId = [:]
         timetableError = nil
         timetableSyncFeedback = nil
-        let demoMail = repository.loadDemoMessages(folderType: "received", folderId: 0)
+        let demoMail = repository.loadDemoMessages(folderType: "received", folderId: 0, todayIso: todayIso)
         messagesPayload = demoMail
         knownMessageFolders = demoMail.folders
         homeRecentMessages = Array(demoMail.messages.prefix(3))
@@ -504,9 +505,11 @@ final class AppState: ObservableObject {
         if isDemoMode {
             let entry = repository.loadDemoNotes(nowEpochMillis: Int64(Date().timeIntervalSince1970 * 1000))
             applyNotesEntry(entry)
-            homeworkPayload = repository.loadDemoHomework()
-            let demoMail = repository.loadDemoMessages(folderType: "received", folderId: 0)
+            let todayIso = Self.isoTodayString
+            homeworkPayload = repository.loadDemoHomework(todayIso: todayIso)
+            let demoMail = repository.loadDemoMessages(folderType: "received", folderId: 0, todayIso: todayIso)
             messagesPayload = demoMail
+            homeRecentMessages = Array(demoMail.messages.prefix(3))
             knownMessageFolders = demoMail.folders
             recordMessageFolderCounts(from: demoMail)
         } else {
@@ -519,6 +522,10 @@ final class AppState: ObservableObject {
         }
     }
 
+    private static var isoTodayString: String {
+        isoDateFormatter.string(from: Date())
+    }
+
     private static let syncTimeFormatter: DateFormatter = {
         let df = DateFormatter()
         df.locale = Locale(identifier: "fr_FR")
@@ -529,7 +536,7 @@ final class AppState: ObservableObject {
     func refreshHomework() async {
         guard let student = selectedStudent else { return }
         if isDemoMode {
-            homeworkPayload = repository.loadDemoHomework()
+            homeworkPayload = repository.loadDemoHomework(todayIso: Self.isoTodayString)
             homeworkError = nil
             let now = Date()
             homeworkLastSyncedAt = now
@@ -824,7 +831,7 @@ final class AppState: ObservableObject {
         selectedMessageFolder = targetFolder
 
         if isDemoMode {
-            let demo = repository.loadDemoMessages(folderType: targetFolder.type, folderId: targetFolder.folderId)
+            let demo = repository.loadDemoMessages(folderType: targetFolder.type, folderId: targetFolder.folderId, todayIso: Self.isoTodayString)
             messagesPayload = demo
             if !demo.folders.isEmpty {
                 knownMessageFolders = demo.folders

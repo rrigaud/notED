@@ -228,18 +228,20 @@ class NotEdRepository(
     fun loadCachedNotes(studentId: Long): CachedNotesEntry? =
         offlineCache.load(studentId)
 
-    fun loadDemoNotes(nowEpochMillis: Long): CachedNotesEntry =
-        CachedNotesEntry(
-            rawJson = DemoProfileProvider.createRawEnvelopeJson(),
-            payload = DemoProfileProvider.createNotesPayload(),
+    fun loadDemoNotes(nowEpochMillis: Long): CachedNotesEntry {
+        val todayIso = DemoProfileProvider.epochMillisToIso(nowEpochMillis)
+        return CachedNotesEntry(
+            rawJson = DemoProfileProvider.createRawEnvelopeJson(todayIso = todayIso),
+            payload = DemoProfileProvider.createNotesPayload(todayIso = todayIso),
             syncedAtEpochMillis = nowEpochMillis,
         )
+    }
 
-    fun loadDemoHomework(): HomeworkPayload =
-        DemoProfileProvider.createHomeworkPayload()
+    fun loadDemoHomework(todayIso: String): HomeworkPayload =
+        DemoProfileProvider.createHomeworkPayload(todayIso = todayIso)
 
-    fun loadDemoMessages(folderType: String = "received", folderId: Long = 0L): MessagesPayload =
-        DemoProfileProvider.createMessagesPayload(folderType = folderType, folderId = folderId)
+    fun loadDemoMessages(folderType: String = "received", folderId: Long = 0L, todayIso: String): MessagesPayload =
+        DemoProfileProvider.createMessagesPayload(folderType = folderType, folderId = folderId, todayIso = todayIso)
 
     fun loadDemoTimetable(mondayIso: String, fridayIso: String): TimetablePayload =
         DemoProfileProvider.createTimetablePayload(mondayIso = mondayIso, fridayIso = fridayIso)
