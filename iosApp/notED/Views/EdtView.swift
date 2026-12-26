@@ -95,43 +95,45 @@ struct EdtView: View {
         let displayedDays = hasSaturday ? week.dayDates : Array(week.dayDates.prefix(5))
         let homeDayIso = EdtDateHelper.isoString(from: EdtDateHelper.initialSelectedDay())
 
+        let isAwayFromToday = currentWeekOffset != 0 || selectedDayIso != homeDayIso
+
         ZStack(alignment: .top) {
             VStack(spacing: 10) {
-                // Barre supérieure fixe : date active + bouton « ↺ Auj. »
-                HStack {
-                    Text(EdtDateHelper.fullDayLabel(selectedDayIso))
-                        .font(theme.uiFont(size: 13.5, weight: .bold))
-                        .foregroundStyle(p.text)
+                // Barre supérieure stable : navigation semaine pleine largeur + bouton rond fixe « ↺ » (zéro saut !)
+                HStack(spacing: 8) {
+                    weekCarousel(theme: theme, isDark: isDark)
 
-                    Spacer()
-
-                    if currentWeekOffset != 0 || selectedDayIso != homeDayIso {
-                        Button {
-                            jumpToToday()
-                        } label: {
-                            HStack(spacing: 4) {
-                                Image(systemName: "arrow.uturn.left")
-                                    .font(.system(size: 10, weight: .bold))
-                                Text("Auj.")
-                                    .font(theme.uiFont(size: 11, weight: .bold))
-                            }
-                            .foregroundStyle(p.accent)
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 4)
-                            .background(Capsule().fill(p.accentSoft))
-                            .overlay(Capsule().stroke(p.accent.opacity(0.32), lineWidth: 0.9))
-                        }
-                        .buttonStyle(.plain)
-                        .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                    Button {
+                        jumpToToday()
+                    } label: {
+                        Image(systemName: "arrow.uturn.left")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(isAwayFromToday ? (p.isHighlighter ? p.text : p.accent) : p.muted.opacity(0.45))
+                            .frame(width: 44, height: 44)
+                            .background(
+                                Circle()
+                                    .fill(
+                                        isAwayFromToday
+                                            ? p.accentSoft
+                                            : (isDark ? Color.white.opacity(0.08) : Color.black.opacity(0.04))
+                                    )
+                            )
+                            .overlay(
+                                Circle()
+                                    .stroke(
+                                        isAwayFromToday ? p.accent.opacity(0.45) : p.cardBorder,
+                                        lineWidth: isAwayFromToday ? 1.1 : 0.9
+                                    )
+                            )
+                            .contentShape(Circle())
                     }
+                    .buttonStyle(.plain)
+                    .disabled(!isAwayFromToday)
+                    .accessibilityLabel("Revenir à aujourd’hui")
+                    .animation(.easeOut(duration: 0.16), value: isAwayFromToday)
                 }
-                .padding(.horizontal, 18)
+                .padding(.horizontal, 16)
                 .padding(.top, 4)
-                .animation(.snappy(duration: 0.2), value: selectedDayIso)
-
-                // Carrousel C1 Liquid Glass 3 semaines
-                weekCarousel(theme: theme, isDark: isDark)
-                    .padding(.horizontal, 16)
 
                 // Sélecteur rapide Lun–Ven (+ Sam si cours)
                 dayPickerStrip(days: displayedDays, weekSlots: weekSlots, theme: theme)
@@ -212,93 +214,83 @@ struct EdtView: View {
         }
     }
 
-    // MARK: - Carrousel C1 Liquid Glass (3 semaines visibles)
+    // MARK: - Navigation semaine native Apple Calendrier (`‹ | 4–8 jan. · Sem. A | ›`)
 
     private func weekCarousel(theme: NotEdThemeID, isDark: Bool) -> some View {
         let p = theme.palette
+        let currentOffset = currentWeekOffset
+        let minOffset = weeks.first?.offsetFromCurrent ?? -8
+        let maxOffset = weeks.last?.offsetFromCurrent ?? 12
+        let canGoPrev = currentOffset > minOffset
+        let canGoNext = currentOffset < maxOffset
+        let week = activeWeek
+        let isCurrent = week.offsetFromCurrent == 0
 
-        return GeometryReader { geo in
-            let containerWidth = max(288, geo.size.width)
-            let slotWidth = floor(containerWidth / 3)
-            let sidePadding = max(0, (containerWidth - slotWidth) / 2)
-
-            ZStack {
-                Capsule()
-                    .fill(isDark ? Color.white.opacity(0.14) : Color.white.opacity(0.92))
-                    .overlay(Capsule().stroke(p.cardBorder.opacity(0.9), lineWidth: 1))
-                    .shadow(color: .black.opacity(isDark ? 0.25 : 0.08), radius: 6, y: 2)
-                    .frame(width: slotWidth, height: 42)
-                    .allowsHitTesting(false)
-
-                ScrollViewReader { proxy in
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 0) {
-                            Color.clear
-                                .frame(width: sidePadding, height: 42)
-                                .accessibilityHidden(true)
-
-                            HStack(spacing: 0) {
-                                ForEach(weeks) { week in
-                                    let isCenter = week.offsetFromCurrent == currentWeekOffset
-                                    let isCurrent = week.offsetFromCurrent == 0
-
-                                    Button {
-                                        withAnimation(.spring(response: 0.30, dampingFraction: 0.88)) {
-                                            selectedWeekOffset = week.offsetFromCurrent
-                                        }
-                                    } label: {
-                                        VStack(spacing: 1) {
-                                            Text(week.rangeLabel)
-                                                .font(theme.uiFont(size: 12, weight: isCenter ? .bold : .semibold))
-                                                .foregroundStyle(
-                                                    isCenter
-                                                        ? (isCurrent ? Color(red: 0.118, green: 0.227, blue: 0.541) : p.text)
-                                                        : p.muted
-                                                )
-                                                .monospacedDigit()
-                                                .lineLimit(1)
-                                                .minimumScaleFactor(0.85)
-
-                                            Text(week.subtitleLabel(parityMode: appState.edtWeekParityMode))
-                                                .font(theme.uiFont(size: 9.8, weight: isCenter ? .semibold : .regular))
-                                                .foregroundStyle(p.muted)
-                                                .lineLimit(1)
-                                        }
-                                        .frame(width: slotWidth, height: 42)
-                                        .opacity(isCenter ? 1.0 : 0.50)
-                                        .scaleEffect(isCenter ? 1.0 : 0.88)
-                                        .animation(.easeOut(duration: 0.16), value: isCenter)
-                                        .contentShape(Rectangle())
-                                    }
-                                    .buttonStyle(.plain)
-                                    .id(week.offsetFromCurrent)
-                                }
-                            }
-                            .scrollTargetLayout()
-
-                            Color.clear
-                                .frame(width: sidePadding, height: 42)
-                                .accessibilityHidden(true)
-                        }
-                    }
-                    .scrollTargetBehavior(.viewAligned)
-                    .scrollPosition(id: $selectedWeekOffset, anchor: .center)
-                    .onAppear {
-                        DispatchQueue.main.async {
-                            proxy.scrollTo(currentWeekOffset, anchor: .center)
-                        }
-                    }
-                    .onChange(of: containerWidth) { _, _ in
-                        DispatchQueue.main.async {
-                            proxy.scrollTo(currentWeekOffset, anchor: .center)
-                        }
-                    }
+        return HStack(spacing: 6) {
+            Button {
+                guard canGoPrev else { return }
+                withAnimation(.snappy(duration: 0.22)) {
+                    selectedWeekOffset = currentOffset - 1
                 }
+            } label: {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(canGoPrev ? p.text : p.muted.opacity(0.35))
+                    .frame(width: 32, height: 32)
+                    .background(
+                        Circle()
+                            .fill(isDark ? Color.white.opacity(0.10) : Color.black.opacity(0.05))
+                    )
+                    .contentShape(Circle())
             }
-            .frame(width: containerWidth, height: 50)
-            .modifier(EdtGlassCarouselSurface(borderColor: p.cardBorder))
+            .buttonStyle(.plain)
+            .disabled(!canGoPrev)
+            .accessibilityLabel("Semaine précédente")
+
+            VStack(spacing: 0) {
+                Text(week.rangeLabel)
+                    .font(theme.uiFont(size: 13, weight: .bold))
+                    .foregroundStyle(
+                        isCurrent && !p.isHighlighter
+                            ? (isDark ? Color.white : Color(red: 0.118, green: 0.227, blue: 0.541))
+                            : p.text
+                    )
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+
+                Text(week.subtitleLabel(parityMode: appState.edtWeekParityMode))
+                    .font(theme.uiFont(size: 10, weight: .semibold))
+                    .foregroundStyle(p.muted)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity)
+            .contentTransition(.numericText())
+
+            Button {
+                guard canGoNext else { return }
+                withAnimation(.snappy(duration: 0.22)) {
+                    selectedWeekOffset = currentOffset + 1
+                }
+            } label: {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(canGoNext ? p.text : p.muted.opacity(0.35))
+                    .frame(width: 32, height: 32)
+                    .background(
+                        Circle()
+                            .fill(isDark ? Color.white.opacity(0.10) : Color.black.opacity(0.05))
+                    )
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .disabled(!canGoNext)
+            .accessibilityLabel("Semaine suivante")
         }
-        .frame(height: 50)
+        .padding(.horizontal, 6)
+        .frame(maxWidth: .infinity)
+        .frame(height: 44)
+        .modifier(EdtGlassCarouselSurface(borderColor: p.cardBorder))
     }
 
     // MARK: - Sélecteur rapide Lun–Ven (+ Sam si cours)
