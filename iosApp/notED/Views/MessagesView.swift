@@ -885,10 +885,14 @@ private struct MessageBodyView: View {
 
                 case .quote(let level, let content):
                     let clampedLevel = max(1, min(level, 3))
-                    HStack(alignment: .top, spacing: 10) {
-                        RoundedRectangle(cornerRadius: 2, style: .continuous)
-                            .fill(clampedLevel == 1 ? p.accent.opacity(isDark ? 0.55 : 0.45) : p.muted.opacity(0.45))
-                            .frame(width: 2.5)
+                    HStack(alignment: .top, spacing: 8) {
+                        HStack(spacing: 4) {
+                            ForEach(0..<clampedLevel, id: \.self) { barIdx in
+                                RoundedRectangle(cornerRadius: 2, style: .continuous)
+                                    .fill(barIdx == 0 ? p.accent.opacity(isDark ? 0.55 : 0.45) : p.muted.opacity(0.42))
+                                    .frame(width: 2.5)
+                            }
+                        }
 
                         Text(content)
                             .font(theme.uiFont(size: 13))
@@ -897,18 +901,28 @@ private struct MessageBodyView: View {
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .padding(.leading, CGFloat((clampedLevel - 1) * 10))
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    private static let edDateLineRegex: NSRegularExpression? = try? NSRegularExpression(
+        pattern: #"^\(\s*le\s+[^)\n]*?\d{4}\s+(?:a|à)\s+\d{1,2}[:h]\d{2}(?::\d{2})?\s*\)\s*:?$"#,
+        options: [.caseInsensitive]
+    )
+
+    private static let edSingleLineRegex: NSRegularExpression? = try? NSRegularExpression(
+        pattern: #"^de\s+[^\n(]{2,120}\s*\(\s*le\s+[^)\n]*?\d{4}\s+(?:a|à)\s+\d{1,2}[:h]\d{2}(?::\d{2})?\s*\)\s*:?$"#,
+        options: [.caseInsensitive]
+    )
+
     private static func parseSegments(from raw: String) -> [MessageBodySegment] {
         let lines = raw.components(separatedBy: "\n")
         var segments: [MessageBodySegment] = []
         var buffer: [String] = []
         var currentQuoteLevel: Int? = nil
+        var cascadeDepth = 0
         var nextId = 0
 
         func flush() {
@@ -925,64 +939,113 @@ private struct MessageBodyView: View {
             nextId += 1
         }
 
-        var inForwardedOrOriginalBlock = false
-
         for (index, line) in lines.enumerated() {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
 
-            // 1. Séparateur explicite de message transféré / d'origine (ex. « --- Message transféré --- »)
+            // 1. Séparateur explicite de message transféré / d'origine
             if let div = detectSeparatorHeader(trimmed) {
                 flush()
+                cascadeDepth += 1
                 segments.append(MessageBodySegment(id: nextId, kind: .divider(label: div.label, icon: div.icon)))
                 nextId += 1
-                inForwardedOrOriginalBlock = true
-                currentQuoteLevel = 1
+                currentQuoteLevel = cascadeDepth
                 continue
             }
 
-            // 2. En-tête de réponse classique (« Le 12/12/2026 à 14:30, ... a écrit : » / « On ... wrote: »)
+            // 2. Format réel EcoleDirecte (2 lignes ou 1 ligne) :
+            //    « De M. Martin DUPONT »
+            //    « (le jeudi 17 décembre 2026 à 17:52) »
+            if isEcoleDirecteReplyStart(lines: lines, at: index) {
+                flush()
+                cascadeDepth += 1
+                segments.append(MessageBodySegment(id: nextId, kind: .divider(label: "Message précédent", icon: "arrow.turn.up.left")))
+                nextId += 1
+                currentQuoteLevel = cascadeDepth
+                buffer.append(trimmed)
+                continue
+            }
+
+            // 3. En-tête de réponse classique (« Le 12/12/2026 à 14:30, ... a écrit : » / « On ... wrote: »)
             if isReplyAttributionLine(trimmed) {
                 flush()
+                cascadeDepth += 1
                 segments.append(MessageBodySegment(id: nextId, kind: .divider(label: "Message précédent", icon: "arrow.turn.up.left")))
                 nextId += 1
-                inForwardedOrOriginalBlock = true
-                currentQuoteLevel = 1
+                currentQuoteLevel = cascadeDepth
                 buffer.append(trimmed)
                 continue
             }
 
-            // 3. Bloc Outlook / EcoleDirecte (« De : ... » suivi de « Envoyé : » ou « Date : »)
-            if !inForwardedOrOriginalBlock && isMailHeaderBlockStart(lines: lines, at: index) {
+            // 4. Bloc Outlook (« De : ... » suivi de « Envoyé : » ou « Date : »)
+            if isMailHeaderBlockStart(lines: lines, at: index) {
                 flush()
+                cascadeDepth += 1
                 segments.append(MessageBodySegment(id: nextId, kind: .divider(label: "Message précédent", icon: "arrow.turn.up.left")))
                 nextId += 1
-                inForwardedOrOriginalBlock = true
-                currentQuoteLevel = 1
+                currentQuoteLevel = cascadeDepth
                 buffer.append(trimmed)
                 continue
             }
 
-            // 4. Lignes préfixées par « > » (niveaux de citation imbriqués)
+            // 5. Lignes préfixées par « > » (niveaux de citation imbriqués)
             let quoteInfo = stripQuotePrefix(trimmed)
             if quoteInfo.level > 0 {
-                if currentQuoteLevel != quoteInfo.level {
+                let effectiveLevel = cascadeDepth + quoteInfo.level
+                if currentQuoteLevel != effectiveLevel {
                     flush()
-                    currentQuoteLevel = quoteInfo.level
+                    currentQuoteLevel = effectiveLevel
                 }
                 buffer.append(quoteInfo.text)
                 continue
             }
 
-            // 5. Ligne normale (reste dans le bloc cité si on est après un séparateur de réponse/transfert)
-            if !inForwardedOrOriginalBlock && currentQuoteLevel != nil {
+            // 6. Ligne normale (reste au niveau de citation courant si on est dans un historique)
+            if cascadeDepth == 0 && currentQuoteLevel != nil {
                 flush()
                 currentQuoteLevel = nil
+            } else if cascadeDepth > 0 && currentQuoteLevel != cascadeDepth {
+                flush()
+                currentQuoteLevel = cascadeDepth
             }
             buffer.append(line)
         }
 
         flush()
         return segments.isEmpty ? [MessageBodySegment(id: 0, kind: .text(raw))] : segments
+    }
+
+    private static func isEcoleDirecteReplyStart(lines: [String], at index: Int) -> Bool {
+        let current = lines[index].trimmingCharacters(in: .whitespaces)
+        guard !current.isEmpty else { return false }
+
+        // Cas 1 ligne : « De M. Martin DUPONT (le jeudi 17 décembre 2026 à 17:52) »
+        if let regex = edSingleLineRegex {
+            let range = NSRange(current.startIndex..., in: current)
+            if regex.firstMatch(in: current, range: range) != nil {
+                return true
+            }
+        }
+
+        // Cas 2 lignes : « De M. Martin DUPONT » puis « (le jeudi 17 décembre 2026 à 17:52) »
+        let folded = current.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "fr_FR"))
+        guard (folded.hasPrefix("de ") || folded.hasPrefix("de:")), current.count >= 4, current.count <= 140 else {
+            return false
+        }
+
+        // Cherche la prochaine ligne non vide (tolère 1 ligne vide éventuelle)
+        var nextIdx = index + 1
+        var skipped = 0
+        while nextIdx < lines.count && skipped <= 1 {
+            let candidate = lines[nextIdx].trimmingCharacters(in: .whitespaces)
+            if !candidate.isEmpty {
+                guard let regex = edDateLineRegex else { return false }
+                let range = NSRange(candidate.startIndex..., in: candidate)
+                return regex.firstMatch(in: candidate, range: range) != nil
+            }
+            nextIdx += 1
+            skipped += 1
+        }
+        return false
     }
 
     private static func detectSeparatorHeader(_ line: String) -> (label: String, icon: String)? {

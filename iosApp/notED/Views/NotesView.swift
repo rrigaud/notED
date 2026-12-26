@@ -415,8 +415,19 @@ private struct GeneralNotesPane: View {
                     HStack(alignment: .top, spacing: 8) {
                         ScrollView(showsIndicators: false) {
                             VStack(spacing: 12) {
-                                radarCard(summary: summary, theme: theme)
-                                moyGenBarCard(summary: summary, theme: theme, isDark: (theme.preferredColorScheme ?? colorScheme) == .dark, height: 68, horizontalPadding: 14)
+                                Button {
+                                    onExpandCard(.radar)
+                                } label: {
+                                    radarCard(summary: summary, theme: theme)
+                                }
+                                .buttonStyle(.plain)
+
+                                Button {
+                                    onExpandCard(.generalBar)
+                                } label: {
+                                    moyGenBarCard(summary: summary, theme: theme, isDark: (theme.preferredColorScheme ?? colorScheme) == .dark, height: 68, horizontalPadding: 14)
+                                }
+                                .buttonStyle(.plain)
 
                                 if summary.evolution.count >= 2 || appState.shouldShowPeriodHistogram {
                                     VStack(spacing: 8) {

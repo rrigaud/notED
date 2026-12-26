@@ -13,8 +13,24 @@ final class StoreKitManager: ObservableObject {
 
     private var updatesTask: Task<Void, Never>?
 
+    #if DEBUG
+    private static let debugForceProDefaultsKey = "noted.debug.forcePro"
+
+    /// Forçage local réservé aux builds Debug (screenshots, vidéos, tests UI).
+    /// Totalement absent des builds Release / TestFlight / App Store.
+    @Published var debugForceProEnabled: Bool = UserDefaults.standard.bool(forKey: "noted.debug.forcePro") {
+        didSet {
+            UserDefaults.standard.set(debugForceProEnabled, forKey: Self.debugForceProDefaultsKey)
+        }
+    }
+    #endif
+
     var isProUnlocked: Bool {
-        entitlementState == .unlocked
+        #if DEBUG
+        return debugForceProEnabled || entitlementState == .unlocked
+        #else
+        return entitlementState == .unlocked
+        #endif
     }
 
     init() {

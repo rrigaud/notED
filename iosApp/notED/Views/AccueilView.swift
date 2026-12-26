@@ -274,7 +274,7 @@ struct AccueilView: View {
             Divider().overlay(p.cardBorder.opacity(0.65))
 
             if let heroDay {
-                HStack(alignment: .center, spacing: 6) {
+                HStack(alignment: .center, spacing: 4) {
                     heroHomeworkBox(
                         date: heroDay.date,
                         entries: heroDay.entries,
@@ -286,17 +286,15 @@ struct AccueilView: View {
                         HStack(alignment: .top, spacing: 0) {
                             ForEach(Array(nextDays.enumerated()), id: \.element.date) { index, day in
                                 let isFirst = index == 0
-                                let isLastBeforeFuture = index == nextDays.count - 1 && !futureEntries.isEmpty
-                                let isAbsoluteEnd = index == nextDays.count - 1 && futureEntries.isEmpty
+                                let isLast = index == nextDays.count - 1
 
                                 timelineDayColumn(
                                     label: shortDayNumberLabel(day.date),
                                     entries: day.entries,
                                     isFirst: isFirst,
                                     leftDashed: false,
-                                    rightDashed: isLastBeforeFuture,
-                                    hideRightLine: isAbsoluteEnd,
-                                    isFuture: false,
+                                    rightDashed: isLast,
+                                    hideRightLine: false,
                                     theme: theme,
                                     isDark: isDark
                                 ) {
@@ -306,21 +304,14 @@ struct AccueilView: View {
                                 }
                             }
 
-                            if !futureEntries.isEmpty {
-                                timelineDayColumn(
-                                    label: "Suite",
-                                    entries: futureEntries,
-                                    isFirst: false,
-                                    leftDashed: true,
-                                    rightDashed: false,
-                                    hideRightLine: true,
-                                    isFuture: true,
-                                    theme: theme,
-                                    isDark: isDark
-                                ) {
-                                    withAnimation(.spring(response: 0.32, dampingFraction: 0.84)) {
-                                        expandedBucket = .future(entries: futureEntries)
-                                    }
+                            futureInlineCircleColumn(
+                                entries: futureEntries,
+                                hasLeftLine: !nextDays.isEmpty,
+                                theme: theme,
+                                isDark: isDark
+                            ) {
+                                withAnimation(.spring(response: 0.32, dampingFraction: 0.84)) {
+                                    expandedBucket = .future(entries: futureEntries)
                                 }
                             }
                         }
@@ -376,9 +367,9 @@ struct AccueilView: View {
 
                 homeworkProgressRing(
                     entries: entries,
-                    size: 44,
-                    lineWidth: 4.5,
-                    fontSize: 16,
+                    size: 40,
+                    lineWidth: 4.2,
+                    fontSize: 15,
                     theme: theme
                 )
 
@@ -397,9 +388,9 @@ struct AccueilView: View {
                         .lineLimit(1)
                 }
             }
-            .padding(.horizontal, 8)
+            .padding(.horizontal, 6)
             .padding(.vertical, 7)
-            .frame(width: 78)
+            .frame(width: 72)
             .background(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .fill(boxTint.opacity(isDark ? 0.16 : 0.06))
@@ -420,7 +411,6 @@ struct AccueilView: View {
         leftDashed: Bool,
         rightDashed: Bool,
         hideRightLine: Bool,
-        isFuture: Bool,
         theme: NotEdThemeID,
         isDark: Bool,
         action: @escaping () -> Void
@@ -432,8 +422,8 @@ struct AccueilView: View {
         let allDone = remaining == 0
         let evalCount = pendingEvaluationCount(in: entries)
         let blue = Color(red: 0.118, green: 0.227, blue: 0.541)
-        let dotColor: Color = evalCount > 0 ? p.accent : (allDone ? Self.doneGreen : (isFuture ? p.muted : blue))
-        let dotSize: CGFloat = evalCount > 0 ? 12 : 8
+        let dotColor: Color = evalCount > 0 ? p.accent : (allDone ? Self.doneGreen : blue)
+        let dotSize: CGFloat = evalCount > 0 ? 11 : 8
         let trackColor = p.muted.opacity(isDark ? 0.45 : 0.35)
         let stemColor: Color = evalCount > 0 ? p.accent.opacity(0.6) : (allDone ? Self.doneGreen.opacity(0.5) : trackColor)
 
@@ -445,27 +435,22 @@ struct AccueilView: View {
                     if evalCount > 0 {
                         Text("\(evalCount) éval.")
                             .font(theme.uiFont(size: 8.5, weight: .bold))
-                            .foregroundStyle(isFuture ? p.accent : .white)
+                            .foregroundStyle(.white)
                             .padding(.horizontal, 4.5)
                             .padding(.vertical, 1)
-                            .background(
-                                Capsule().fill(isFuture ? p.accent.opacity(isDark ? 0.24 : 0.12) : p.accent)
-                            )
-                            .overlay(
-                                Capsule().stroke(isFuture ? p.accent.opacity(0.45) : .clear, lineWidth: 0.8)
-                            )
+                            .background(Capsule().fill(p.accent))
                             .lineLimit(1)
                     }
                     Text(label)
-                        .font(theme.uiFont(size: 9.5, weight: isFuture ? .semibold : .bold))
-                        .foregroundStyle(isFuture ? p.muted : p.text)
+                        .font(theme.uiFont(size: 9.5, weight: .bold))
+                        .foregroundStyle(p.text)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.8)
+                        .minimumScaleFactor(0.78)
                 }
-                .frame(height: 36)
+                .frame(height: 34)
                 .padding(.bottom, 5)
 
-                // Ligne horizontale + nœud central
+                // Ligne horizontale (centre à Y = 45.5 pt) + nœud central
                 ZStack {
                     HStack(spacing: 0) {
                         timelineSegment(
@@ -473,7 +458,7 @@ struct AccueilView: View {
                             dashed: leftDashed,
                             hidden: false
                         )
-                        .padding(.leading, isFirst ? -6 : 0)
+                        .padding(.leading, isFirst ? -4 : 0)
 
                         timelineSegment(
                             color: trackColor,
@@ -497,18 +482,92 @@ struct AccueilView: View {
                 // Tige verticale
                 Rectangle()
                     .fill(stemColor)
-                    .frame(width: evalCount > 0 ? 2 : 1.5, height: 10)
+                    .frame(width: evalCount > 0 ? 2 : 1.5, height: 9)
 
                 // Cercle progressbar
                 homeworkProgressRing(
                     entries: entries,
-                    size: 34,
-                    lineWidth: 3.8,
-                    fontSize: 13,
+                    size: 32,
+                    lineWidth: 3.5,
+                    fontSize: 12.5,
                     theme: theme
                 )
             }
             .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// Cercle « Suite » posé directement dans le prolongement des pointillés (sans tige ni cadre),
+    /// centré exactement sur Y = 45.5 pt pour que les pointillés touchent son bord gauche.
+    private func futureInlineCircleColumn(
+        entries: [HomeworkEntry],
+        hasLeftLine: Bool,
+        theme: NotEdThemeID,
+        isDark: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        let p = theme.palette
+        let evalCount = pendingEvaluationCount(in: entries)
+        let trackColor = p.muted.opacity(isDark ? 0.45 : 0.35)
+        let isEmpty = entries.isEmpty
+
+        return Button(action: action) {
+            VStack(spacing: 0) {
+                VStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    Text("Suite")
+                        .font(theme.uiFont(size: 9.5, weight: .semibold))
+                        .foregroundStyle(p.muted)
+                        .lineLimit(1)
+                        .padding(.leading, hasLeftLine ? 8 : 4)
+                        .padding(.bottom, 3)
+                }
+                .frame(height: 29.5)
+
+                HStack(spacing: 0) {
+                    timelineSegment(
+                        color: trackColor,
+                        dashed: true,
+                        hidden: false
+                    )
+                    .frame(width: hasLeftLine ? 8 : 4, height: 2)
+
+                    if isEmpty {
+                        ZStack {
+                            Circle()
+                                .stroke(trackColor, style: StrokeStyle(lineWidth: 2, dash: [3.5, 3]))
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(p.muted.opacity(0.65))
+                        }
+                        .frame(width: 32, height: 32)
+                    } else {
+                        homeworkProgressRing(
+                            entries: entries,
+                            size: 32,
+                            lineWidth: 3.5,
+                            fontSize: 12.5,
+                            theme: theme
+                        )
+                    }
+                }
+
+                if evalCount > 0 {
+                    Text("\(evalCount) éval.")
+                        .font(theme.uiFont(size: 8.5, weight: .bold))
+                        .foregroundStyle(p.accent)
+                        .padding(.horizontal, 4.5)
+                        .padding(.vertical, 1)
+                        .background(Capsule().fill(p.accent.opacity(isDark ? 0.24 : 0.12)))
+                        .overlay(Capsule().stroke(p.accent.opacity(0.45), lineWidth: 0.8))
+                        .lineLimit(1)
+                        .padding(.top, 5)
+                        .padding(.leading, hasLeftLine ? 8 : 4)
+                }
+            }
+            .fixedSize(horizontal: true, vertical: false)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
