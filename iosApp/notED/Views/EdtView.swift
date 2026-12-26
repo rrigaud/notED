@@ -218,8 +218,9 @@ struct EdtView: View {
         let p = theme.palette
 
         return GeometryReader { geo in
-            let slotWidth = max(96, (geo.size.width - 12) / 3)
-            let sidePadding = (geo.size.width - slotWidth) / 2
+            let containerWidth = max(288, geo.size.width)
+            let slotWidth = floor(containerWidth / 3)
+            let sidePadding = max(0, (containerWidth - slotWidth) / 2)
 
             ZStack {
                 Capsule()
@@ -229,50 +230,72 @@ struct EdtView: View {
                     .frame(width: slotWidth, height: 42)
                     .allowsHitTesting(false)
 
-                ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(spacing: 0) {
-                        ForEach(weeks) { week in
-                            let isCenter = week.offsetFromCurrent == currentWeekOffset
-                            let isCurrent = week.offsetFromCurrent == 0
+                ScrollViewReader { proxy in
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 0) {
+                            Color.clear
+                                .frame(width: sidePadding, height: 42)
+                                .accessibilityHidden(true)
 
-                            Button {
-                                withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
-                                    selectedWeekOffset = week.offsetFromCurrent
-                                }
-                            } label: {
-                                VStack(spacing: 1) {
-                                    Text(week.rangeLabel)
-                                        .font(theme.uiFont(size: isCenter ? 12 : 10.5, weight: isCenter ? .bold : .semibold))
-                                        .foregroundStyle(
-                                            isCenter
-                                                ? (isCurrent ? Color(red: 0.118, green: 0.227, blue: 0.541) : p.text)
-                                                : p.muted
-                                        )
-                                        .monospacedDigit()
-                                        .lineLimit(1)
-                                        .minimumScaleFactor(0.85)
+                            HStack(spacing: 0) {
+                                ForEach(weeks) { week in
+                                    let isCenter = week.offsetFromCurrent == currentWeekOffset
+                                    let isCurrent = week.offsetFromCurrent == 0
 
-                                    Text(week.subtitleLabel(parityMode: appState.edtWeekParityMode))
-                                        .font(theme.uiFont(size: isCenter ? 9.8 : 9, weight: isCenter ? .semibold : .regular))
-                                        .foregroundStyle(p.muted)
-                                        .lineLimit(1)
+                                    Button {
+                                        withAnimation(.spring(response: 0.30, dampingFraction: 0.88)) {
+                                            selectedWeekOffset = week.offsetFromCurrent
+                                        }
+                                    } label: {
+                                        VStack(spacing: 1) {
+                                            Text(week.rangeLabel)
+                                                .font(theme.uiFont(size: 12, weight: isCenter ? .bold : .semibold))
+                                                .foregroundStyle(
+                                                    isCenter
+                                                        ? (isCurrent ? Color(red: 0.118, green: 0.227, blue: 0.541) : p.text)
+                                                        : p.muted
+                                                )
+                                                .monospacedDigit()
+                                                .lineLimit(1)
+                                                .minimumScaleFactor(0.85)
+
+                                            Text(week.subtitleLabel(parityMode: appState.edtWeekParityMode))
+                                                .font(theme.uiFont(size: 9.8, weight: isCenter ? .semibold : .regular))
+                                                .foregroundStyle(p.muted)
+                                                .lineLimit(1)
+                                        }
+                                        .frame(width: slotWidth, height: 42)
+                                        .opacity(isCenter ? 1.0 : 0.50)
+                                        .scaleEffect(isCenter ? 1.0 : 0.88)
+                                        .animation(.easeOut(duration: 0.16), value: isCenter)
+                                        .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .id(week.offsetFromCurrent)
                                 }
-                                .frame(width: slotWidth, height: 42)
-                                .opacity(isCenter ? 1.0 : 0.50)
-                                .scaleEffect(isCenter ? 1.0 : 0.90)
-                                .contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
-                            .id(week.offsetFromCurrent)
+                            .scrollTargetLayout()
+
+                            Color.clear
+                                .frame(width: sidePadding, height: 42)
+                                .accessibilityHidden(true)
                         }
                     }
-                    .scrollTargetLayout()
+                    .scrollTargetBehavior(.viewAligned)
+                    .scrollPosition(id: $selectedWeekOffset, anchor: .center)
+                    .onAppear {
+                        DispatchQueue.main.async {
+                            proxy.scrollTo(currentWeekOffset, anchor: .center)
+                        }
+                    }
+                    .onChange(of: containerWidth) { _, _ in
+                        DispatchQueue.main.async {
+                            proxy.scrollTo(currentWeekOffset, anchor: .center)
+                        }
+                    }
                 }
-                .contentMargins(.horizontal, sidePadding, for: .scrollContent)
-                .scrollTargetBehavior(.viewAligned)
-                .scrollPosition(id: $selectedWeekOffset, anchor: .center)
             }
-            .frame(width: geo.size.width, height: 50)
+            .frame(width: containerWidth, height: 50)
             .modifier(EdtGlassCarouselSurface(borderColor: p.cardBorder))
         }
         .frame(height: 50)
