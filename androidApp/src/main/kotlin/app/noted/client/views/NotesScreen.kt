@@ -182,23 +182,27 @@ fun NotesScreenContent(
         }
 
         if (activeSubject != null) {
-            SubjectNotesPane(
-                subject = activeSubject,
-                isAnnual = isAnnual,
-                showNonSignificant = state.showNonSignificant,
-                themeId = themeId,
-                vm = vm,
-            )
+            androidx.compose.runtime.key(state.selectedPeriodCode, activeSubject.code) {
+                SubjectNotesPane(
+                    subject = activeSubject,
+                    isAnnual = isAnnual,
+                    showNonSignificant = state.showNonSignificant,
+                    themeId = themeId,
+                    vm = vm,
+                )
+            }
         } else {
-            GeneralNotesPane(
-                summary = summary,
-                isAnnual = isAnnual,
-                showNonSignificant = state.showNonSignificant,
-                themeId = themeId,
-                vm = vm,
-                onExpandRadar = { showRadarOverlay = true },
-                onTapSelectedGrade = { onSelectSubjectCode(it.subjectCode) },
-            )
+            androidx.compose.runtime.key(state.selectedPeriodCode) {
+                GeneralNotesPane(
+                    summary = summary,
+                    isAnnual = isAnnual,
+                    showNonSignificant = state.showNonSignificant,
+                    themeId = themeId,
+                    vm = vm,
+                    onExpandRadar = { showRadarOverlay = true },
+                    onTapSelectedGrade = { onSelectSubjectCode(it.subjectCode) },
+                )
+            }
         }
     }
 
@@ -549,7 +553,7 @@ private fun SubjectNotesPane(
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     var activeGradeId by remember(subject.code) {
-        mutableStateOf(grades.firstOrNull { !isHiddenNonCounted(it) }?.id ?: grades.firstOrNull()?.id)
+        mutableStateOf(grades.firstOrNull()?.id)
     }
     var suppressScrollSync by remember { mutableStateOf(false) }
     var isScrubbingChart by remember { mutableStateOf(false) }
@@ -697,23 +701,22 @@ private fun SubjectNotesPane(
             }
         }
 
-        // Liste unique compacte des évaluations de la matière (épouse la hauteur du contenu)
-        Box(
+        // Liste unique compacte des évaluations de la matière : même marge basse dynamique
+        // que la vue MOY pour que même la toute dernière évaluation remonte à offset=0 et se déplie !
+        val subjectSnapBehavior = rememberSnapFlingBehavior(lazyListState = listState, snapPosition = SnapPosition.Start)
+        NotEdCard(
+            themeId = themeId,
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
                 .padding(horizontal = 16.dp),
-            contentAlignment = Alignment.TopCenter,
         ) {
-            val subjectSnapBehavior = rememberSnapFlingBehavior(lazyListState = listState, snapPosition = SnapPosition.Start)
-            NotEdCard(
-                themeId = themeId,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val dynamicBottomInset = (maxHeight - 80.dp).coerceAtLeast(180.dp)
                 LazyColumn(
                     state = listState,
                     flingBehavior = subjectSnapBehavior,
-                    contentPadding = PaddingValues(bottom = 104.dp),
+                    contentPadding = PaddingValues(bottom = dynamicBottomInset),
                 ) {
                     itemsIndexed(grades, key = { _, g -> g.id }) { index, grade ->
                         val prevPeriod = if (index > 0) grades[index - 1].periodCode else null
@@ -724,14 +727,17 @@ private fun SubjectNotesPane(
                                 modifier = Modifier.padding(horizontal = 12.dp),
                             )
                         }
+                        val isSelected = grade.id == activeGradeId
                         CompactGradeSheetRow(
                             grade = grade,
                             themeId = themeId,
                             subjectIcon = subjectIcon,
                             subjectColor = subjectColor,
-                            isSelected = grade.id == activeGradeId,
+                            isSelected = isSelected,
                             onClick = {
-                                jumpToGrade(index, grade.id, instant = false)
+                                if (!isSelected) {
+                                    jumpToGrade(index, grade.id, instant = false)
+                                }
                             },
                         )
                     }
