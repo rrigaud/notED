@@ -573,7 +573,9 @@ final class AppState: ObservableObject {
             case .requiresDoubleAuth(let challengeState):
                 activeChallenge = challengeState.challenge
             case .failure(let fail):
+                #if DEBUG
                 print("[notED] refreshHomework failure (requiresLogin=\(fail.requiresLogin)): \(fail.message)")
+                #endif
                 if fail.requiresLogin {
                     logout(clearError: false)
                     errorMessage = fail.message
@@ -585,18 +587,26 @@ final class AppState: ObservableObject {
                 }
             }
         } catch is CancellationError {
+            #if DEBUG
             print("[notED] refreshHomework cancelled (ignored)")
+            #endif
         } catch {
             let nsErr = error as NSError
             if nsErr.domain == NSURLErrorDomain && nsErr.code == NSURLErrorCancelled {
+                #if DEBUG
                 print("[notED] refreshHomework URL cancelled (ignored)")
+                #endif
                 return
             }
             if Task.isCancelled {
+                #if DEBUG
                 print("[notED] refreshHomework task cancelled (ignored)")
+                #endif
                 return
             }
+            #if DEBUG
             print("[notED] refreshHomework error: \(error.localizedDescription)")
+            #endif
             homeworkError = "Erreur de chargement : \(error.localizedDescription)"
             if hadExistingPayload {
                 showHomeworkFeedback(.refreshFailed)
@@ -660,7 +670,9 @@ final class AppState: ObservableObject {
                     }
                 }
             } catch {
+                #if DEBUG
                 print("[notED] loadMoreContent error: \(error.localizedDescription)")
+                #endif
                 break
             }
         }
@@ -779,7 +791,9 @@ final class AppState: ObservableObject {
             case .requiresDoubleAuth(let challengeState):
                 activeChallenge = challengeState.challenge
             case .failure(let fail):
+                #if DEBUG
                 print("[notED] refreshNotes failure (requiresLogin=\(fail.requiresLogin)): \(fail.message)")
+                #endif
                 if fail.requiresLogin {
                     logout(clearError: false)
                     errorMessage = fail.message
@@ -794,14 +808,20 @@ final class AppState: ObservableObject {
                 }
             }
         } catch is CancellationError {
+            #if DEBUG
             print("[notED] refreshNotes cancelled (ignored)")
+            #endif
         } catch {
             let nsErr = error as NSError
             if (nsErr.domain == NSURLErrorDomain && nsErr.code == NSURLErrorCancelled) || Task.isCancelled {
+                #if DEBUG
                 print("[notED] refreshNotes URL/task cancelled (ignored)")
+                #endif
                 return
             }
+            #if DEBUG
             print("[notED] refreshNotes error: \(error.localizedDescription)")
+            #endif
             if let cached = repository.loadCachedNotes(studentId: student.id), notesPayload == nil {
                 applyNotesEntry(cached)
                 errorMessage = "Hors ligne : affichage des dernières notes enregistrées."
@@ -880,7 +900,9 @@ final class AppState: ObservableObject {
             case .requiresDoubleAuth(let challengeState):
                 activeChallenge = challengeState.challenge
             case .failure(let fail):
+                #if DEBUG
                 print("[notED] refreshMessages failure (requiresLogin=\(fail.requiresLogin)): \(fail.message)")
+                #endif
                 if fail.requiresLogin {
                     logout(clearError: false)
                     errorMessage = fail.message
@@ -892,18 +914,26 @@ final class AppState: ObservableObject {
                 }
             }
         } catch is CancellationError {
+            #if DEBUG
             print("[notED] refreshMessages cancelled (ignored)")
+            #endif
         } catch {
             let nsErr = error as NSError
             if nsErr.domain == NSURLErrorDomain && nsErr.code == NSURLErrorCancelled {
+                #if DEBUG
                 print("[notED] refreshMessages URL cancelled (ignored)")
+                #endif
                 return
             }
             if Task.isCancelled {
+                #if DEBUG
                 print("[notED] refreshMessages task cancelled (ignored)")
+                #endif
                 return
             }
+            #if DEBUG
             print("[notED] refreshMessages error: \(error.localizedDescription)")
+            #endif
             messagesError = "Erreur de chargement : \(error.localizedDescription)"
             if hadExistingPayload {
                 showMessagesFeedback(.refreshFailed)
@@ -945,7 +975,9 @@ final class AppState: ObservableObject {
                 return fetched
             }
         } catch {
+            #if DEBUG
             print("[notED] loadMessageDetail error: \(error.localizedDescription)")
+            #endif
         }
         return nil
     }
@@ -1095,7 +1127,9 @@ final class AppState: ObservableObject {
             try data.write(to: url, options: .atomic)
             return url
         } catch {
+            #if DEBUG
             print("[notED] downloadAttachment error: \(error.localizedDescription)")
+            #endif
             return nil
         }
     }
@@ -1193,7 +1227,9 @@ final class AppState: ObservableObject {
             case .requiresDoubleAuth(let challengeState):
                 activeChallenge = challengeState.challenge
             case .failure(let fail):
+                #if DEBUG
                 print("[notED] refreshTimetable failure (requiresLogin=\(fail.requiresLogin)): \(fail.message)")
+                #endif
                 if fail.requiresLogin {
                     logout(clearError: false)
                     errorMessage = fail.message
@@ -1205,14 +1241,18 @@ final class AppState: ObservableObject {
                 }
             }
         } catch is CancellationError {
+            #if DEBUG
             print("[notED] refreshTimetable cancelled (ignored)")
+            #endif
         } catch {
             let nsErr = error as NSError
             if nsErr.domain == NSURLErrorDomain && nsErr.code == NSURLErrorCancelled {
                 return
             }
             if Task.isCancelled { return }
+            #if DEBUG
             print("[notED] refreshTimetable error: \(error.localizedDescription)")
+            #endif
             timetableError = "Erreur de chargement : \(error.localizedDescription)"
             if hadWeek || showToast {
                 showTimetableFeedback(.refreshFailed)

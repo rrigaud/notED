@@ -3,6 +3,7 @@ package app.noted.shared.api
 import app.noted.shared.NotEdConfig
 import app.noted.shared.domain.Base64Codec
 import app.noted.shared.domain.DiagnosticLogBuffer
+import app.noted.shared.domain.isDebugBuild
 import app.noted.shared.model.AccountDto
 import app.noted.shared.model.DoubleAuthAnswerRequest
 import app.noted.shared.model.DoubleAuthAnswerResponse
@@ -174,7 +175,7 @@ class EcoleDirecteApi(
                 )
             }
 
-            logApi("login HTTP=${response.status.value} code=${envelope.code} hasGtk=${!gtkToken.isNullOrBlank()} msg='${envelope.message}'")
+            logApi("login HTTP=${response.status.value} code=${envelope.code} hasGtk=${!gtkToken.isNullOrBlank()} msg='${sanitizeLogMessage(envelope.message)}'")
 
             return when (envelope.code) {
                 200 -> {
@@ -279,7 +280,7 @@ class EcoleDirecteApi(
         val data = dataObj?.let {
             runCatching { json.decodeFromJsonElement(DoubleAuthAnswerResponse.serializer(), it) }.getOrNull()
         }
-        logApi("2FA POST HTTP=${response.status.value} code=${envelope.code} hasCn=${!data?.cn.isNullOrBlank()} hasCv=${!data?.cv.isNullOrBlank()} msg='${envelope.message}'")
+        logApi("2FA POST HTTP=${response.status.value} code=${envelope.code} hasCn=${!data?.cn.isNullOrBlank()} hasCv=${!data?.cv.isNullOrBlank()} msg='${sanitizeLogMessage(envelope.message)}'")
         if (envelope.code != 200 || data == null || data.cn.isBlank() || data.cv.isBlank()) {
             throw EcoleDirecteApiException(
                 code = envelope.code,
@@ -478,8 +479,7 @@ class EcoleDirecteApi(
         val envelope = runCatching {
             json.decodeFromString(RawApiEnvelope.serializer(), rawBody)
         }.getOrNull()
-        println("[notED API] homework PUT id=$homeworkId done=$isDone HTTP=${response.status.value} code=${envelope?.code} msg='${envelope?.message.orEmpty()}'")
-        DiagnosticLogBuffer.record("homework PUT done=$isDone HTTP=${response.status.value} code=${envelope?.code}")
+        logApi("homework PUT done=$isDone HTTP=${response.status.value} code=${envelope?.code}")
         return envelope?.code == 200
     }
 
@@ -503,7 +503,7 @@ class EcoleDirecteApi(
         val rawBody = response.bodyAsText()
         val envelope = json.decodeFromString(RawApiEnvelope.serializer(), rawBody)
         if (envelope.code != 200) {
-            logApi("timetable FAILED range=$dateDebut..$dateFin HTTP=${response.status.value} code=${envelope.code} msg='${envelope.message}'")
+            logApi("timetable FAILED range=$dateDebut..$dateFin HTTP=${response.status.value} code=${envelope.code} msg='${sanitizeLogMessage(envelope.message)}'")
             throw EcoleDirecteApiException(
                 code = envelope.code,
                 message = mapErrorMessage(envelope.code, envelope.message),
@@ -724,7 +724,7 @@ class EcoleDirecteApi(
         val rawBody = response.bodyAsText()
         val envelope = json.decodeFromString(RawApiEnvelope.serializer(), rawBody)
         if (envelope.code != 200) {
-            logApi("message detail FAILED mode=$mode HTTP=${response.status.value} code=${envelope.code} msg='${envelope.message}'")
+            logApi("message detail FAILED mode=$mode HTTP=${response.status.value} code=${envelope.code} msg='${sanitizeLogMessage(envelope.message)}'")
             throw EcoleDirecteApiException(
                 code = envelope.code,
                 message = mapErrorMessage(envelope.code, envelope.message),
@@ -929,8 +929,17 @@ class EcoleDirecteApi(
         }
     }
 
+    private fun sanitizeLogMessage(raw: String): String =
+        raw
+            .replace(Regex("""[^\s@]+@[^\s@]+\.[^\s@]+"""), "***@***")
+            .replace(Regex("""\b\d{5,}\b"""), "***")
+            .trim()
+            .take(100)
+
     private fun logApi(message: String) {
-        println("[notED API] $message")
+        if (isDebugBuild()) {
+            println("[notED API] $message")
+        }
         DiagnosticLogBuffer.record(message)
     }
 

@@ -12,15 +12,19 @@ object DiagnosticLogBuffer {
     fun record(event: String) {
         val cleaned = event.trim()
         if (cleaned.isEmpty()) return
-        if (entries.size >= MAX_ENTRIES) {
-            entries.removeAt(0)
+        withDiagnosticLock {
+            if (entries.size >= MAX_ENTRIES) {
+                entries.removeAt(0)
+            }
+            entries.add(cleaned)
         }
-        entries.add(cleaned)
     }
 
-    fun snapshot(): List<String> = entries.toList()
+    fun snapshot(): List<String> = withDiagnosticLock { entries.toList() }
 
     fun clear() {
-        entries.clear()
+        withDiagnosticLock {
+            entries.clear()
+        }
     }
 }
