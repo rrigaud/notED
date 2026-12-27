@@ -7,6 +7,7 @@ import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -242,9 +243,12 @@ private fun GeneralNotesPane(
             suppressScrollSync = true
             try {
                 if (instant) {
-                    listState.scrollToItem(index)
+                    listState.scrollToItem(index, 0)
                 } else {
-                    listState.animateScrollToItem(index)
+                    listState.animateScrollToItem(index, 0)
+                    if (listState.firstVisibleItemIndex != index || listState.firstVisibleItemScrollOffset != 0) {
+                        listState.scrollToItem(index, 0)
+                    }
                 }
             } finally {
                 suppressScrollSync = false
@@ -447,7 +451,8 @@ private fun GeneralNotesPane(
             }
         }
 
-        // Liste unique compacte de notes (un seul encart englobant, snap natif sur chaque ligne comme .viewAligned iOS)
+        // Liste unique compacte de notes : marge basse dynamique = (hauteur carte - 86 dp)
+        // pour que même la toute dernière évaluation puisse remonter à offset=0 et se déplier !
         val snapBehavior = rememberSnapFlingBehavior(lazyListState = listState, snapPosition = SnapPosition.Start)
         NotEdCard(
             themeId = themeId,
@@ -456,11 +461,13 @@ private fun GeneralNotesPane(
                 .weight(1f)
                 .padding(horizontal = 16.dp),
         ) {
-            LazyColumn(
-                state = listState,
-                flingBehavior = snapBehavior,
-                contentPadding = PaddingValues(bottom = 180.dp),
-            ) {
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val dynamicBottomInset = (maxHeight - 80.dp).coerceAtLeast(180.dp)
+                LazyColumn(
+                    state = listState,
+                    flingBehavior = snapBehavior,
+                    contentPadding = PaddingValues(bottom = dynamicBottomInset),
+                ) {
                 itemsIndexed(allGrades, key = { _, g -> g.id }) { index, grade ->
                     val prevPeriod = if (index > 0) allGrades[index - 1].periodCode else null
                     if (isAnnual && index > 0 && grade.periodCode != prevPeriod && grade.periodShortLabel.isNotBlank()) {
@@ -488,6 +495,7 @@ private fun GeneralNotesPane(
                             }
                         },
                     )
+                }
                 }
             }
         }
@@ -556,9 +564,12 @@ private fun SubjectNotesPane(
             suppressScrollSync = true
             try {
                 if (instant) {
-                    listState.scrollToItem(index)
+                    listState.scrollToItem(index, 0)
                 } else {
-                    listState.animateScrollToItem(index)
+                    listState.animateScrollToItem(index, 0)
+                    if (listState.firstVisibleItemIndex != index || listState.firstVisibleItemScrollOffset != 0) {
+                        listState.scrollToItem(index, 0)
+                    }
                 }
             } finally {
                 suppressScrollSync = false
