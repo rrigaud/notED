@@ -70,6 +70,7 @@ import app.noted.client.theme.NotEdThemeId
 import app.noted.client.theme.NumberFormatters
 import app.noted.client.theme.SubjectIconCatalog
 import app.noted.client.theme.SubjectIconGlyph
+import app.noted.client.theme.SubjectPillDisplayMode
 import app.noted.client.theme.highlighterPastelForeground
 import app.noted.shared.domain.EvaluationKeywordDetector
 import app.noted.shared.domain.calculator.AverageCalculator
@@ -160,6 +161,7 @@ fun AccueilDashboardContent(
         item {
             MessagesWidget(
                 messages = recentMessages,
+                vm = vm,
                 themeId = themeId,
                 onTapMessage = { openedMessage = it },
             )
@@ -794,6 +796,7 @@ private fun SummaryAndGradesWidget(
 @Composable
 private fun MessagesWidget(
     messages: List<MailMessage>,
+    vm: MainViewModel,
     themeId: NotEdThemeId,
     onTapMessage: (MailMessage) -> Unit,
 ) {
@@ -829,6 +832,7 @@ private fun MessagesWidget(
                 Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     messages.forEach { msg ->
                         val isUnread = !msg.isRead
+                        val resolved = vm.resolveSubject(msg.senderName)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -843,18 +847,29 @@ private fun MessagesWidget(
                                     weight = if (isUnread) FontWeight.Bold else FontWeight.Normal,
                                     color = if (isUnread) p.text else p.muted,
                                 ),
-                                modifier = Modifier.width(46.dp),
+                                modifier = Modifier.width(44.dp),
                                 maxLines = 1,
                             )
-                            Text(
-                                text = msg.senderName.ifBlank { "École" }.split(" ").lastOrNull() ?: "École",
-                                style = themeId.uiStyle(size = 10.sp, weight = FontWeight.Bold, color = p.muted),
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(p.barTrack)
-                                    .padding(horizontal = 7.dp, vertical = 2.dp),
-                                maxLines = 1,
-                            )
+                            if (resolved != null) {
+                                val shortLabel = resolved.first.ifBlank { resolved.second }.uppercase()
+                                SubjectPillBadge(
+                                    label = shortLabel,
+                                    icon = vm.subjectIcon(resolved.first, resolved.second),
+                                    color = vm.subjectColor(resolved.first, resolved.second).color,
+                                    pillMode = SubjectPillDisplayMode.ICON_AND_TEXT,
+                                    themeId = themeId,
+                                    isSelected = false,
+                                    compact = true,
+                                )
+                            } else {
+                                OtherSenderBadge(
+                                    label = shortOtherSenderLabel(msg),
+                                    color = p.muted,
+                                    themeId = themeId,
+                                    isSelected = false,
+                                    compact = true,
+                                )
+                            }
                             Text(
                                 text = msg.subject.ifBlank { "(Sans objet)" },
                                 style = themeId.uiStyle(

@@ -534,7 +534,7 @@ private fun SubjectNotesPane(
                 index = idx,
                 valueOn20 = v,
                 coefficient = g.coefficient,
-                label = NumberFormatters.french(v, if (abs(g.outOf - 20.0) < 0.001) 2 else 1),
+                label = NumberFormatters.french(v, 1),
                 date = g.date,
             )
         }

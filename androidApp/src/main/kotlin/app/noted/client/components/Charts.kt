@@ -705,9 +705,54 @@ fun EvolutionChart(
 
             // Points individuels non reliés (mode matière)
             if (gradeDots.isNotEmpty()) {
-                val showAllLabels = gradeDots.size <= 7
                 notePaint.textSize = 9.5.sp.toPx()
-                gradeDots.forEach { dot ->
+                val labelH = 11.5.dp.toPx()
+                val xGap = 2.5.dp.toPx()
+                val edgePad = 2.dp.toPx()
+                val dotCount = gradeDots.size
+
+                // Pré-calcul des positions et boîtes 2D pour afficher toutes les notes
+                // tant qu'aucune paire ne se chevauche (comme `canShowAllGradeLabels` sur iOS).
+                val boxLeft = FloatArray(dotCount)
+                val boxRight = FloatArray(dotCount)
+                val boxTop = FloatArray(dotCount)
+                val boxBottom = FloatArray(dotCount)
+                val labelX = FloatArray(dotCount)
+                val labelY = FloatArray(dotCount)
+
+                for (i in 0 until dotCount) {
+                    val dot = gradeDots[i]
+                    val dx = xAt(dot.index.toFloat())
+                    val dy = yAt(dot.valueOn20)
+                    val baseR = (3.4 + dot.coefficient * 0.7).coerceIn(3.5, 5.5).dp.toPx()
+                    val halfTw = notePaint.measureText(dot.label) * 0.5f
+                    val nearTop = dot.valueOn20 > maxY - 2.4
+                    val ly = if (nearTop) dy + baseR + 11.dp.toPx() else dy - baseR - 4.dp.toPx()
+                    val clampedX = dx.coerceIn(padL + halfTw + edgePad, size.width - padR - halfTw - edgePad)
+                    labelX[i] = clampedX
+                    labelY[i] = ly
+                    boxLeft[i] = clampedX - halfTw - xGap * 0.5f
+                    boxRight[i] = clampedX + halfTw + xGap * 0.5f
+                    boxTop[i] = ly - labelH
+                    boxBottom[i] = ly
+                }
+
+                var showAllLabels = true
+                outer@ for (i in 0 until dotCount) {
+                    for (j in i + 1 until dotCount) {
+                        if (boxLeft[i] < boxRight[j] &&
+                            boxRight[i] > boxLeft[j] &&
+                            boxTop[i] < boxBottom[j] &&
+                            boxBottom[i] > boxTop[j]
+                        ) {
+                            showAllLabels = false
+                            break@outer
+                        }
+                    }
+                }
+
+                for (i in 0 until dotCount) {
+                    val dot = gradeDots[i]
                     val dx = xAt(dot.index.toFloat())
                     val dy = yAt(dot.valueOn20)
                     val isSelected = dot.id == selectedGradeId
@@ -729,8 +774,8 @@ fun EvolutionChart(
                         val ly = if (nearTop) dy + r + 11.dp.toPx() else dy - r - 4.dp.toPx()
                         val halfTw = notePaint.measureText(dot.label) * 0.5f
                         val isRightEdge = dot.index == gradeDots.lastIndex
-                        val rawX = if (isRightEdge && timelineIdx == dot.index) dx - halfTw - 6.dp.toPx() else dx
-                        val clampedX = rawX.coerceIn(padL + halfTw + 2.dp.toPx(), size.width - padR - halfTw - 2.dp.toPx())
+                        val rawX = if (isRightEdge && timelineIdx == dot.index) dx - halfTw - 6.dp.toPx() else labelX[i]
+                        val clampedX = rawX.coerceIn(padL + halfTw + edgePad, size.width - padR - halfTw - edgePad)
                         drawContext.canvas.nativeCanvas.drawText(dot.label, clampedX, ly, notePaint)
                     }
                 }

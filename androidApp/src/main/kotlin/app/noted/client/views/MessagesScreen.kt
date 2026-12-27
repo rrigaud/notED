@@ -373,7 +373,7 @@ private fun MessageCard(
 }
 
 @Composable
-private fun OtherSenderBadge(
+internal fun OtherSenderBadge(
     label: String,
     color: Color,
     themeId: NotEdThemeId,
@@ -698,6 +698,23 @@ private fun otherSenderLabel(message: MailMessage): String {
         "1", "2" -> "Famille"
         else -> "Autre"
     }
+}
+
+internal fun shortOtherSenderLabel(message: MailMessage): String {
+    val full = otherSenderLabel(message)
+    val lower = java.text.Normalizer.normalize(full, java.text.Normalizer.Form.NFD)
+        .replace(Regex("\\p{M}+"), "")
+        .lowercase(java.util.Locale.FRANCE)
+    if (lower.contains("vie scolaire")) return "Vie scol."
+    if (lower.contains("direction") || lower.contains("chef d") || lower.contains("principal") || lower.contains("directeur") || lower.contains("proviseur")) return "Dir."
+    if (lower.contains("secretar")) return "Secr."
+    if (lower.contains("infirm")) return "Infirm."
+    if (lower.contains("intend") || lower.contains("comptab") || lower.contains("gestion")) return "Intend."
+    if (lower.contains("documental") || lower == "cdi") return "CDI"
+    if (lower.contains("professeur")) return "Prof."
+    if (lower.contains("etablissement")) return "Établ."
+    if (full.length <= 9) return full
+    return full.take(8) + "…"
 }
 
 /** Sélecteur de dossier messagerie logé dans `SharedHeader` (1:1 avec `MessagesView.swift`). */
