@@ -181,10 +181,10 @@ fun AccueilDashboardContent(
     }
 
     if (isSummaryExpanded && summary != null) {
-        SummaryRadarOverlaySheet(
+        RadarOverviewSheet(
             summary = summary,
-            vm = vm,
             themeId = themeId,
+            vm = vm,
             onSelectSubject = { code ->
                 isSummaryExpanded = false
                 onOpenSubjectInNotes(code)
@@ -920,121 +920,6 @@ private fun HomeworkBucketOverlaySheet(
                     onTapLinkedHomework = {},
                 )
             }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun SummaryRadarOverlaySheet(
-    summary: PeriodSummary,
-    vm: MainViewModel,
-    themeId: NotEdThemeId,
-    onSelectSubject: (String) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val p = themeId.palette(isSystemInDarkTheme())
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = p.solidCardFill,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text("Vue d’ensemble & Radar", style = themeId.uiStyle(size = 18.sp, weight = FontWeight.Bold, color = p.text))
-            summary.generalAverage?.let { genAvg ->
-                CompactWeatherGradeBar(
-                    value = genAvg,
-                    outOf = 20.0,
-                    classAverage = summary.classGeneralAverage,
-                    classMin = summary.classGeneralMin,
-                    classMax = summary.classGeneralMax,
-                    barColor = p.accent,
-                    themeId = themeId,
-                    isAverage = true,
-                    isHero = true,
-                    showClassLabels = true,
-                ) {
-                    NotEdPillSurface(
-                        themeId = themeId,
-                        color = if (p.isHighlighter) p.accent else p.solidCardFill,
-                        isActive = false,
-                        strokeColor = if (p.isHighlighter) null else p.accent.copy(alpha = 0.55f),
-                        strokeWidth = 1.2.dp,
-                        paperBacking = p.solidCardFill,
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.GridView,
-                                contentDescription = null,
-                                tint = if (p.isHighlighter) p.accent.highlighterPastelForeground else if (p.isDark) Color.White else p.accent,
-                                modifier = Modifier.size(11.dp),
-                            )
-                            Text(
-                                text = "MOY-GEN",
-                                style = themeId.uiStyle(
-                                    size = 11.sp,
-                                    weight = FontWeight.SemiBold,
-                                    color = if (p.isHighlighter) p.accent.highlighterPastelForeground else if (p.isDark) Color.White else p.accent,
-                                ),
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                }
-            }
-            RadarChart(
-                summary = summary,
-                themeId = themeId,
-                showCenterAverage = false,
-                chartHeight = 205.dp,
-            )
-            HorizontalDivider(color = p.cardBorder)
-            vm.sortedSubjects(summary.subjects).filter { it.average != null }.forEach { subject ->
-                val color = vm.subjectColor(subject.code, subject.name).color
-                val icon = vm.subjectIcon(subject.code, subject.name)
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { onSelectSubject(subject.code) }
-                        .padding(horizontal = 2.dp, vertical = 2.dp),
-                ) {
-                    CompactWeatherGradeBar(
-                        value = subject.average!!,
-                        outOf = 20.0,
-                        classAverage = subject.classAverage,
-                        classMin = subject.classMin,
-                        classMax = subject.classMax,
-                        barColor = color,
-                        themeId = themeId,
-                        isAverage = true,
-                        isHero = false,
-                        showClassLabels = false,
-                    ) {
-                        SubjectPillBadge(
-                            label = subject.code.ifBlank { subject.name.take(4) }.uppercase(),
-                            icon = icon,
-                            color = color,
-                            pillMode = app.noted.client.theme.SubjectPillDisplayMode.ICON_AND_TEXT,
-                            themeId = themeId,
-                            compact = true,
-                        )
-                    }
-                }
-            }
-
-
         }
     }
 }

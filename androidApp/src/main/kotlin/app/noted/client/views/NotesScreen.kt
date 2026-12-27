@@ -200,7 +200,7 @@ fun NotesScreenContent(
     }
 
     if (showRadarOverlay) {
-        NotesRadarOverlaySheet(
+        RadarOverviewSheet(
             summary = summary,
             themeId = themeId,
             vm = vm,
@@ -945,9 +945,10 @@ private fun CompactGradeSheetRow(
     }
 }
 
+/** Sheet partagée Vue d’ensemble & Radar (LazyColumn + liste mémorisée pour une ouverture fluide). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun NotesRadarOverlaySheet(
+fun RadarOverviewSheet(
     summary: PeriodSummary,
     themeId: NotEdThemeId,
     vm: MainViewModel,
@@ -955,73 +956,81 @@ private fun NotesRadarOverlaySheet(
     onDismiss: () -> Unit,
 ) {
     val p = themeId.palette(isSystemInDarkTheme())
+    val subjectsWithAvg = remember(summary) {
+        vm.sortedSubjects(summary.subjects).filter { it.average != null }
+    }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = p.solidCardFill,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+        LazyColumn(
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text("Vue d’ensemble & Radar", style = themeId.uiStyle(size = 18.sp, weight = FontWeight.Bold, color = p.text))
+            item(key = "title") {
+                Text("Vue d’ensemble & Radar", style = themeId.uiStyle(size = 18.sp, weight = FontWeight.Bold, color = p.text))
+            }
             summary.generalAverage?.let { genAvg ->
-                CompactWeatherGradeBar(
-                    value = genAvg,
-                    outOf = 20.0,
-                    classAverage = summary.classGeneralAverage,
-                    classMin = summary.classGeneralMin,
-                    classMax = summary.classGeneralMax,
-                    barColor = p.accent,
-                    themeId = themeId,
-                    isAverage = true,
-                    isHero = true,
-                    showClassLabels = true,
-                ) {
-                    NotEdPillSurface(
+                item(key = "moy_gen") {
+                    CompactWeatherGradeBar(
+                        value = genAvg,
+                        outOf = 20.0,
+                        classAverage = summary.classGeneralAverage,
+                        classMin = summary.classGeneralMin,
+                        classMax = summary.classGeneralMax,
+                        barColor = p.accent,
                         themeId = themeId,
-                        color = if (p.isHighlighter) p.accent else p.solidCardFill,
-                        isActive = false,
-                        strokeColor = if (p.isHighlighter) null else p.accent.copy(alpha = 0.55f),
-                        strokeWidth = 1.2.dp,
-                        paperBacking = p.solidCardFill,
+                        isAverage = true,
+                        isHero = true,
+                        showClassLabels = true,
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        NotEdPillSurface(
+                            themeId = themeId,
+                            color = if (p.isHighlighter) p.accent else p.solidCardFill,
+                            isActive = false,
+                            strokeColor = if (p.isHighlighter) null else p.accent.copy(alpha = 0.55f),
+                            strokeWidth = 1.2.dp,
+                            paperBacking = p.solidCardFill,
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.GridView,
-                                contentDescription = null,
-                                tint = if (p.isHighlighter) p.accent.highlighterPastelForeground else if (p.isDark) Color.White else p.accent,
-                                modifier = Modifier.size(11.dp),
-                            )
-                            Text(
-                                text = "MOY-GEN",
-                                style = themeId.uiStyle(
-                                    size = 11.sp,
-                                    weight = FontWeight.SemiBold,
-                                    color = if (p.isHighlighter) p.accent.highlighterPastelForeground else if (p.isDark) Color.White else p.accent,
-                                ),
-                                maxLines = 1,
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.GridView,
+                                    contentDescription = null,
+                                    tint = if (p.isHighlighter) p.accent.highlighterPastelForeground else if (p.isDark) Color.White else p.accent,
+                                    modifier = Modifier.size(11.dp),
+                                )
+                                Text(
+                                    text = "MOY-GEN",
+                                    style = themeId.uiStyle(
+                                        size = 11.sp,
+                                        weight = FontWeight.SemiBold,
+                                        color = if (p.isHighlighter) p.accent.highlighterPastelForeground else if (p.isDark) Color.White else p.accent,
+                                    ),
+                                    maxLines = 1,
+                                )
+                            }
                         }
                     }
                 }
             }
-            RadarChart(
-                summary = summary,
-                themeId = themeId,
-                showCenterAverage = false,
-                chartHeight = 205.dp,
-            )
-            HorizontalDivider(color = p.cardBorder)
-            vm.sortedSubjects(summary.subjects).filter { it.average != null }.forEach { subject ->
+            item(key = "radar") {
+                RadarChart(
+                    summary = summary,
+                    themeId = themeId,
+                    showCenterAverage = false,
+                    chartHeight = 205.dp,
+                )
+            }
+            item(key = "divider") {
+                HorizontalDivider(color = p.cardBorder)
+            }
+            items(subjectsWithAvg, key = { it.code }) { subject ->
                 val color = vm.subjectColor(subject.code, subject.name).color
                 val icon = vm.subjectIcon(subject.code, subject.name)
                 Box(modifier = Modifier.fillMaxWidth().clickable { onSelectSubject(subject.code) }.padding(vertical = 2.dp)) {

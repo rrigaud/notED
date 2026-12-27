@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -82,6 +83,14 @@ fun RadarChart(
             )
         }
         return
+    }
+
+    val radarLabelPaint = remember {
+        Paint().apply {
+            isAntiAlias = true
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
     }
 
     BoxWithConstraints(
@@ -187,20 +196,15 @@ fun RadarChart(
 
             // Labels courts
             if (!isSimplified) {
-                val paint = Paint().apply {
-                    isAntiAlias = true
-                    color = p.muted.toArgb()
-                    textSize = 11.sp.toPx()
-                    textAlign = Paint.Align.CENTER
-                    typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                }
+                radarLabelPaint.color = p.muted.toArgb()
+                radarLabelPaint.textSize = 11.sp.toPx()
                 items.forEachIndexed { i, item ->
                     val lp = pt(maxR + 20.dp.toPx(), i)
                     drawContext.canvas.nativeCanvas.drawText(
                         shortRadarLabel(item),
                         lp.x,
-                        lp.y + paint.textSize * 0.35f,
-                        paint,
+                        lp.y + radarLabelPaint.textSize * 0.35f,
+                        radarLabelPaint,
                     )
                 }
             }
@@ -415,6 +419,33 @@ fun EvolutionChart(
     val latestDots by rememberUpdatedState(gradeDots)
     val latestPoints by rememberUpdatedState(points)
 
+    val axisPaint = remember {
+        Paint().apply {
+            isAntiAlias = true
+            textAlign = Paint.Align.RIGHT
+        }
+    }
+    val boundaryPaint = remember {
+        Paint().apply {
+            isAntiAlias = true
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+    }
+    val badgePaint = remember {
+        Paint().apply {
+            isAntiAlias = true
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+    }
+    val notePaint = remember {
+        Paint().apply {
+            isAntiAlias = true
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+    }
+
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Canvas(
             modifier = Modifier
@@ -495,12 +526,8 @@ fun EvolutionChart(
                 padT + ((maxY - v) / spanY).toFloat().coerceIn(0f, 1f) * plotH
 
             // Grille horizontale + labels Y
-            val axisPaint = Paint().apply {
-                isAntiAlias = true
-                color = p.muted.toArgb()
-                textSize = 9.5.sp.toPx()
-                textAlign = Paint.Align.RIGHT
-            }
+            axisPaint.color = p.muted.toArgb()
+            axisPaint.textSize = 9.5.sp.toPx()
             listOf(minY, (minY + maxY) / 2.0, maxY).forEach { tick ->
                 val y = yAt(tick)
                 drawLine(
@@ -518,13 +545,8 @@ fun EvolutionChart(
             }
 
             // Séparateurs inter-périodes (vue Année)
-            val boundaryPaint = Paint().apply {
-                isAntiAlias = true
-                color = p.muted.toArgb()
-                textSize = 9.sp.toPx()
-                textAlign = Paint.Align.CENTER
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            }
+            boundaryPaint.color = p.muted.toArgb()
+            boundaryPaint.textSize = 9.sp.toPx()
             periodBoundaries.forEach { b ->
                 val bx = xAt(b.x)
                 drawLine(
@@ -615,13 +637,9 @@ fun EvolutionChart(
                 )
 
                 timelineDateLabel?.let { dateText ->
-                    val textPaint = Paint().apply {
-                        isAntiAlias = true
-                        color = highlight.toArgb()
-                        textSize = 9.sp.toPx()
-                        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                    }
-                    val tw = textPaint.measureText(dateText)
+                    badgePaint.color = highlight.toArgb()
+                    badgePaint.textSize = 9.sp.toPx()
+                    val tw = badgePaint.measureText(dateText)
                     val pw = tw + 10.dp.toPx()
                     val ph = 14.dp.toPx()
                     val px = (tx - pw / 2f).coerceIn(padL, size.width - padR - pw)
@@ -643,7 +661,7 @@ fun EvolutionChart(
                         dateText,
                         px + pw / 2f - tw / 2f,
                         py + ph - 4.dp.toPx(),
-                        textPaint,
+                        badgePaint,
                     )
                 }
             }
@@ -656,13 +674,9 @@ fun EvolutionChart(
                 drawCircle(color = highlight, radius = 5.5.dp.toPx(), center = Offset(ax, ay))
                 drawCircle(color = Color.White, radius = 5.5.dp.toPx(), center = Offset(ax, ay), style = Stroke(width = 2.dp.toPx()))
 
-                val textPaint = Paint().apply {
-                    isAntiAlias = true
-                    color = highlight.toArgb()
-                    textSize = 9.5.sp.toPx()
-                    typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                }
-                val tw = textPaint.measureText(activeGrade.label)
+                badgePaint.color = highlight.toArgb()
+                badgePaint.textSize = 9.5.sp.toPx()
+                val tw = badgePaint.measureText(activeGrade.label)
                 val pw = tw + 12.dp.toPx()
                 val ph = 15.dp.toPx()
                 val px = (ax - pw / 2f).coerceIn(padL, size.width - padR - pw)
@@ -685,19 +699,14 @@ fun EvolutionChart(
                     activeGrade.label,
                     px + pw / 2f - tw / 2f,
                     py + ph - 4.2.dp.toPx(),
-                    textPaint,
+                    badgePaint,
                 )
             }
 
             // Points individuels non reliés (mode matière)
             if (gradeDots.isNotEmpty()) {
                 val showAllLabels = gradeDots.size <= 7
-                val notePaint = Paint().apply {
-                    isAntiAlias = true
-                    textSize = 9.5.sp.toPx()
-                    textAlign = Paint.Align.CENTER
-                    typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                }
+                notePaint.textSize = 9.5.sp.toPx()
                 gradeDots.forEach { dot ->
                     val dx = xAt(dot.index.toFloat())
                     val dy = yAt(dot.valueOn20)
