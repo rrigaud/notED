@@ -1,6 +1,8 @@
 package app.noted.client.views
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -740,7 +742,16 @@ fun MessageFolderHeaderButton(
             )
             Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null, tint = p.muted, modifier = Modifier.size(16.dp))
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            offset = DpOffset(0.dp, 6.dp),
+            shape = RoundedCornerShape(18.dp),
+            containerColor = p.solidCardFill,
+            tonalElevation = 0.dp,
+            shadowElevation = 10.dp,
+            border = BorderStroke(1.dp, p.cardBorder),
+        ) {
             val builtins = listOf(
                 Triple("received", "Reçus", payload?.receivedCount),
                 Triple("sent", "Envoyés", payload?.sentCount),
@@ -750,8 +761,23 @@ fun MessageFolderHeaderButton(
             builtins.forEach { (type, label, count) ->
                 val isCur = state.selectedMessageFolderId == 0L && state.selectedMessageFolderType == type
                 DropdownMenuItem(
-                    text = { Text(if (count != null) "$label ($count)" else label) },
-                    leadingIcon = { Icon(if (isCur) Icons.Rounded.Check else Icons.Rounded.Folder, contentDescription = null) },
+                    text = {
+                        Text(
+                            text = if (count != null) "$label ($count)" else label,
+                            style = themeId.uiStyle(
+                                size = 14.sp,
+                                weight = if (isCur) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isCur) p.accent else p.text,
+                            ),
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = if (isCur) Icons.Rounded.Check else Icons.Rounded.Folder,
+                            contentDescription = null,
+                            tint = if (isCur) p.accent else p.muted,
+                        )
+                    },
                     onClick = {
                         expanded = false
                         vm.selectMessageFolder(type, 0L)
@@ -759,12 +785,27 @@ fun MessageFolderHeaderButton(
                 )
             }
             if (customFolders.isNotEmpty()) {
-                HorizontalDivider()
+                HorizontalDivider(color = p.cardBorder.copy(alpha = 0.7f))
                 customFolders.forEach { folder ->
                     val isCur = state.selectedMessageFolderId == folder.id
                     DropdownMenuItem(
-                        text = { Text(folder.name) },
-                        leadingIcon = { Icon(if (isCur) Icons.Rounded.Check else Icons.Rounded.Folder, contentDescription = null) },
+                        text = {
+                            Text(
+                                text = folder.name,
+                                style = themeId.uiStyle(
+                                    size = 14.sp,
+                                    weight = if (isCur) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isCur) p.accent else p.text,
+                                ),
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = if (isCur) Icons.Rounded.Check else Icons.Rounded.Folder,
+                                contentDescription = null,
+                                tint = if (isCur) p.accent else p.muted,
+                            )
+                        },
                         onClick = {
                             expanded = false
                             vm.selectMessageFolder("received", folder.id)

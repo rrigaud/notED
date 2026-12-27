@@ -360,7 +360,13 @@ fun NotEdTheme(
             onSurface = p.text,
             surfaceVariant = p.barTrack,
             onSurfaceVariant = p.muted,
+            surfaceContainerLowest = p.solidCardFill,
+            surfaceContainerLow = p.solidCardFill,
+            surfaceContainer = p.solidCardFill,
+            surfaceContainerHigh = p.solidCardFill,
+            surfaceContainerHighest = p.barTrack,
             outline = p.cardBorder,
+            outlineVariant = p.cardBorder,
         )
         else -> lightColorScheme(
             primary = p.accent,
@@ -373,7 +379,13 @@ fun NotEdTheme(
             onSurface = p.text,
             surfaceVariant = p.barTrack,
             onSurfaceVariant = p.muted,
+            surfaceContainerLowest = p.solidCardFill,
+            surfaceContainerLow = p.solidCardFill,
+            surfaceContainer = p.solidCardFill,
+            surfaceContainerHigh = p.solidCardFill,
+            surfaceContainerHighest = p.barTrack,
             outline = p.cardBorder,
+            outlineVariant = p.cardBorder,
         )
     }
 

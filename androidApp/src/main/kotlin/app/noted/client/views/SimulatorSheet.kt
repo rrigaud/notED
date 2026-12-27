@@ -1,6 +1,8 @@
 package app.noted.client.views
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -181,10 +183,26 @@ fun SimulatorSheet(
                                 DropdownMenu(
                                     expanded = subjectMenuExpanded,
                                     onDismissRequest = { subjectMenuExpanded = false },
+                                    offset = DpOffset(0.dp, 6.dp),
+                                    shape = RoundedCornerShape(18.dp),
+                                    containerColor = p.solidCardFill,
+                                    tonalElevation = 0.dp,
+                                    shadowElevation = 10.dp,
+                                    border = BorderStroke(1.dp, p.cardBorder),
                                 ) {
                                     subjects.forEach { s ->
+                                        val isCur = s.code == selectedSubject?.code
                                         DropdownMenuItem(
-                                            text = { Text(s.name) },
+                                            text = {
+                                                Text(
+                                                    text = s.name,
+                                                    style = themeId.uiStyle(
+                                                        size = 14.sp,
+                                                        weight = if (isCur) FontWeight.Bold else FontWeight.Medium,
+                                                        color = if (isCur) p.accent else p.text,
+                                                    ),
+                                                )
+                                            },
                                             onClick = {
                                                 selectedSubjectCode = s.code
                                                 subjectMenuExpanded = false

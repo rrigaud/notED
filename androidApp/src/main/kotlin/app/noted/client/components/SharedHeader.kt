@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -281,35 +283,52 @@ private fun StudentMenuChip(
         DropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
+            offset = DpOffset(0.dp, 6.dp),
+            shape = RoundedCornerShape(18.dp),
+            containerColor = p.solidCardFill,
+            tonalElevation = 0.dp,
+            shadowElevation = 10.dp,
+            border = BorderStroke(1.dp, p.cardBorder),
         ) {
             students.forEach { child ->
                 val cls = shortClassLabel(child)
                 val label = if (cls.isEmpty()) child.fullName else "${child.fullName} · $cls"
+                val isCurrent = child.id == student.id
                 DropdownMenuItem(
                     text = {
                         Text(
                             text = label,
-                            fontWeight = if (child.id == student.id) FontWeight.Bold else FontWeight.Normal,
+                            style = themeId.uiStyle(
+                                size = 14.sp,
+                                weight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                                color = p.text,
+                            ),
                         )
                     },
-                    leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Person,
+                            contentDescription = null,
+                            tint = if (isCurrent) p.accent else p.muted,
+                        )
+                    },
                     onClick = {
                         expanded = false
                         onSelectStudent(child)
                     },
                 )
             }
-            HorizontalDivider()
+            HorizontalDivider(color = p.cardBorder.copy(alpha = 0.7f))
             DropdownMenuItem(
-                text = { Text("Réglages") },
-                leadingIcon = { Icon(Icons.Rounded.Settings, contentDescription = null) },
+                text = { Text("Réglages", style = themeId.uiStyle(size = 14.sp, weight = FontWeight.Medium, color = p.text)) },
+                leadingIcon = { Icon(Icons.Rounded.Settings, contentDescription = null, tint = p.text) },
                 onClick = {
                     expanded = false
                     onOpenSettings()
                 },
             )
             DropdownMenuItem(
-                text = { Text("Se déconnecter", color = p.accent) },
+                text = { Text("Se déconnecter", style = themeId.uiStyle(size = 14.sp, weight = FontWeight.SemiBold, color = p.accent)) },
                 leadingIcon = { Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, tint = p.accent) },
                 onClick = {
                     expanded = false
