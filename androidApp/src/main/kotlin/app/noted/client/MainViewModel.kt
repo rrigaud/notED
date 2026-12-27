@@ -96,6 +96,8 @@ data class MainUiState(
     val periods: List<PeriodDto> = emptyList(),
     val selectedPeriodCode: String? = null,
     val periodSummary: PeriodSummary? = null,
+    val currentPeriodCodeForHome: String? = null,
+    val homePeriodSummary: PeriodSummary? = null,
     val homeworkPayload: HomeworkPayload? = null,
     val pastContentDays: List<HomeworkDay> = emptyList(),
     val messagesPayload: MessagesPayload? = null,
@@ -170,10 +172,7 @@ class MainViewModel : ViewModel() {
         saveStringList(KEY_HIDDEN_PERIODS, next.toList())
         _uiState.update { it.copy(hiddenPeriodCodes = next) }
         val payload = _uiState.value.notesPayload ?: return
-        val visible = visiblePeriods(payload, next)
-        if (visible.isNotEmpty() && _uiState.value.selectedPeriodCode !in visible.map { it.codePeriode } && _uiState.value.selectedPeriodCode != AverageCalculator.ANNUAL_PERIOD_CODE) {
-            selectPeriod(visible.last().codePeriode)
-        }
+        applyNotes(payload)
     }
 
     fun visiblePeriods(payload: NotesPayloadDto? = _uiState.value.notesPayload, hidden: Set<String> = _uiState.value.hiddenPeriodCodes): List<PeriodDto> {
@@ -318,7 +317,17 @@ class MainViewModel : ViewModel() {
             repository.saveSelectedStudentId(student.id)
         }
         inFlightTimetableWeeks.clear()
-        _uiState.update { it.copy(selectedStudent = student, pastContentDays = emptyList(), timetableByWeek = emptyMap()) }
+        _uiState.update {
+            it.copy(
+                selectedStudent = student,
+                selectedPeriodCode = null,
+                periodSummary = null,
+                currentPeriodCodeForHome = null,
+                homePeriodSummary = null,
+                pastContentDays = emptyList(),
+                timetableByWeek = emptyMap(),
+            )
+        }
         oldestContentCursor = LocalDate.now().minusDays(1)
         refreshAll()
     }
@@ -818,25 +827,63 @@ class MainViewModel : ViewModel() {
         }
     }
 
+    private fun detectActivePeriodCode(visible: List<PeriodDto>): String? {
+        val today = LocalDate.now().format(isoFormatter)
+        return visible
+            .mapNotNull { period ->
+                val start = period.dateDebut.trim().take(10)
+                val end = period.dateFin.trim().take(10)
+                if (start.length == 10 && end.length == 10 && start <= today && today <= end) {
+                    period.codePeriode to start
+                } else {
+                    null
+                }
+            }
+            .maxByOrNull { it.second }
+            ?.first
+    }
+
     private fun applyNotes(payload: NotesPayloadDto) {
         val allPeriods = AverageCalculator.selectablePeriods(payload)
         val visible = visiblePeriods(payload, _uiState.value.hiddenPeriodCodes)
-        val currentCode = _uiState.value.selectedPeriodCode
-        val chosenCode = visible.firstOrNull { it.codePeriode == currentCode }?.codePeriode
-            ?: visible.lastOrNull()?.codePeriode
-            ?: AverageCalculator.ANNUAL_PERIOD_CODE
         val included = visible.map { it.codePeriode }.toSet()
-        val summary = AverageCalculator.computePeriod(
+        val comparison = AverageCalculator.computePeriodComparison(
             payload = payload,
-            periodCode = chosenCode,
+            includedPeriodCodes = included.ifEmpty { null },
+        )
+        val homeCode = detectActivePeriodCode(visible)
+            ?: comparison.lastOrNull()?.periodCode
+            ?: visible.firstOrNull()?.codePeriode
+            ?: AverageCalculator.ANNUAL_PERIOD_CODE
+        val homeSummary = AverageCalculator.computePeriod(
+            payload = payload,
+            periodCode = homeCode,
             includedPeriodCodes = included,
         )
+
+        val currentCode = _uiState.value.selectedPeriodCode
+        val chosenCode = when {
+            currentCode == AverageCalculator.ANNUAL_PERIOD_CODE && visible.size >= 2 -> currentCode
+            visible.any { it.codePeriode == currentCode } -> currentCode!!
+            else -> homeCode
+        }
+        val summary = if (chosenCode == homeCode) {
+            homeSummary
+        } else {
+            AverageCalculator.computePeriod(
+                payload = payload,
+                periodCode = chosenCode,
+                includedPeriodCodes = included,
+            )
+        }
         _uiState.update {
             it.copy(
                 notesPayload = payload,
                 periods = allPeriods,
                 selectedPeriodCode = chosenCode,
                 periodSummary = summary,
+                currentPeriodCodeForHome = homeCode,
+                homePeriodSummary = homeSummary,
             )
         }
     }

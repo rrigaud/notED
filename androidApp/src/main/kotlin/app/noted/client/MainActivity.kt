@@ -264,6 +264,7 @@ private fun AuthenticatedRootShell(state: MainUiState, vm: MainViewModel) {
                                     state = state,
                                     vm = vm,
                                     onOpenSubjectInNotes = { code ->
+                                        state.currentPeriodCodeForHome?.let { vm.selectPeriod(it) }
                                         selectedNotesSubjectCode = code
                                         vm.selectTab(AppTab.NOTES)
                                     },

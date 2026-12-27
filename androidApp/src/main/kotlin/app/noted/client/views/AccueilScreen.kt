@@ -120,7 +120,8 @@ fun AccueilDashboardContent(
             .sortedBy { it.first }
     }
 
-    val summary = state.periodSummary
+    // L'accueil reste toujours figé sur la période en cours (indépendant du sélecteur de Notes).
+    val summary = state.homePeriodSummary
     val recentGrades = remember(summary) {
         if (summary == null) emptyList()
         else AverageCalculator.allChronologicalGrades(summary)
@@ -619,8 +620,9 @@ private fun SummaryAndGradesWidget(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Icon(Icons.Rounded.BarChart, contentDescription = null, tint = p.text, modifier = Modifier.size(16.dp))
+                val periodBadge = summary?.shortLabel?.takeIf { it.isNotBlank() }
                 Text(
-                    text = "Moyenne et notes",
+                    text = if (periodBadge != null) "Moyenne et notes ($periodBadge)" else "Moyenne et notes",
                     style = themeId.uiStyle(size = 14.sp, weight = FontWeight.Bold, color = p.text),
                 )
                 Spacer(modifier = Modifier.weight(1f))
