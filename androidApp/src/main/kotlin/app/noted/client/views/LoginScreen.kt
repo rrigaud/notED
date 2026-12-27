@@ -41,7 +41,6 @@ import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -58,7 +57,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
@@ -295,25 +293,15 @@ fun LoginScreen(
                 Button(
                     onClick = { onLogin(identifier, password) },
                     enabled = canSubmit,
-                    shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = p.accent,
-                        disabledContainerColor = p.accent,
-                        contentColor = p.onAccent,
-                        disabledContentColor = p.onAccent,
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp)
-                        .alpha(if (identifier.isBlank() || password.isEmpty()) 0.55f else 1f),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
                     if (isBusy) {
-                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = p.onAccent)
-                    } else {
-                        Text(
-                            text = "Se connecter",
-                            style = themeId.uiStyle(size = 16.sp, weight = FontWeight.Bold, color = p.onAccent),
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.dp,
                         )
+                    } else {
+                        Text(text = "Se connecter")
                     }
                 }
 
@@ -529,13 +517,9 @@ fun DoubleAuthSheet(
                     onSubmit(raw)
                 },
                 enabled = selectedIndex != null && !isBusy,
-                shape = CircleShape,
-                colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.onAccent),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(50.dp),
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                Text("Valider", style = themeId.uiStyle(size = 16.sp, weight = FontWeight.Bold, color = p.onAccent))
+                Text("Valider")
             }
             TextButton(onClick = onDismiss) {
                 Text("Annuler", color = p.muted)

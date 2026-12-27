@@ -275,10 +275,8 @@ private fun RootSettingsPage(
     Button(
         onClick = onLogout,
         modifier = Modifier.fillMaxWidth(),
-        shape = CircleShape,
-        colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.onAccent),
     ) {
-        Text("Se déconnecter", style = themeId.uiStyle(size = 15.sp, weight = FontWeight.Bold, color = p.onAccent))
+        Text("Se déconnecter")
     }
 }
 
