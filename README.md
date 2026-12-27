@@ -24,6 +24,22 @@
 
 ---
 
+## Aperçu
+
+<p align="center">
+  <img src="docs/screenshots/iphone-accueil.png" alt="Accueil notED" width="190" />
+  <img src="docs/screenshots/iphone-notes.png" alt="Notes notED" width="190" />
+  <img src="docs/screenshots/iphone-devoirs.png" alt="Devoirs notED" width="190" />
+  <img src="docs/screenshots/iphone-themes.png" alt="8 thèmes notED" width="190" />
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/ipad-notes.png" alt="notED sur iPad" width="320" />
+  <img src="docs/screenshots/mac-notes.png" alt="notED sur Mac" width="440" />
+</p>
+
+---
+
 ## Confidentialité & Transparence
 
 Le code source de **notED** est public sous licence **MIT** afin que n'importe quel élève, parent ou enseignant puisse vérifier son fonctionnement :
