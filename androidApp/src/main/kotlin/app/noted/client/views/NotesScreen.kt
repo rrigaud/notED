@@ -1,7 +1,10 @@
 package app.noted.client.views
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.snapping.SnapPosition
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -236,7 +239,7 @@ private fun GeneralNotesPane(
     var isScrubbingChart by remember { mutableStateOf(false) }
     var scrollJob by remember { mutableStateOf<Job?>(null) }
 
-    fun jumpToGrade(index: Int, instant: Boolean) {
+    fun jumpToGrade(index: Int, gradeId: String, instant: Boolean) {
         if (index < 0 || index >= allGrades.size) return
         scrollJob?.cancel()
         scrollJob = scope.launch {
@@ -245,61 +248,58 @@ private fun GeneralNotesPane(
                 if (instant) {
                     listState.scrollToItem(index, 0)
                 } else {
-                    listState.animateScrollToItem(index, 0)
-                    if (listState.firstVisibleItemIndex != index || listState.firstVisibleItemScrollOffset != 0) {
+                    val info = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
+                    if (info != null) {
+                        if (info.offset != 0) {
+                            listState.animateScrollBy(
+                                value = info.offset.toFloat(),
+                                animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing),
+                            )
+                        }
+                    } else {
                         listState.scrollToItem(index, 0)
                     }
                 }
+                // La cible est déjà exactement à offset=0 : sélection & dépliage instantanés, zéro queue de ressort !
+                activeGradeId = gradeId
             } finally {
                 suppressScrollSync = false
             }
         }
     }
 
-    // Synchronisation scroll -> courbe fluide (seuil 55% pour éviter tout rebond au bord)
+    // Sélection immédiate dès que le scroll/snap arrive à ≤ 12 px du bord haut (ou à l'arrêt)
     LaunchedEffect(listState, allGrades) {
         snapshotFlow {
             val visible = listState.layoutInfo.visibleItemsInfo
-            if (visible.isEmpty()) return@snapshotFlow -1
+            if (visible.isEmpty()) return@snapshotFlow null
             val first = visible.first()
-            val hiddenTop = -first.offset
-            if (first.size > 0 && hiddenTop > first.size * 0.55f && visible.size > 1) {
-                visible[1].index
+            val nearTop = kotlin.math.abs(first.offset) <= 12
+            if (!listState.isScrollInProgress || nearTop) {
+                val targetIdx = if (first.size > 0 && -first.offset > first.size * 0.5f && visible.size > 1) {
+                    visible[1].index
+                } else {
+                    first.index
+                }
+                Triple(targetIdx, first.offset, !listState.isScrollInProgress)
             } else {
-                first.index
+                null
             }
         }
             .distinctUntilChanged()
-            .filter { it >= 0 && !suppressScrollSync && !isScrubbingChart }
-            .collect { idx ->
-                allGrades.getOrNull(idx)?.let { g ->
+            .filter { it != null && !suppressScrollSync && !isScrubbingChart }
+            .collect { triple ->
+                val (targetIdx, offset, stopped) = triple!!
+                allGrades.getOrNull(targetIdx)?.let { g ->
+                    if (stopped && offset != 0) {
+                        suppressScrollSync = true
+                        try {
+                            listState.scrollToItem(targetIdx, 0)
+                        } finally {
+                            suppressScrollSync = false
+                        }
+                    }
                     if (g.id != activeGradeId) activeGradeId = g.id
-                }
-            }
-    }
-
-    // Recalage final exact à offset=0 une fois le scroll/snap terminé (compense le dépliage de la ligne active)
-    LaunchedEffect(listState) {
-        snapshotFlow { listState.isScrollInProgress }
-            .distinctUntilChanged()
-            .filter { !it && !suppressScrollSync && !isScrubbingChart }
-            .collect {
-                val visible = listState.layoutInfo.visibleItemsInfo
-                if (visible.isEmpty()) return@collect
-                val first = visible.first()
-                if (first.offset != 0) {
-                    val targetIdx = if (first.size > 0 && -first.offset > first.size * 0.5f && visible.size > 1) {
-                        visible[1].index
-                    } else {
-                        first.index
-                    }
-                    allGrades.getOrNull(targetIdx)?.let { g -> activeGradeId = g.id }
-                    suppressScrollSync = true
-                    try {
-                        listState.animateScrollToItem(targetIdx, 0)
-                    } finally {
-                        suppressScrollSync = false
-                    }
                 }
             }
     }
@@ -442,8 +442,7 @@ private fun GeneralNotesPane(
                                 ?: allGrades.indexOfFirst { it.date <= targetDate }
                             if (matchIdx >= 0) {
                                 val target = allGrades[matchIdx]
-                                activeGradeId = target.id
-                                jumpToGrade(matchIdx, instant = isScrubbingChart)
+                                jumpToGrade(matchIdx, target.id, instant = isScrubbingChart)
                             }
                         },
                     )
@@ -490,8 +489,7 @@ private fun GeneralNotesPane(
                             if (isSelected) {
                                 onTapSelectedGrade(grade)
                             } else {
-                                activeGradeId = grade.id
-                                jumpToGrade(index, instant = false)
+                                jumpToGrade(index, grade.id, instant = false)
                             }
                         },
                     )
@@ -557,7 +555,7 @@ private fun SubjectNotesPane(
     var isScrubbingChart by remember { mutableStateOf(false) }
     var scrollJob by remember { mutableStateOf<Job?>(null) }
 
-    fun jumpToGrade(index: Int, instant: Boolean) {
+    fun jumpToGrade(index: Int, gradeId: String, instant: Boolean) {
         if (index < 0 || index >= grades.size) return
         scrollJob?.cancel()
         scrollJob = scope.launch {
@@ -566,11 +564,19 @@ private fun SubjectNotesPane(
                 if (instant) {
                     listState.scrollToItem(index, 0)
                 } else {
-                    listState.animateScrollToItem(index, 0)
-                    if (listState.firstVisibleItemIndex != index || listState.firstVisibleItemScrollOffset != 0) {
+                    val info = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
+                    if (info != null) {
+                        if (info.offset != 0) {
+                            listState.animateScrollBy(
+                                value = info.offset.toFloat(),
+                                animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing),
+                            )
+                        }
+                    } else {
                         listState.scrollToItem(index, 0)
                     }
                 }
+                activeGradeId = gradeId
             } finally {
                 suppressScrollSync = false
             }
@@ -580,46 +586,34 @@ private fun SubjectNotesPane(
     LaunchedEffect(listState, grades) {
         snapshotFlow {
             val visible = listState.layoutInfo.visibleItemsInfo
-            if (visible.isEmpty()) return@snapshotFlow -1
+            if (visible.isEmpty()) return@snapshotFlow null
             val first = visible.first()
-            val hiddenTop = -first.offset
-            if (first.size > 0 && hiddenTop > first.size * 0.55f && visible.size > 1) {
-                visible[1].index
+            val nearTop = kotlin.math.abs(first.offset) <= 12
+            if (!listState.isScrollInProgress || nearTop) {
+                val targetIdx = if (first.size > 0 && -first.offset > first.size * 0.5f && visible.size > 1) {
+                    visible[1].index
+                } else {
+                    first.index
+                }
+                Triple(targetIdx, first.offset, !listState.isScrollInProgress)
             } else {
-                first.index
+                null
             }
         }
             .distinctUntilChanged()
-            .filter { it >= 0 && !suppressScrollSync && !isScrubbingChart }
-            .collect { idx ->
-                grades.getOrNull(idx)?.let { g ->
+            .filter { it != null && !suppressScrollSync && !isScrubbingChart }
+            .collect { triple ->
+                val (targetIdx, offset, stopped) = triple!!
+                grades.getOrNull(targetIdx)?.let { g ->
+                    if (stopped && offset != 0) {
+                        suppressScrollSync = true
+                        try {
+                            listState.scrollToItem(targetIdx, 0)
+                        } finally {
+                            suppressScrollSync = false
+                        }
+                    }
                     if (g.id != activeGradeId) activeGradeId = g.id
-                }
-            }
-    }
-
-    // Recalage final exact à offset=0 une fois le scroll/snap terminé (compense le dépliage de la ligne active)
-    LaunchedEffect(listState) {
-        snapshotFlow { listState.isScrollInProgress }
-            .distinctUntilChanged()
-            .filter { !it && !suppressScrollSync && !isScrubbingChart }
-            .collect {
-                val visible = listState.layoutInfo.visibleItemsInfo
-                if (visible.isEmpty()) return@collect
-                val first = visible.first()
-                if (first.offset != 0) {
-                    val targetIdx = if (first.size > 0 && -first.offset > first.size * 0.5f && visible.size > 1) {
-                        visible[1].index
-                    } else {
-                        first.index
-                    }
-                    grades.getOrNull(targetIdx)?.let { g -> activeGradeId = g.id }
-                    suppressScrollSync = true
-                    try {
-                        listState.animateScrollToItem(targetIdx, 0)
-                    } finally {
-                        suppressScrollSync = false
-                    }
                 }
             }
     }
@@ -695,8 +689,7 @@ private fun SubjectNotesPane(
                         onSelectGradeId = { hitId ->
                             val matchIdx = grades.indexOfFirst { it.id == hitId }
                             if (matchIdx >= 0) {
-                                activeGradeId = hitId
-                                jumpToGrade(matchIdx, instant = isScrubbingChart)
+                                jumpToGrade(matchIdx, hitId, instant = isScrubbingChart)
                             }
                         },
                     )
@@ -738,8 +731,7 @@ private fun SubjectNotesPane(
                             subjectColor = subjectColor,
                             isSelected = grade.id == activeGradeId,
                             onClick = {
-                                activeGradeId = grade.id
-                                jumpToGrade(index, instant = false)
+                                jumpToGrade(index, grade.id, instant = false)
                             },
                         )
                     }
