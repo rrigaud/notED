@@ -27,15 +27,22 @@
 ## Aperçu
 
 <p align="center">
-  <img src="docs/screenshots/iphone-accueil.png" alt="Accueil notED" width="190" />
-  <img src="docs/screenshots/iphone-notes.png" alt="Notes notED" width="190" />
-  <img src="docs/screenshots/iphone-devoirs.png" alt="Devoirs notED" width="190" />
-  <img src="docs/screenshots/iphone-themes.png" alt="8 thèmes notED" width="190" />
+  <img src="docs/screenshots/frames/iphone-accueil-noted.png" alt="Accueil notED" width="185" />
+  <img src="docs/screenshots/frames/iphone-notes-noted.png" alt="Notes — thème notED" width="185" />
+  <img src="docs/screenshots/frames/iphone-notes-neonbleu.png" alt="Notes — thème Néon Bleu" width="185" />
+  <img src="docs/screenshots/frames/iphone-notes-surligneur.png" alt="Notes — thème Surligneur" width="185" />
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/ipad-notes.png" alt="notED sur iPad" width="320" />
-  <img src="docs/screenshots/mac-notes.png" alt="notED sur Mac" width="440" />
+  <img src="docs/screenshots/frames/iphone-graphiques-noted.png" alt="Graphiques et radar araignée" width="185" />
+  <img src="docs/screenshots/frames/iphone-devoirs-noted.png" alt="Devoirs et contrôles repérés" width="185" />
+  <img src="docs/screenshots/frames/iphone-edt-noted.png" alt="Emploi du temps Semaines A / B" width="185" />
+  <img src="docs/screenshots/frames/iphone-messages-noted.png" alt="Messagerie claire" width="185" />
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/frames/ipad-notes-noted.png" alt="notED sur iPad" width="320" />
+  <img src="docs/screenshots/frames/mac-notes-sombre.png" alt="notED sur Mac" width="460" />
 </p>
 
 ---
