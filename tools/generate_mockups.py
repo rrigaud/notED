@@ -422,14 +422,26 @@ def main() -> None:
                     "Dossiers, fils de réponses en cascade et aperçu QuickLook.",
                 ),
             ),
-            ("08-themes-multi.png", make_iphone_fan()),
             (
-                "09-reglages-matieres.png",
+                "08-reglages-matieres.png",
                 make_iphone_single(
                     "reglages-matieres-natif-clair.png",
                     "Sur mesure",
                     'Matières, couleurs &amp;<br><span class="accent-under">icônes au choix</span>.',
                     "32 icônes natives, emojis, 20 couleurs et ordre libre.",
+                ),
+            ),
+            (
+                "09-neonbleu-notes.png",
+                make_iphone_single(
+                    "notes-neonbleu.png",
+                    "Thème Néon Bleu",
+                    'Ambiance <span class="accent-cyan">Néon Bleu</span><br>sur fond sombre.',
+                    "Contrastes lumineux et lecture reposante le soir.",
+                    bg_class="bg-neonbleu",
+                    headline_class="neon",
+                    badge_class="cyan",
+                    subline_class="light",
                 ),
             ),
             (
@@ -444,21 +456,15 @@ def main() -> None:
                     badge_class="green",
                 ),
             ),
+        ]
+        for fname, html in iphone_slides:
+            render_html(html, IPHONE_W, IPHONE_H, iphone_out / fname, tmp)
+
+        # Extras réservés au site vitrine (non comptés dans les 10 slots App Store)
+        web_only_iphone = [
+            ("themes-multi.png", make_iphone_fan()),
             (
-                "11-neonbleu-notes.png",
-                make_iphone_single(
-                    "notes-neonbleu.png",
-                    "Thème Néon Bleu",
-                    'Ambiance <span class="accent-cyan">Néon Bleu</span><br>sur fond sombre.',
-                    "Contrastes lumineux et lecture reposante le soir.",
-                    bg_class="bg-neonbleu",
-                    headline_class="neon",
-                    badge_class="cyan",
-                    subline_class="light",
-                ),
-            ),
-            (
-                "12-natif-clair-accueil.png",
+                "natif-clair-accueil.png",
                 make_iphone_single(
                     "accueil-natif-clair.png",
                     "Thème Natif (Clair)",
@@ -470,8 +476,8 @@ def main() -> None:
                 ),
             ),
         ]
-        for fname, html in iphone_slides:
-            render_html(html, IPHONE_W, IPHONE_H, iphone_out / fname, tmp)
+        for fname, html in web_only_iphone:
+            render_html(html, IPHONE_W, IPHONE_H, tmp / fname, tmp)
 
         print("Génération des mockups iPad (2064×2752)…")
         ipad_slides = [
@@ -536,27 +542,27 @@ def main() -> None:
         print("Génération du mockup Mac (1920×1280)…")
         render_html(make_mac_slide(), MAC_W, MAC_H, mac_out / "mac-notes-sombre.png", tmp)
 
-    print("Export des versions web optimisées vers docs/screenshots/…")
-    web_exports = [
-        (iphone_out / "01-accueil-noted.png", DOCS_SHOTS_DIR / "iphone-accueil.png", 660),
-        (iphone_out / "03-notes-noted.png", DOCS_SHOTS_DIR / "iphone-notes.png", 660),
-        (iphone_out / "02-devoirs-noted.png", DOCS_SHOTS_DIR / "iphone-devoirs.png", 660),
-        (iphone_out / "06-edt-noted.png", DOCS_SHOTS_DIR / "iphone-edt.png", 660),
-        (iphone_out / "07-messages-noted.png", DOCS_SHOTS_DIR / "iphone-messages.png", 660),
-        (iphone_out / "05-simulation-noted.png", DOCS_SHOTS_DIR / "iphone-simulation.png", 660),
-        (iphone_out / "08-themes-multi.png", DOCS_SHOTS_DIR / "iphone-themes.png", 660),
-        (iphone_out / "09-reglages-matieres.png", DOCS_SHOTS_DIR / "iphone-reglages.png", 660),
-        (iphone_out / "10-surligneur-notes.png", DOCS_SHOTS_DIR / "iphone-surligneur.png", 660),
-        (iphone_out / "11-neonbleu-notes.png", DOCS_SHOTS_DIR / "iphone-neonbleu.png", 660),
-        (iphone_out / "12-natif-clair-accueil.png", DOCS_SHOTS_DIR / "iphone-natif-clair.png", 660),
-        (ipad_out / "01-ipad-accueil-noted.png", DOCS_SHOTS_DIR / "ipad-accueil.png", 900),
-        (ipad_out / "02-ipad-notes-noted.png", DOCS_SHOTS_DIR / "ipad-notes.png", 900),
-        (ipad_out / "03-ipad-devoirs-noted.png", DOCS_SHOTS_DIR / "ipad-devoirs.png", 900),
-        (ipad_out / "04-ipad-edt-noted.png", DOCS_SHOTS_DIR / "ipad-edt.png", 900),
-        (mac_out / "mac-notes-sombre.png", DOCS_SHOTS_DIR / "mac-notes.png", 1200),
-    ]
-    for src, dst, w in web_exports:
-        resize_png(src, dst, w)
+        print("Export des versions web optimisées vers docs/screenshots/…")
+        web_exports = [
+            (iphone_out / "01-accueil-noted.png", DOCS_SHOTS_DIR / "iphone-accueil.png", 660),
+            (iphone_out / "03-notes-noted.png", DOCS_SHOTS_DIR / "iphone-notes.png", 660),
+            (iphone_out / "02-devoirs-noted.png", DOCS_SHOTS_DIR / "iphone-devoirs.png", 660),
+            (iphone_out / "06-edt-noted.png", DOCS_SHOTS_DIR / "iphone-edt.png", 660),
+            (iphone_out / "07-messages-noted.png", DOCS_SHOTS_DIR / "iphone-messages.png", 660),
+            (iphone_out / "05-simulation-noted.png", DOCS_SHOTS_DIR / "iphone-simulation.png", 660),
+            (tmp / "themes-multi.png", DOCS_SHOTS_DIR / "iphone-themes.png", 660),
+            (iphone_out / "08-reglages-matieres.png", DOCS_SHOTS_DIR / "iphone-reglages.png", 660),
+            (iphone_out / "10-surligneur-notes.png", DOCS_SHOTS_DIR / "iphone-surligneur.png", 660),
+            (iphone_out / "09-neonbleu-notes.png", DOCS_SHOTS_DIR / "iphone-neonbleu.png", 660),
+            (tmp / "natif-clair-accueil.png", DOCS_SHOTS_DIR / "iphone-natif-clair.png", 660),
+            (ipad_out / "01-ipad-accueil-noted.png", DOCS_SHOTS_DIR / "ipad-accueil.png", 900),
+            (ipad_out / "02-ipad-notes-noted.png", DOCS_SHOTS_DIR / "ipad-notes.png", 900),
+            (ipad_out / "03-ipad-devoirs-noted.png", DOCS_SHOTS_DIR / "ipad-devoirs.png", 900),
+            (ipad_out / "04-ipad-edt-noted.png", DOCS_SHOTS_DIR / "ipad-edt.png", 900),
+            (mac_out / "mac-notes-sombre.png", DOCS_SHOTS_DIR / "mac-notes.png", 1200),
+        ]
+        for src, dst, w in web_exports:
+            resize_png(src, dst, w)
 
     print("\nTerminé ! Mockups prêts dans assets/app-store-screenshots/ et docs/screenshots/.")
 
