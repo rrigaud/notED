@@ -178,59 +178,35 @@ fun NotEdSegmentedBar(
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    if (themeId == NotEdThemeId.ANDROID_NATIVE) {
-        SingleChoiceSegmentedButtonRow(modifier = modifier.height(40.dp)) {
-            options.forEachIndexed { index, option ->
-                val selected = option.id == selectedId
-                SegmentedButton(
-                    selected = selected,
-                    onClick = { onSelect(option.id) },
-                    shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
-                    label = {
-                        Text(
-                            text = option.label,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            fontSize = 12.5.sp,
-                        )
-                    },
-                )
-            }
-        }
-        return
-    }
     val p = themeId.palette(isSystemInDarkTheme())
-    Row(
-        modifier = modifier
-            .height(36.dp)
-            .clip(CircleShape)
-            .background(p.cardFill)
-            .border(BorderStroke(1.dp, p.cardBorder), CircleShape)
-            .padding(3.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        options.forEach { option ->
+    SingleChoiceSegmentedButtonRow(modifier = modifier.height(36.dp)) {
+        options.forEachIndexed { index, option ->
             val selected = option.id == selectedId
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(30.dp)
-                    .clip(CircleShape)
-                    .background(if (selected) p.accentSoft else androidx.compose.ui.graphics.Color.Transparent)
-                    .clickable { onSelect(option.id) },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = option.label,
-                    style = themeId.uiStyle(
-                        size = 12.5.sp,
-                        weight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        color = if (selected) p.accent else p.muted,
-                    ),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            SegmentedButton(
+                selected = selected,
+                onClick = { onSelect(option.id) },
+                shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
+                icon = {},
+                colors = SegmentedButtonDefaults.colors(
+                    activeContainerColor = p.accentSoft,
+                    activeContentColor = p.text,
+                    activeBorderColor = p.accent.copy(alpha = 0.65f),
+                    inactiveContainerColor = p.solidCardFill,
+                    inactiveContentColor = p.muted,
+                    inactiveBorderColor = p.cardBorder,
+                ),
+                label = {
+                    Text(
+                        text = option.label,
+                        style = themeId.uiStyle(
+                            size = 12.5.sp,
+                            weight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+            )
         }
     }
 }

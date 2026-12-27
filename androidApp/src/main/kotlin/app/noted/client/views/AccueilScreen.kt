@@ -30,7 +30,9 @@ import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
@@ -764,17 +766,24 @@ private fun SummaryAndGradesWidget(
             }
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                NotEdPillSurface(
-                    themeId = themeId,
-                    color = if (p.isHighlighter) p.accent else p.barTrack,
-                    isActive = false,
-                    strokeColor = if (p.isHighlighter) null else p.cardBorder,
-                    modifier = Modifier.clickable(onClick = onOpenSimulator),
+                FilledTonalButton(
+                    onClick = onOpenSimulator,
+                    modifier = Modifier.height(34.dp),
+                    shape = CircleShape,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = p.solidCardFill,
+                        contentColor = p.text,
+                    ),
+                    elevation = ButtonDefaults.filledTonalButtonElevation(
+                        defaultElevation = 2.dp,
+                        pressedElevation = 1.dp,
+                    ),
                 ) {
                     Text(
                         text = "± Et si…",
-                        style = themeId.uiStyle(size = 12.5.sp, weight = FontWeight.Bold, color = p.text),
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                        style = themeId.uiStyle(size = 12.5.sp, weight = FontWeight.SemiBold, color = p.text),
+                        maxLines = 1,
                     )
                 }
             }

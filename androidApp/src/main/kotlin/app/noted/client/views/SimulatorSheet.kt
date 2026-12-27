@@ -182,17 +182,17 @@ fun SimulatorSheet(
                                     shape = CircleShape,
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                                     colors = ButtonDefaults.filledTonalButtonColors(
-                                        containerColor = p.accentSoft,
-                                        contentColor = p.accent,
+                                        containerColor = p.solidCardFill,
+                                        contentColor = p.text,
                                     ),
                                     elevation = ButtonDefaults.filledTonalButtonElevation(
-                                        defaultElevation = 1.dp,
-                                        pressedElevation = 0.dp,
+                                        defaultElevation = 2.dp,
+                                        pressedElevation = 1.dp,
                                     ),
                                 ) {
                                     Text(
                                         text = selectedSubject?.name ?: "—",
-                                        style = themeId.uiStyle(size = 13.5.sp, weight = FontWeight.Bold, color = p.accent),
+                                        style = themeId.uiStyle(size = 13.5.sp, weight = FontWeight.SemiBold, color = p.text),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
@@ -200,7 +200,7 @@ fun SimulatorSheet(
                                     Icon(
                                         imageVector = Icons.Rounded.KeyboardArrowDown,
                                         contentDescription = null,
-                                        tint = p.accent,
+                                        tint = p.muted,
                                         modifier = Modifier.size(16.dp),
                                     )
                                 }
