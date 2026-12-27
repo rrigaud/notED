@@ -217,7 +217,7 @@ fun MessagesScreenContent(
                             onClick = { openedMessage = msg },
                         )
                     }
-                    item { Spacer(modifier = Modifier.height(16.dp)) }
+                    item { Spacer(modifier = Modifier.height(104.dp)) }
                 }
             }
         }

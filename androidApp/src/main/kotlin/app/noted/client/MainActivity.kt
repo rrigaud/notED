@@ -11,10 +11,18 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.view.WindowCompat
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.BarChart
@@ -23,11 +31,19 @@ import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.unit.dp
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -168,139 +184,180 @@ private fun AuthenticatedRootShell(state: MainUiState, vm: MainViewModel) {
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        ThemeBackground(themeId = themeId)
+    val isDark = themeId.isDark(isSystemInDarkTheme())
+    val hazeState = rememberHazeState()
+    val glassStyle = remember(isDark) {
+        HazeStyle(
+            backgroundColor = if (isDark) Color(0xFF141418) else Color(0xFFFFFFFF),
+            tints = listOf(
+                HazeTint(
+                    color = if (isDark) Color.Black.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.36f),
+                ),
+            ),
+            blurRadius = 24.dp,
+            noiseFactor = 0.03f,
+        )
+    }
 
-        Scaffold(
-            containerColor = Color.Transparent,
-            topBar = {
-                Box(modifier = Modifier.statusBarsPadding()) {
-                    SharedHeader(
-                        themeId = themeId,
-                        students = state.students,
-                        selectedStudent = state.selectedStudent,
-                        options = when (state.activeTab) {
-                            AppTab.HOME -> homeModeOptions
-                            AppTab.HOMEWORK -> devoirsModeOptions
-                            AppTab.NOTES -> periodOptions
-                            AppTab.MESSAGES -> messageFolderOptions
-                        },
-                        selectedOptionId = when (state.activeTab) {
-                            AppTab.HOME -> accueilMode
-                            AppTab.HOMEWORK -> devoirsMode
-                            AppTab.NOTES -> state.selectedPeriodCode
-                            AppTab.MESSAGES -> state.selectedMessageFolderType
-                        },
-                        onSelectOption = { id ->
-                            when (state.activeTab) {
-                                AppTab.HOME -> accueilMode = id
-                                AppTab.HOMEWORK -> devoirsMode = id
-                                AppTab.NOTES -> vm.selectPeriod(id)
-                                AppTab.MESSAGES -> vm.selectMessageFolder(id, 0L)
-                            }
-                        },
-                        onSelectStudent = vm::selectStudent,
-                        onOpenSettings = { vm.setSettingsOpen(true) },
-                        onLogout = vm::logout,
-                        customCenterContent = if (state.activeTab == AppTab.MESSAGES) {
-                            { mod -> MessageFolderHeaderButton(state = state, vm = vm, themeId = themeId, modifier = mod) }
-                        } else null,
-                    )
-                }
-            },
-            bottomBar = {
-                NavigationBar(
-                    containerColor = p.solidCardFill.copy(alpha = 0.96f),
-                    contentColor = p.accent,
-                ) {
-                    AppTab.entries.forEach { tab ->
-                        val selected = state.activeTab == tab
-                        val icon = when (tab) {
-                            AppTab.HOME -> Icons.Rounded.GridView
-                            AppTab.HOMEWORK -> Icons.AutoMirrored.Rounded.MenuBook
-                            AppTab.NOTES -> Icons.Rounded.BarChart
-                            AppTab.MESSAGES -> Icons.Rounded.Email
-                        }
-                        val badgeCount = when (tab) {
-                            AppTab.HOMEWORK -> pendingHw
-                            AppTab.MESSAGES -> unreadMsg
-                            else -> 0
-                        }
-                        NavigationBarItem(
-                            selected = selected,
-                            onClick = { vm.selectTab(tab) },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = p.accent,
-                                selectedTextColor = p.accent,
-                                indicatorColor = p.accentSoft,
-                                unselectedIconColor = p.muted,
-                                unselectedTextColor = p.muted,
-                            ),
-                            icon = {
-                                if (badgeCount > 0) {
-                                    BadgedBox(badge = { Badge { Text("$badgeCount") } }) {
-                                        Icon(icon, contentDescription = tab.label)
-                                    }
-                                } else {
-                                    Icon(icon, contentDescription = tab.label)
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Source floutée en temps réel : fond de thème + contenu des écrans qui passent sous la barre
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .hazeSource(state = hazeState),
+        ) {
+            ThemeBackground(themeId = themeId)
+
+            Scaffold(
+                containerColor = Color.Transparent,
+                topBar = {
+                    Box(modifier = Modifier.statusBarsPadding()) {
+                        SharedHeader(
+                            themeId = themeId,
+                            students = state.students,
+                            selectedStudent = state.selectedStudent,
+                            options = when (state.activeTab) {
+                                AppTab.HOME -> homeModeOptions
+                                AppTab.HOMEWORK -> devoirsModeOptions
+                                AppTab.NOTES -> periodOptions
+                                AppTab.MESSAGES -> messageFolderOptions
+                            },
+                            selectedOptionId = when (state.activeTab) {
+                                AppTab.HOME -> accueilMode
+                                AppTab.HOMEWORK -> devoirsMode
+                                AppTab.NOTES -> state.selectedPeriodCode
+                                AppTab.MESSAGES -> state.selectedMessageFolderType
+                            },
+                            onSelectOption = { id ->
+                                when (state.activeTab) {
+                                    AppTab.HOME -> accueilMode = id
+                                    AppTab.HOMEWORK -> devoirsMode = id
+                                    AppTab.NOTES -> vm.selectPeriod(id)
+                                    AppTab.MESSAGES -> vm.selectMessageFolder(id, 0L)
                                 }
                             },
-                            label = {
-                                Text(
-                                    text = tab.label,
-                                    style = themeId.uiStyle(
-                                        size = 11.5.sp,
-                                        weight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    ),
+                            onSelectStudent = vm::selectStudent,
+                            onOpenSettings = { vm.setSettingsOpen(true) },
+                            onLogout = vm::logout,
+                            customCenterContent = if (state.activeTab == AppTab.MESSAGES) {
+                                { mod -> MessageFolderHeaderButton(state = state, vm = vm, themeId = themeId, modifier = mod) }
+                            } else null,
+                        )
+                    }
+                },
+            ) { innerPadding ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(top = innerPadding.calculateTopPadding()),
+                ) {
+                    when (state.activeTab) {
+                        AppTab.HOME -> {
+                            if (accueilMode == "edt") {
+                                EdtContent(
+                                    state = state,
+                                    vm = vm,
+                                    onLoadWeek = vm::loadTimetableWeek,
                                 )
-                            },
+                            } else {
+                                AccueilDashboardContent(
+                                    state = state,
+                                    vm = vm,
+                                    onOpenSubjectInNotes = { code ->
+                                        selectedNotesSubjectCode = code
+                                        vm.selectTab(AppTab.NOTES)
+                                    },
+                                    onOpenSimulator = { isSimulatorOpen = true },
+                                    onOpenAttachment = openAttachment,
+                                )
+                            }
+                        }
+                        AppTab.HOMEWORK -> DevoirsScreenContent(
+                            state = state,
+                            vm = vm,
+                            mode = devoirsMode,
+                            onOpenDocument = openAttachment,
+                        )
+                        AppTab.NOTES -> NotesScreenContent(
+                            state = state,
+                            vm = vm,
+                            selectedSubjectCode = selectedNotesSubjectCode,
+                            onSelectSubjectCode = { selectedNotesSubjectCode = it },
+                        )
+                        AppTab.MESSAGES -> MessagesScreenContent(
+                            state = state,
+                            vm = vm,
+                            onOpenAttachment = openAttachment,
                         )
                     }
                 }
-            },
-        ) { innerPadding ->
-            Box(
+            }
+        }
+
+        // Capsule flottante en vrai verre dépoli (Haze temps réel, neutre, laisse passer les couleurs derrière)
+        val glassBorder = if (isDark) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.72f)
+        val glassFg = if (isDark) Color.White else Color(0xFF111827)
+        val glassMuted = if (isDark) Color.White.copy(alpha = 0.65f) else Color(0xFF4B5563)
+        val glassIndicator = if (isDark) Color.White.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.08f)
+
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 10.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Row(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding),
+                    .fillMaxWidth()
+                    .height(68.dp)
+                    .shadow(elevation = 10.dp, shape = CircleShape, clip = false)
+                    .clip(CircleShape)
+                    .hazeEffect(state = hazeState, style = glassStyle)
+                    .border(BorderStroke(0.9.dp, glassBorder), CircleShape)
+                    .padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                when (state.activeTab) {
-                    AppTab.HOME -> {
-                        if (accueilMode == "edt") {
-                            EdtContent(
-                                state = state,
-                                vm = vm,
-                                onLoadWeek = vm::loadTimetableWeek,
-                            )
-                        } else {
-                            AccueilDashboardContent(
-                                state = state,
-                                vm = vm,
-                                onOpenSubjectInNotes = { code ->
-                                    selectedNotesSubjectCode = code
-                                    vm.selectTab(AppTab.NOTES)
-                                },
-                                onOpenSimulator = { isSimulatorOpen = true },
-                                onOpenAttachment = openAttachment,
-                            )
-                        }
+                AppTab.entries.forEach { tab ->
+                    val selected = state.activeTab == tab
+                    val icon = when (tab) {
+                        AppTab.HOME -> Icons.Rounded.GridView
+                        AppTab.HOMEWORK -> Icons.AutoMirrored.Rounded.MenuBook
+                        AppTab.NOTES -> Icons.Rounded.BarChart
+                        AppTab.MESSAGES -> Icons.Rounded.Email
                     }
-                    AppTab.HOMEWORK -> DevoirsScreenContent(
-                        state = state,
-                        vm = vm,
-                        mode = devoirsMode,
-                        onOpenDocument = openAttachment,
-                    )
-                    AppTab.NOTES -> NotesScreenContent(
-                        state = state,
-                        vm = vm,
-                        selectedSubjectCode = selectedNotesSubjectCode,
-                        onSelectSubjectCode = { selectedNotesSubjectCode = it },
-                    )
-                    AppTab.MESSAGES -> MessagesScreenContent(
-                        state = state,
-                        vm = vm,
-                        onOpenAttachment = openAttachment,
+                    val badgeCount = when (tab) {
+                        AppTab.HOMEWORK -> pendingHw
+                        AppTab.MESSAGES -> unreadMsg
+                        else -> 0
+                    }
+                    NavigationBarItem(
+                        selected = selected,
+                        onClick = { vm.selectTab(tab) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = glassFg,
+                            selectedTextColor = glassFg,
+                            indicatorColor = glassIndicator,
+                            unselectedIconColor = glassMuted,
+                            unselectedTextColor = glassMuted,
+                        ),
+                        icon = {
+                            if (badgeCount > 0) {
+                                BadgedBox(badge = { Badge { Text("$badgeCount") } }) {
+                                    Icon(icon, contentDescription = tab.label)
+                                }
+                            } else {
+                                Icon(icon, contentDescription = tab.label)
+                            }
+                        },
+                        label = {
+                            Text(
+                                text = tab.label,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                maxLines = 1,
+                            )
+                        },
                     )
                 }
             }

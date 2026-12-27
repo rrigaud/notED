@@ -11,6 +11,7 @@ compose-material3 = "1.4.0"
 androidx-core-ktx = "1.17.0"
 androidx-activity-compose = "1.11.0"
 androidx-lifecycle = "2.10.0"
+haze = "1.7.2"
 
 [libraries]
 ktor-client-core = { module = "io.ktor:ktor-client-core", version.ref = "ktor" }
@@ -41,6 +42,7 @@ androidx-compose-ui-tooling-preview = { module = "androidx.compose.ui:ui-tooling
 androidx-compose-ui-tooling = { module = "androidx.compose.ui:ui-tooling" }
 androidx-compose-material-icons-extended = { module = "androidx.compose.material:material-icons-extended" }
 androidx-compose-material3 = { module = "androidx.compose.material3:material3", version.ref = "compose-material3" }
+haze = { module = "dev.chrisbanes.haze:haze", version.ref = "haze" }
 
 kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }
 

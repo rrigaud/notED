@@ -709,7 +709,7 @@ private fun SubjectNotesPane(
                 LazyColumn(
                     state = listState,
                     flingBehavior = subjectSnapBehavior,
-                    contentPadding = PaddingValues(bottom = 12.dp),
+                    contentPadding = PaddingValues(bottom = 104.dp),
                 ) {
                     itemsIndexed(grades, key = { _, g -> g.id }) { index, grade ->
                         val prevPeriod = if (index > 0) grades[index - 1].periodCode else null

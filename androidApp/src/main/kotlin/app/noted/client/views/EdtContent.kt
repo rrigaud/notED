@@ -412,7 +412,7 @@ private fun EdtDayPage(
                 }
             }
         }
-        item { Spacer(modifier = Modifier.height(16.dp)) }
+        item { Spacer(modifier = Modifier.height(104.dp)) }
     }
 }
 

@@ -163,7 +163,7 @@ fun AccueilDashboardContent(
             )
         }
 
-        item { Spacer(modifier = Modifier.height(16.dp)) }
+        item { Spacer(modifier = Modifier.height(104.dp)) }
     }
 
     expandedBucket?.let { bucket ->
