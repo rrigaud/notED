@@ -8,6 +8,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,9 +24,11 @@ import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -250,33 +253,37 @@ private fun StudentMenuChip(
     val chipText = if (includeClass && shortClass.isNotEmpty()) "${student.firstName} · $shortClass" else student.firstName
 
     Box {
-        Row(
-            modifier = Modifier
-                .height(36.dp)
-                .clip(CircleShape)
-                .background(p.cardFill)
-                .border(BorderStroke(1.dp, p.cardBorder), CircleShape)
-                .clickable { expanded = true }
-                .padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        FilledTonalButton(
+            onClick = { expanded = true },
+            modifier = Modifier.height(36.dp),
+            shape = CircleShape,
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+            colors = ButtonDefaults.filledTonalButtonColors(
+                containerColor = p.solidCardFill,
+                contentColor = p.text,
+            ),
+            elevation = ButtonDefaults.filledTonalButtonElevation(
+                defaultElevation = 2.dp,
+                pressedElevation = 1.dp,
+            ),
         ) {
             Icon(
                 imageVector = Icons.Rounded.Person,
                 contentDescription = null,
-                tint = p.text,
-                modifier = Modifier.size(14.dp),
+                modifier = Modifier.size(15.dp),
             )
+            Spacer(modifier = Modifier.size(5.dp))
             Text(
                 text = chipText,
                 style = themeId.uiStyle(size = 13.sp, weight = FontWeight.SemiBold, color = p.text),
                 maxLines = 1,
             )
+            Spacer(modifier = Modifier.size(3.dp))
             Icon(
                 imageVector = Icons.Rounded.KeyboardArrowDown,
                 contentDescription = null,
                 tint = p.muted,
-                modifier = Modifier.size(14.dp),
+                modifier = Modifier.size(16.dp),
             )
         }
 

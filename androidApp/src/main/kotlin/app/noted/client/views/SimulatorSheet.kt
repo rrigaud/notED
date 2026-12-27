@@ -9,19 +9,26 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -169,17 +176,34 @@ fun SimulatorSheet(
                         ) {
                             Text("Matière", style = themeId.uiStyle(size = 14.sp, color = p.text))
                             Box {
-                                Text(
-                                    text = "${selectedSubject?.name ?: "—"} ▾",
-                                    style = themeId.uiStyle(size = 14.sp, weight = FontWeight.Bold, color = p.accent),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .background(p.accentSoft)
-                                        .clickable { subjectMenuExpanded = true }
-                                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                                )
+                                FilledTonalButton(
+                                    onClick = { subjectMenuExpanded = true },
+                                    modifier = Modifier.height(36.dp),
+                                    shape = CircleShape,
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                                    colors = ButtonDefaults.filledTonalButtonColors(
+                                        containerColor = p.accentSoft,
+                                        contentColor = p.accent,
+                                    ),
+                                    elevation = ButtonDefaults.filledTonalButtonElevation(
+                                        defaultElevation = 1.dp,
+                                        pressedElevation = 0.dp,
+                                    ),
+                                ) {
+                                    Text(
+                                        text = selectedSubject?.name ?: "—",
+                                        style = themeId.uiStyle(size = 13.5.sp, weight = FontWeight.Bold, color = p.accent),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Spacer(modifier = Modifier.size(4.dp))
+                                    Icon(
+                                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                                        contentDescription = null,
+                                        tint = p.accent,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
                                 DropdownMenu(
                                     expanded = subjectMenuExpanded,
                                     onDismissRequest = { subjectMenuExpanded = false },
