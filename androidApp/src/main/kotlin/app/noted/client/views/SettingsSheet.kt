@@ -77,7 +77,7 @@ private enum class SettingsPage { ROOT, SUBJECTS, PERIODS, BUG_REPORT }
 /**
  * Portage fidèle de `SettingsView.swift` :
  * - `AFFICHAGE` : Notes non comptées, Mode pastilles matières, Semaines A/B (`Numéro` / `A = Impair` / `A = Pair`)
- * - `THÈME` : 8 thèmes iOS + `Natif Android` (Material You dynamique)
+ * - `THÈME` : 8 thèmes (`notED`, `Surligneur`, `Néon Bleu`, `Néon Rose`, `iOS (Clair)`, `iOS (Sombre)`, `Shadow`, `Natif (Android)`)
  * - Sous-pages : `Matières` (ordre ↑/↓ + éditeur icône/emoji/couleur), `Périodes`, et **Rapport d'incident anonymisé Google Form en 1 clic**
  */
 @OptIn(ExperimentalMaterial3Api::class)

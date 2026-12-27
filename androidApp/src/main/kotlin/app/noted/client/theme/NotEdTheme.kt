@@ -74,23 +74,22 @@ val MaliFontFamily = FontFamily(
 )
 
 /**
- * Les 8 thèmes finaux de **notED** dans l'ordre exact validé sur iOS.
+ * Les 8 thèmes finaux de **notED** sur Android.
  */
 enum class NotEdThemeId(val rawValue: String, val displayName: String) {
     PAPER("paper", "notED"),
     HIGHLIGHTER_GREEN("highlighterGreen", "Surligneur"),
     NEON_BLUE("neonBlue", "Néon Bleu"),
     NEON("neon", "Néon Rose"),
-    NATIVE("native", "Natif (Auto)"),
-    LIGHT("light", "Natif (Clair)"),
-    DARK("dark", "Natif (Sombre)"),
+    LIGHT("light", "iOS (Clair)"),
+    DARK("dark", "iOS (Sombre)"),
     SHADOW("shadow", "Shadow"),
-    ANDROID_NATIVE("androidNative", "Natif Android");
+    ANDROID_NATIVE("androidNative", "Natif (Android)");
 
-    /** Retourne `null` pour `Natif (Auto)` et `Natif Android` afin de suivre le thème système. */
+    /** Retourne `null` pour `Natif (Android)` afin de suivre le thème système. */
     val forcedDark: Boolean?
         get() = when (this) {
-            NATIVE, ANDROID_NATIVE -> null
+            ANDROID_NATIVE -> null
             LIGHT, PAPER, HIGHLIGHTER_GREEN -> false
             DARK, SHADOW, NEON, NEON_BLUE -> true
         }
@@ -111,7 +110,6 @@ enum class NotEdThemeId(val rawValue: String, val displayName: String) {
             HIGHLIGHTER_GREEN -> listOf(Color.White, Color(0xFF86EFAC), Color(0xFF22C55E))
             NEON_BLUE -> listOf(Color(0xFF050A1F), Color(0xFF22D3EE))
             NEON -> listOf(Color(0xFF0A0514), Color(0xFFFF2E93))
-            NATIVE -> listOf(Color(0xFFEFF6FF), Color(0xFF1E293B))
             LIGHT -> listOf(Color.White, Color(0xFFF1F1F5))
             DARK -> listOf(Color(0xFF1C1C1F), Color(0xFF2E2E33))
             SHADOW -> listOf(Color(0xFF09090B), Color(0xFF1E293B), Color(0x99F87171))
@@ -138,7 +136,7 @@ enum class NotEdThemeId(val rawValue: String, val displayName: String) {
                 isHighlighter = false,
                 isDark = dark,
             )
-            NATIVE, LIGHT, DARK -> ThemePalette(
+            LIGHT, DARK -> ThemePalette(
                 accent = Color(0xFFDC2626),
                 onAccent = Color.White,
                 accentSoft = Color(0x21DC2626),
@@ -425,7 +423,7 @@ fun ThemeBackground(themeId: NotEdThemeId, modifier: Modifier = Modifier) {
                         .background(MaterialTheme.colorScheme.background),
                 )
             }
-            NotEdThemeId.NATIVE, NotEdThemeId.LIGHT, NotEdThemeId.DARK -> {
+            NotEdThemeId.LIGHT, NotEdThemeId.DARK -> {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()

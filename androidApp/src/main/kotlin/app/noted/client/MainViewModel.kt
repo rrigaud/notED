@@ -104,6 +104,7 @@ data class MainUiState(
     val messageDetailsCache: Map<Long, MessageDetail> = emptyMap(),
     val locallyReadMessageIds: Set<Long> = emptySet(),
     val timetablePayload: TimetablePayload? = null,
+    val timetableByWeek: Map<String, TimetablePayload> = emptyMap(),
     val localDoneOverrides: Map<String, Boolean> = emptyMap(),
 )
 
@@ -121,6 +122,7 @@ class MainViewModel : ViewModel() {
 
     private val isoFormatter = DateTimeFormatter.ISO_LOCAL_DATE
     private var oldestContentCursor: LocalDate = LocalDate.now().minusDays(1)
+    private val inFlightTimetableWeeks = mutableSetOf<String>()
 
     private val _uiState = MutableStateFlow(
         MainUiState(
@@ -315,7 +317,8 @@ class MainViewModel : ViewModel() {
         if (!_uiState.value.isDemoMode) {
             repository.saveSelectedStudentId(student.id)
         }
-        _uiState.update { it.copy(selectedStudent = student, pastContentDays = emptyList()) }
+        inFlightTimetableWeeks.clear()
+        _uiState.update { it.copy(selectedStudent = student, pastContentDays = emptyList(), timetableByWeek = emptyMap()) }
         oldestContentCursor = LocalDate.now().minusDays(1)
         refreshAll()
     }
@@ -417,9 +420,18 @@ class MainViewModel : ViewModel() {
         val demoNotes = repository.loadDemoNotes(nowMillis)
         val demoHomework = repository.loadDemoHomework(todayIso)
         val demoMessages = repository.loadDemoMessages(folderType = "received", todayIso = todayIso)
+        val mondayIso = monday.format(isoFormatter)
+        val fridayIso = friday.format(isoFormatter)
         val demoTimetable = repository.loadDemoTimetable(
-            mondayIso = monday.format(isoFormatter),
-            fridayIso = friday.format(isoFormatter),
+            mondayIso = mondayIso,
+            fridayIso = fridayIso,
+        )
+        val prevMon = monday.minusWeeks(1)
+        val nextMon = monday.plusWeeks(1)
+        val demoWeeks = mapOf(
+            prevMon.format(isoFormatter) to repository.loadDemoTimetable(prevMon.format(isoFormatter), prevMon.plusDays(4).format(isoFormatter)),
+            mondayIso to demoTimetable,
+            nextMon.format(isoFormatter) to repository.loadDemoTimetable(nextMon.format(isoFormatter), nextMon.plusDays(4).format(isoFormatter)),
         )
         val demoStudent = StudentSummary(
             id = 999999L,
@@ -451,6 +463,7 @@ class MainViewModel : ViewModel() {
                 messageDetailsCache = emptyMap(),
                 locallyReadMessageIds = emptySet(),
                 timetablePayload = demoTimetable,
+                timetableByWeek = demoWeeks,
                 localDoneOverrides = emptyMap(),
                 activeTab = AppTab.HOME,
             )
@@ -503,7 +516,12 @@ class MainViewModel : ViewModel() {
             when (val ttOutcome = runCatching {
                 repository.refreshTimetableWithAutoReLogin(student.id, monday, friday)
             }.getOrNull()) {
-                is FetchTimetableOutcome.Success -> _uiState.update { it.copy(timetablePayload = ttOutcome.payload) }
+                is FetchTimetableOutcome.Success -> _uiState.update {
+                    it.copy(
+                        timetablePayload = ttOutcome.payload,
+                        timetableByWeek = it.timetableByWeek + (monday to ttOutcome.payload),
+                    )
+                }
                 else -> Unit
             }
 
@@ -526,15 +544,59 @@ class MainViewModel : ViewModel() {
         val state = _uiState.value
         val student = state.selectedStudent ?: return
         if (state.isDemoMode) {
-            _uiState.update { it.copy(timetablePayload = repository.loadDemoTimetable(mondayIso, fridayIso)) }
+            val cached = state.timetableByWeek[mondayIso] ?: repository.loadDemoTimetable(mondayIso, fridayIso)
+            _uiState.update {
+                it.copy(
+                    timetablePayload = cached,
+                    timetableByWeek = it.timetableByWeek + (mondayIso to cached),
+                )
+            }
             return
         }
+        state.timetableByWeek[mondayIso]?.let { cached ->
+            _uiState.update { it.copy(timetablePayload = cached) }
+        }
+        if (!inFlightTimetableWeeks.add(mondayIso)) return
         viewModelScope.launch {
-            when (val outcome = runCatching {
-                repository.refreshTimetableWithAutoReLogin(student.id, mondayIso, fridayIso)
-            }.getOrNull()) {
-                is FetchTimetableOutcome.Success -> _uiState.update { it.copy(timetablePayload = outcome.payload) }
-                else -> Unit
+            try {
+                when (val outcome = runCatching {
+                    repository.refreshTimetableWithAutoReLogin(student.id, mondayIso, fridayIso)
+                }.getOrNull()) {
+                    is FetchTimetableOutcome.Success -> _uiState.update {
+                        it.copy(
+                            timetablePayload = outcome.payload,
+                            timetableByWeek = it.timetableByWeek + (mondayIso to outcome.payload),
+                        )
+                    }
+                    else -> Unit
+                }
+            } finally {
+                inFlightTimetableWeeks.remove(mondayIso)
+            }
+        }
+    }
+
+    /** Précharge discrètement une semaine voisine (ex. dès jeudi pour Ven -> Lun instantané). */
+    fun prefetchTimetableWeek(mondayIso: String, fridayIso: String) {
+        val state = _uiState.value
+        if (state.timetableByWeek.containsKey(mondayIso)) return
+        val student = state.selectedStudent ?: return
+        if (state.isDemoMode) {
+            val demo = repository.loadDemoTimetable(mondayIso, fridayIso)
+            _uiState.update { it.copy(timetableByWeek = it.timetableByWeek + (mondayIso to demo)) }
+            return
+        }
+        if (!inFlightTimetableWeeks.add(mondayIso)) return
+        viewModelScope.launch {
+            try {
+                val outcome = runCatching {
+                    repository.refreshTimetableWithAutoReLogin(student.id, mondayIso, fridayIso)
+                }.getOrNull()
+                if (outcome is FetchTimetableOutcome.Success) {
+                    _uiState.update { it.copy(timetableByWeek = it.timetableByWeek + (mondayIso to outcome.payload)) }
+                }
+            } finally {
+                inFlightTimetableWeeks.remove(mondayIso)
             }
         }
     }

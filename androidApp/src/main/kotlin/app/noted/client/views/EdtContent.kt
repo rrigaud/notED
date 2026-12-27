@@ -114,11 +114,18 @@ fun EdtContent(
     val selectedMonday = baseMonday.plusWeeks(currentWeekIndex.toLong())
     var lastLoadedMonday by remember { mutableStateOf(todayMonday) }
 
-    // Recharge automatiquement la semaine dès que le swipe traverse Vendredi <-> Lundi
-    LaunchedEffect(selectedMonday) {
+    // Recharge la semaine au changement ET précharge discrètement les semaines voisines (Ven <-> Lun instantané !)
+    LaunchedEffect(selectedMonday, selectedDayIndex) {
         if (selectedMonday != lastLoadedMonday) {
             lastLoadedMonday = selectedMonday
             onLoadWeek(selectedMonday.toString(), selectedMonday.plusDays(4).toString())
+        }
+        if (selectedDayIndex >= 3) {
+            val nextMon = selectedMonday.plusWeeks(1)
+            vm.prefetchTimetableWeek(nextMon.toString(), nextMon.plusDays(4).toString())
+        } else if (selectedDayIndex <= 1) {
+            val prevMon = selectedMonday.minusWeeks(1)
+            vm.prefetchTimetableWeek(prevMon.toString(), prevMon.plusDays(4).toString())
         }
     }
 
@@ -210,7 +217,8 @@ fun EdtContent(
 
         // Sélecteur Lun..Ven avec points orange (éval.) et rouge (modifié/annulé)
         val dayNames = listOf("Lun", "Mar", "Mer", "Jeu", "Ven")
-        val allWeekSlots = state.timetablePayload?.slots.orEmpty()
+        val allWeekSlots = state.timetableByWeek[selectedMonday.toString()]?.slots
+            ?: state.timetablePayload?.slots.orEmpty()
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -303,8 +311,11 @@ fun EdtContent(
         ) { pageIdx ->
             val pageWeek = pageIdx / 5
             val pageDay = pageIdx % 5
-            val pageDate = baseMonday.plusWeeks(pageWeek.toLong()).plusDays(pageDay.toLong())
-            val daySlots = allWeekSlots
+            val pageMonday = baseMonday.plusWeeks(pageWeek.toLong())
+            val pageDate = pageMonday.plusDays(pageDay.toLong())
+            val pageWeekSlots = state.timetableByWeek[pageMonday.toString()]?.slots
+                ?: if (pageMonday == selectedMonday) allWeekSlots else emptyList()
+            val daySlots = pageWeekSlots
                 .filter { it.startDate.startsWith(pageDate.toString()) }
                 .sortedBy { it.startDate }
 
