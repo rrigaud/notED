@@ -15,3 +15,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "notED"
 include(":shared")
+include(":androidApp")

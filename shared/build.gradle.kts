@@ -4,14 +4,17 @@ import org.jetbrains.kotlin.gradle.plugin.mpp.apple.XCFramework
 plugins {
     alias(libs.plugins.kotlinMultiplatform)
     alias(libs.plugins.kotlinSerialization)
+    alias(libs.plugins.androidLibrary)
     alias(libs.plugins.skie)
 }
 
-// Cible Android volontairement différée jusqu'à la fin de la version iPhone.
-// Pour l'activer plus tard : appliquer com.android.library, ajouter androidTarget()
-// et le bloc android { namespace = "app.noted.shared" ... }.
-
 kotlin {
+    androidTarget {
+        compilerOptions {
+            jvmTarget.set(JvmTarget.JVM_17)
+        }
+    }
+
     jvm {
         compilerOptions {
             jvmTarget.set(JvmTarget.JVM_17)
@@ -47,6 +50,10 @@ kotlin {
             implementation(libs.ktor.client.mock)
         }
 
+        androidMain.dependencies {
+            implementation(libs.ktor.client.android)
+        }
+
         jvmMain.dependencies {
             implementation(libs.ktor.client.cio)
             implementation(libs.multiplatform.settings.test)
@@ -55,5 +62,19 @@ kotlin {
         iosMain.dependencies {
             implementation(libs.ktor.client.darwin)
         }
+    }
+}
+
+android {
+    namespace = "app.noted.shared"
+    compileSdk = 36
+
+    defaultConfig {
+        minSdk = 26
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
     }
 }
