@@ -34,7 +34,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/frames/iphone-graphiques-noted.png" alt="Graphiques et radar araignée" width="185" />
+  <img src="docs/screenshots/frames/iphone-graphiques-noted.png" alt="Graphiques et diagramme radar" width="185" />
   <img src="docs/screenshots/frames/iphone-devoirs-noted.png" alt="Devoirs et contrôles repérés" width="185" />
   <img src="docs/screenshots/frames/iphone-edt-noted.png" alt="Emploi du temps Semaines A / B" width="185" />
   <img src="docs/screenshots/frames/iphone-messages-noted.png" alt="Messagerie claire" width="185" />
@@ -76,7 +76,7 @@ Toutes les fonctionnalités et les **8 thèmes** sont débloqués gratuitement a
 - **Notes** *(bilan & matières unifiés)* :
   - Périodes dynamiques (**trimestres** / **semestres** + vue **Année**).
   - Barres compactes **min / moyenne classe / max** avec pastille matière *Icône + Texte*.
-  - **Courbe d'évolution** interactive, **radar araignée**, **histogramme** multi-périodes et **fiche détaillée** partagée avec l'Accueil.
+  - **Courbe d'évolution** interactive, **graphique radar**, **histogramme** multi-périodes et **fiche détaillée** partagée avec l'Accueil.
   - **Simulateur « Et si… »** *(modal)* : barème **`/ 5`**, **`/ 10`**, **`/ 20`**, coefficients discrets (`0,25 → 4`), mode *Simuler* et *Calculateur d'objectif* (*Matière* ou *Générale*) avec sélecteurs natifs.
 - **Messages** *(lecture seule sécurisée)* :
   - Dossiers (*Boîte de réception*, *Envoyés*, *Brouillons*, *Archives* + dossiers persos) avec compteurs `(N)`.
