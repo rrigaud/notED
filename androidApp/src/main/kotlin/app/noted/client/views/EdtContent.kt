@@ -36,6 +36,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -80,6 +81,9 @@ import kotlinx.coroutines.launch
 private val EdtOrange = Color(0xFFF59E0B)
 private val EdtHomeworkBlue = Color(0xFF1E3A8A)
 private val EdtGenericLabels = setOf("EVENEMENT", "CONGE", "CONGES", "FERIE", "VACANCE", "VACANCES", "COURS", "AUTRE")
+private const val EDT_WEEKS_BEFORE = 16
+private const val EDT_TOTAL_WEEKS = 36
+private const val EDT_TOTAL_DAYS = EDT_TOTAL_WEEKS * 5
 
 /**
  * Portage fidèle ligne à ligne de `EdtView.swift` (`EdtCourseRow` + `EdtDateHelper`) :
@@ -100,11 +104,23 @@ fun EdtContent(
     val scope = rememberCoroutineScope()
     val today = remember { LocalDate.now() }
     val todayMonday = remember { today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)) }
+    val baseMonday = remember { todayMonday.minusWeeks(EDT_WEEKS_BEFORE.toLong()) }
     val initialDayIndex = remember { (today.dayOfWeek.value - 1).coerceIn(0, 4) }
+    val initialPage = remember { EDT_WEEKS_BEFORE * 5 + initialDayIndex }
 
-    var selectedMonday by remember { mutableStateOf(todayMonday) }
-    val pagerState = rememberPagerState(initialPage = initialDayIndex, pageCount = { 5 })
-    val selectedDayIndex = pagerState.currentPage
+    val pagerState = rememberPagerState(initialPage = initialPage, pageCount = { EDT_TOTAL_DAYS })
+    val currentWeekIndex = pagerState.currentPage / 5
+    val selectedDayIndex = pagerState.currentPage % 5
+    val selectedMonday = baseMonday.plusWeeks(currentWeekIndex.toLong())
+    var lastLoadedMonday by remember { mutableStateOf(todayMonday) }
+
+    // Recharge automatiquement la semaine dès que le swipe traverse Vendredi <-> Lundi
+    LaunchedEffect(selectedMonday) {
+        if (selectedMonday != lastLoadedMonday) {
+            lastLoadedMonday = selectedMonday
+            onLoadWeek(selectedMonday.toString(), selectedMonday.plusDays(4).toString())
+        }
+    }
 
     val friday = selectedMonday.plusDays(4)
     val weekNum = selectedMonday.get(WeekFields.ISO.weekOfWeekBasedYear())
@@ -114,7 +130,7 @@ fun EdtContent(
         EdtWeekParityMode.A_EVEN -> if (weekNum % 2 == 0) "Sem. A" else "Sem. B"
     }
     val rangeLabel = "${selectedMonday.dayOfMonth}–${friday.dayOfMonth} ${friday.format(DateTimeFormatter.ofPattern("MMM", Locale.FRANCE))}"
-    val isAwayFromToday = selectedMonday != todayMonday || selectedDayIndex != initialDayIndex
+    val isAwayFromToday = pagerState.currentPage != initialPage
 
     Column(modifier = Modifier.fillMaxSize()) {
         // Barre semaine + bouton rond fixe « ↺ »
@@ -137,9 +153,10 @@ fun EdtContent(
             ) {
                 IconButton(
                     onClick = {
-                        selectedMonday = selectedMonday.minusWeeks(1)
-                        onLoadWeek(selectedMonday.toString(), selectedMonday.plusDays(4).toString())
+                        val targetWeek = (currentWeekIndex - 1).coerceAtLeast(0)
+                        scope.launch { pagerState.animateScrollToPage(targetWeek * 5 + selectedDayIndex) }
                     },
+                    enabled = currentWeekIndex > 0,
                     modifier = Modifier
                         .size(32.dp)
                         .clip(CircleShape)
@@ -153,9 +170,10 @@ fun EdtContent(
                 }
                 IconButton(
                     onClick = {
-                        selectedMonday = selectedMonday.plusWeeks(1)
-                        onLoadWeek(selectedMonday.toString(), selectedMonday.plusDays(4).toString())
+                        val targetWeek = (currentWeekIndex + 1).coerceAtMost(EDT_TOTAL_WEEKS - 1)
+                        scope.launch { pagerState.animateScrollToPage(targetWeek * 5 + selectedDayIndex) }
                     },
+                    enabled = currentWeekIndex < EDT_TOTAL_WEEKS - 1,
                     modifier = Modifier
                         .size(32.dp)
                         .clip(CircleShape)
@@ -167,9 +185,7 @@ fun EdtContent(
 
             IconButton(
                 onClick = {
-                    selectedMonday = todayMonday
-                    onLoadWeek(todayMonday.toString(), todayMonday.plusDays(4).toString())
-                    scope.launch { pagerState.animateScrollToPage(initialDayIndex) }
+                    scope.launch { pagerState.animateScrollToPage(initialPage) }
                 },
                 enabled = isAwayFromToday,
                 modifier = Modifier
@@ -246,7 +262,7 @@ fun EdtContent(
                                     )
                             },
                         )
-                        .clickable { scope.launch { pagerState.animateScrollToPage(idx) } }
+                        .clickable { scope.launch { pagerState.animateScrollToPage(currentWeekIndex * 5 + idx) } }
                         .padding(vertical = 6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -279,12 +295,15 @@ fun EdtContent(
             }
         }
 
-        // Pager horizontal fluide jour par jour (1:1 avec TabView(.page) d'iOS)
+        // Pager horizontal fluide multi-semaines (Ven -> Lun suivant, Lun -> Ven précédent), aligné en haut
         HorizontalPager(
             state = pagerState,
+            verticalAlignment = Alignment.Top,
             modifier = Modifier.fillMaxSize(),
         ) { pageIdx ->
-            val pageDate = selectedMonday.plusDays(pageIdx.toLong())
+            val pageWeek = pageIdx / 5
+            val pageDay = pageIdx % 5
+            val pageDate = baseMonday.plusWeeks(pageWeek.toLong()).plusDays(pageDay.toLong())
             val daySlots = allWeekSlots
                 .filter { it.startDate.startsWith(pageDate.toString()) }
                 .sortedBy { it.startDate }
@@ -332,6 +351,7 @@ private fun EdtDayPage(
 
     val blocks = splitIntoSessionBlocks(slots)
     LazyColumn(
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
