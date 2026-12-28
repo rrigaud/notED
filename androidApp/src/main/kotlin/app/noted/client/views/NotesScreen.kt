@@ -685,7 +685,7 @@ private fun NotesDetailPane(
             }
         }
 
-        // 4. Courbe interactive agrandie (+50 % : 156 dp) tout en BAS pour naviguer au pouce
+        // 4. Courbe interactive agrandie (234 dp) tout en BAS pour naviguer confortablement au pouce
         if (evoPoints.size >= 2) {
             NotEdCard(
                 themeId = themeId,
@@ -697,7 +697,7 @@ private fun NotesDetailPane(
                     EvolutionChart(
                         points = evoPoints,
                         themeId = themeId,
-                        height = 156.dp,
+                        height = 234.dp,
                         gradeDots = gradeDots,
                         periodBoundaries = boundaries,
                         activeStepIndex = activeStepIndex,
