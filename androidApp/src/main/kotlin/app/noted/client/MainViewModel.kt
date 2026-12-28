@@ -57,8 +57,8 @@ import org.json.JSONObject
 enum class AppTab(val label: String) {
     HOME("Accueil"),
     HOMEWORK("Devoirs"),
-    NOTES("Notes"),
     MESSAGES("Messages"),
+    NOTES("Notes"),
 }
 
 enum class EdtWeekParityMode(val rawValue: String, val label: String) {

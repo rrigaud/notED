@@ -343,6 +343,7 @@ data class EvolutionGradeDot(
     val coefficient: Double,
     val label: String,
     val date: String = "",
+    val color: Color? = null,
 )
 
 data class EvolutionActiveGrade(
@@ -376,6 +377,8 @@ fun EvolutionChart(
     selectedGradeId: String? = null,
     highlightColor: Color? = null,
     showScrubHint: Boolean = false,
+    repeatScrubHint: Boolean = false,
+    showLegend: Boolean = true,
     onScrubHintDismissed: (() -> Unit)? = null,
     onSelectStepIndex: ((Int) -> Unit)? = null,
     onSelectGradeId: ((String) -> Unit)? = null,
@@ -435,17 +438,22 @@ fun EvolutionChart(
 
     val hintProgress = remember { Animatable(0.76f) }
     val hintAlpha = remember { Animatable(0f) }
-    LaunchedEffect(showScrubHint) {
+    LaunchedEffect(showScrubHint, repeatScrubHint) {
         if (!showScrubHint) {
             hintAlpha.snapTo(0f)
             return@LaunchedEffect
         }
         delay(450L)
-        hintAlpha.animateTo(1f, animationSpec = tween(durationMillis = 320))
-        hintProgress.animateTo(0.24f, animationSpec = tween(durationMillis = 950, easing = FastOutSlowInEasing))
-        hintProgress.animateTo(0.76f, animationSpec = tween(durationMillis = 950, easing = FastOutSlowInEasing))
-        delay(220L)
-        hintAlpha.animateTo(0f, animationSpec = tween(durationMillis = 420))
+        while (true) {
+            hintProgress.snapTo(0.76f)
+            hintAlpha.animateTo(1f, animationSpec = tween(durationMillis = 320))
+            hintProgress.animateTo(0.24f, animationSpec = tween(durationMillis = 950, easing = FastOutSlowInEasing))
+            hintProgress.animateTo(0.76f, animationSpec = tween(durationMillis = 950, easing = FastOutSlowInEasing))
+            delay(220L)
+            hintAlpha.animateTo(0f, animationSpec = tween(durationMillis = 420))
+            if (!repeatScrubHint) break
+            delay(3000L)
+        }
     }
 
     val axisPaint = remember {
@@ -761,7 +769,7 @@ fun EvolutionChart(
                 )
             }
 
-            // Points individuels non reliés (mode matière)
+            // Points individuels non reliés (mode matière / accueil)
             if (gradeDots.isNotEmpty()) {
                 notePaint.textSize = 9.5.sp.toPx()
                 val labelH = 11.5.dp.toPx()
@@ -814,6 +822,7 @@ fun EvolutionChart(
                     val dx = xAt(dot.index.toFloat())
                     val dy = yAt(dot.valueOn20)
                     val isSelected = dot.id == selectedGradeId
+                    val dotColor = dot.color ?: p.accent
                     val baseR = (3.4 + dot.coefficient * 0.7).coerceIn(3.5, 5.5).dp.toPx()
                     val r = if (isSelected) baseR + 1.8.dp.toPx() else baseR
                     if (isSelected) {
@@ -821,13 +830,13 @@ fun EvolutionChart(
                     }
                     drawCircle(color = if (isSelected) highlight else p.solidCardFill, radius = r, center = Offset(dx, dy))
                     drawCircle(
-                        color = if (isSelected) Color.White else p.accent,
+                        color = if (isSelected) Color.White else dotColor,
                         radius = r,
                         center = Offset(dx, dy),
                         style = Stroke(width = if (isSelected) 2.dp.toPx() else 1.8.dp.toPx()),
                     )
                     if (isSelected || showAllLabels) {
-                        notePaint.color = (if (isSelected) highlight else p.accent).toArgb()
+                        notePaint.color = (if (isSelected) highlight else dotColor).toArgb()
                         val nearTop = dot.valueOn20 > maxY - 2.4
                         val ly = if (nearTop) dy + r + 11.dp.toPx() else dy - r - 4.dp.toPx()
                         val halfTw = notePaint.measureText(dot.label) * 0.5f
@@ -868,7 +877,7 @@ fun EvolutionChart(
             }
         }
 
-        if (gradeDots.isNotEmpty()) {
+        if (showLegend && gradeDots.isNotEmpty()) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,

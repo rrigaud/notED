@@ -732,7 +732,7 @@ private fun NotesDetailPane(
 }
 
 @Composable
-private fun MoyGenPill(themeId: NotEdThemeId) {
+internal fun MoyGenPill(themeId: NotEdThemeId) {
     val p = themeId.palette(isSystemInDarkTheme())
     NotEdPillSurface(
         themeId = themeId,
@@ -832,7 +832,7 @@ fun SubjectPillBadge(
  * - Sélectionnée : s'ouvre avec bordure gauche 4 dp, fond teinté, titre + coef + date au-dessus, et `min / moy / max` dessous !
  */
 @Composable
-private fun CompactGradeSheetRow(
+internal fun CompactGradeSheetRow(
     grade: ComputedGrade,
     themeId: NotEdThemeId,
     subjectIcon: SubjectIconChoice,
@@ -1048,7 +1048,7 @@ fun RadarOverviewSheet(
     }
 }
 
-private fun isHiddenNonCounted(grade: ComputedGrade): Boolean {
+internal fun isHiddenNonCounted(grade: ComputedGrade): Boolean {
     val isCounted = grade.isSignificant && !grade.isExcludedStatus && grade.valueOn20 != null
     val code = grade.rawValue.trim().uppercase()
     val isOfficialStatus = code in setOf("ABS", "AB", "DISP", "DI", "EX", "NE", "N.NOT", "NN", "NR", "EA", "ND")
