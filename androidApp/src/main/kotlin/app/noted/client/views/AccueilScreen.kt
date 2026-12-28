@@ -328,7 +328,7 @@ private fun HeroHomeworkBox(
     onClick: () -> Unit,
 ) {
     val p = themeId.palette(isSystemInDarkTheme())
-    val evalCount = countPendingEvals(entries, isDone)
+    val evalCount = countEvals(entries)
     val evalColor = if (p.isHighlighter) p.text else p.accent
     val boxTint = if (evalCount > 0) evalColor else TimelineBlue
     val shape = RoundedCornerShape(12.dp)
@@ -381,7 +381,7 @@ private fun TimelineDayColumn(
 ) {
     val p = themeId.palette(isSystemInDarkTheme())
     val remaining = entries.count { !isDone(it) }
-    val evalCount = countPendingEvals(entries, isDone)
+    val evalCount = countEvals(entries)
     val evalColor = if (p.isHighlighter) p.text else p.accent
     val dotColor = when {
         evalCount > 0 -> evalColor
@@ -470,7 +470,7 @@ private fun FutureInlineCircleColumn(
 ) {
     val p = themeId.palette(isSystemInDarkTheme())
     val trackColor = p.muted.copy(alpha = if (p.isDark) 0.45f else 0.35f)
-    val evalCount = countPendingEvals(entries, isDone)
+    val evalCount = countEvals(entries)
 
     Column(
         modifier = Modifier.clickable(onClick = onClick),
@@ -550,7 +550,7 @@ private fun HomeworkProgressRing(
     val done = entries.count { isDone(it) }
     val remaining = (total - done).coerceAtLeast(0)
     val progress = if (total == 0) 1f else done.toFloat() / total.toFloat()
-    val evalCount = countPendingEvals(entries, isDone)
+    val evalCount = countEvals(entries)
     val evalColor = if (p.isHighlighter) p.text else p.accent
     val ringColor = when {
         remaining == 0 -> DoneGreen
@@ -1259,9 +1259,10 @@ private fun HomeworkBucketOverlaySheet(
     }
 }
 
-private fun countPendingEvals(entries: List<HomeworkEntry>, isDone: (HomeworkEntry) -> Boolean): Int =
+/** Compte toutes les évaluations annoncées (même si les révisions sont cochées « Fait »). */
+private fun countEvals(entries: List<HomeworkEntry>): Int =
     entries.count { entry ->
-        !isDone(entry) && (entry.isEvaluation || EvaluationKeywordDetector.findMatches(entry.homeworkText).isNotEmpty())
+        entry.isEvaluation || EvaluationKeywordDetector.findMatches(entry.homeworkText).isNotEmpty()
     }
 
 private fun formatShortDayMonth(iso: String): String = runCatching {
