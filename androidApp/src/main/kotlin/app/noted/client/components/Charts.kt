@@ -2,6 +2,9 @@ package app.noted.client.components
 
 import android.graphics.Paint
 import android.graphics.Typeface
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -17,18 +20,24 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -45,8 +54,10 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import app.noted.client.theme.NotEdThemeId
 import app.noted.client.theme.NumberFormatters
 import app.noted.shared.domain.calculator.AverageCalculator
@@ -118,8 +129,8 @@ fun RadarChart(
                 )
             }
 
-            // Grille 5 / 10 / 15 / 20
-            listOf(5.0, 10.0, 15.0, 20.0).forEach { step ->
+            // Grille allégée : uniquement le 10 en pointillés et le contour externe 20
+            listOf(10.0, 20.0).forEach { step ->
                 val r = minR + (step / 20.0).toFloat() * (maxR - minR)
                 val poly = Path().apply {
                     for (i in 0 until count) {
@@ -364,6 +375,8 @@ fun EvolutionChart(
     activeGrade: EvolutionActiveGrade? = null,
     selectedGradeId: String? = null,
     highlightColor: Color? = null,
+    showScrubHint: Boolean = false,
+    onScrubHintDismissed: (() -> Unit)? = null,
     onSelectStepIndex: ((Int) -> Unit)? = null,
     onSelectGradeId: ((String) -> Unit)? = null,
     onScrubStateChanged: ((Boolean) -> Unit)? = null,
@@ -416,8 +429,24 @@ fun EvolutionChart(
     val latestOnStep by rememberUpdatedState(onSelectStepIndex)
     val latestOnGrade by rememberUpdatedState(onSelectGradeId)
     val latestOnScrub by rememberUpdatedState(onScrubStateChanged)
+    val latestOnHintDismissed by rememberUpdatedState(onScrubHintDismissed)
     val latestDots by rememberUpdatedState(gradeDots)
     val latestPoints by rememberUpdatedState(points)
+
+    val hintProgress = remember { Animatable(0.76f) }
+    val hintAlpha = remember { Animatable(0f) }
+    LaunchedEffect(showScrubHint) {
+        if (!showScrubHint) {
+            hintAlpha.snapTo(0f)
+            return@LaunchedEffect
+        }
+        delay(450L)
+        hintAlpha.animateTo(1f, animationSpec = tween(durationMillis = 320))
+        hintProgress.animateTo(0.24f, animationSpec = tween(durationMillis = 950, easing = FastOutSlowInEasing))
+        hintProgress.animateTo(0.76f, animationSpec = tween(durationMillis = 950, easing = FastOutSlowInEasing))
+        delay(220L)
+        hintAlpha.animateTo(0f, animationSpec = tween(durationMillis = 420))
+    }
 
     val axisPaint = remember {
         Paint().apply {
@@ -447,71 +476,73 @@ fun EvolutionChart(
     }
 
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Canvas(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(height)
-                .pointerInput(count) {
-                    detectTapGestures { offset ->
-                        val padL = 26.dp.toPx()
-                        val padR = 12.dp.toPx()
-                        val plotW = (size.width - padL - padR).coerceAtLeast(1f)
-                        val ratio = ((offset.x - padL) / plotW).coerceIn(0f, 1f)
-                        val hit = (ratio * (count - 1).coerceAtLeast(1)).roundToInt().coerceIn(0, count - 1)
-                        val dots = latestDots
-                        if (dots.isNotEmpty() && latestOnGrade != null) {
-                            latestOnGrade?.invoke(dots[hit.coerceIn(0, dots.lastIndex)].id)
-                        } else {
-                            latestOnStep?.invoke(hit.coerceIn(0, (latestPoints.size - 1).coerceAtLeast(0)))
-                        }
-                    }
-                }
-                .pointerInput(count) {
-                    var lastHit = -1
-                    detectHorizontalDragGestures(
-                        onDragStart = { offset ->
-                            latestOnScrub?.invoke(true)
-                            lastHit = -1
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth().height(height)) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(count) {
+                        detectTapGestures { offset ->
+                            latestOnHintDismissed?.invoke()
                             val padL = 26.dp.toPx()
                             val padR = 12.dp.toPx()
                             val plotW = (size.width - padL - padR).coerceAtLeast(1f)
                             val ratio = ((offset.x - padL) / plotW).coerceIn(0f, 1f)
                             val hit = (ratio * (count - 1).coerceAtLeast(1)).roundToInt().coerceIn(0, count - 1)
-                            lastHit = hit
                             val dots = latestDots
                             if (dots.isNotEmpty() && latestOnGrade != null) {
                                 latestOnGrade?.invoke(dots[hit.coerceIn(0, dots.lastIndex)].id)
                             } else {
                                 latestOnStep?.invoke(hit.coerceIn(0, (latestPoints.size - 1).coerceAtLeast(0)))
                             }
-                        },
-                        onDragEnd = {
-                            lastHit = -1
-                            latestOnScrub?.invoke(false)
-                        },
-                        onDragCancel = {
-                            lastHit = -1
-                            latestOnScrub?.invoke(false)
-                        },
-                        onHorizontalDrag = { change, _ ->
-                            change.consume()
-                            val padL = 26.dp.toPx()
-                            val padR = 12.dp.toPx()
-                            val plotW = (size.width - padL - padR).coerceAtLeast(1f)
-                            val ratio = ((change.position.x - padL) / plotW).coerceIn(0f, 1f)
-                            val hit = (ratio * (count - 1).coerceAtLeast(1)).roundToInt().coerceIn(0, count - 1)
-                            if (hit == lastHit) return@detectHorizontalDragGestures
-                            lastHit = hit
-                            val dots = latestDots
-                            if (dots.isNotEmpty() && latestOnGrade != null) {
-                                latestOnGrade?.invoke(dots[hit.coerceIn(0, dots.lastIndex)].id)
-                            } else {
-                                latestOnStep?.invoke(hit.coerceIn(0, (latestPoints.size - 1).coerceAtLeast(0)))
-                            }
-                        },
-                    )
-                },
-        ) {
+                        }
+                    }
+                    .pointerInput(count) {
+                        var lastHit = -1
+                        detectHorizontalDragGestures(
+                            onDragStart = { offset ->
+                                latestOnHintDismissed?.invoke()
+                                latestOnScrub?.invoke(true)
+                                lastHit = -1
+                                val padL = 26.dp.toPx()
+                                val padR = 12.dp.toPx()
+                                val plotW = (size.width - padL - padR).coerceAtLeast(1f)
+                                val ratio = ((offset.x - padL) / plotW).coerceIn(0f, 1f)
+                                val hit = (ratio * (count - 1).coerceAtLeast(1)).roundToInt().coerceIn(0, count - 1)
+                                lastHit = hit
+                                val dots = latestDots
+                                if (dots.isNotEmpty() && latestOnGrade != null) {
+                                    latestOnGrade?.invoke(dots[hit.coerceIn(0, dots.lastIndex)].id)
+                                } else {
+                                    latestOnStep?.invoke(hit.coerceIn(0, (latestPoints.size - 1).coerceAtLeast(0)))
+                                }
+                            },
+                            onDragEnd = {
+                                lastHit = -1
+                                latestOnScrub?.invoke(false)
+                            },
+                            onDragCancel = {
+                                lastHit = -1
+                                latestOnScrub?.invoke(false)
+                            },
+                            onHorizontalDrag = { change, _ ->
+                                change.consume()
+                                val padL = 26.dp.toPx()
+                                val padR = 12.dp.toPx()
+                                val plotW = (size.width - padL - padR).coerceAtLeast(1f)
+                                val ratio = ((change.position.x - padL) / plotW).coerceIn(0f, 1f)
+                                val hit = (ratio * (count - 1).coerceAtLeast(1)).roundToInt().coerceIn(0, count - 1)
+                                if (hit == lastHit) return@detectHorizontalDragGestures
+                                lastHit = hit
+                                val dots = latestDots
+                                if (dots.isNotEmpty() && latestOnGrade != null) {
+                                    latestOnGrade?.invoke(dots[hit.coerceIn(0, dots.lastIndex)].id)
+                                } else {
+                                    latestOnStep?.invoke(hit.coerceIn(0, (latestPoints.size - 1).coerceAtLeast(0)))
+                                }
+                            },
+                        )
+                    },
+            ) {
             val padL = 26.dp.toPx()
             val padR = 12.dp.toPx()
             val padT = 14.dp.toPx()
@@ -627,14 +658,41 @@ fun EvolutionChart(
                     end = Offset(tx, padT + plotH),
                     strokeWidth = 1.5.dp.toPx(),
                 )
-                val capW = 12.dp.toPx()
-                val capH = 5.dp.toPx()
+                val capW = 22.dp.toPx()
+                val capH = 10.dp.toPx()
+                val capTop = padT - capH - 0.5.dp.toPx()
+                val capLeft = (tx - capW / 2f).coerceIn(padL, size.width - padR - capW)
+                val capCenterX = capLeft + capW / 2f
+                val capCenterY = capTop + capH / 2f
                 drawRoundRect(
                     color = highlight,
-                    topLeft = Offset(tx - capW / 2f, padT - capH - 1.dp.toPx()),
+                    topLeft = Offset(capLeft, capTop),
                     size = androidx.compose.ui.geometry.Size(capW, capH),
                     cornerRadius = androidx.compose.ui.geometry.CornerRadius(capH / 2f),
                 )
+                drawRoundRect(
+                    color = Color.White.copy(alpha = 0.85f),
+                    topLeft = Offset(capLeft, capTop),
+                    size = androidx.compose.ui.geometry.Size(capW, capH),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(capH / 2f),
+                    style = Stroke(width = 1.dp.toPx()),
+                )
+                // Micro-flèches ‹ › à l'intérieur de la poignée slider
+                val arrowDx = 5.dp.toPx()
+                val arrowWing = 2.dp.toPx()
+                val arrowStroke = Stroke(width = 1.1.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                val leftChev = Path().apply {
+                    moveTo(capCenterX - arrowDx + arrowWing, capCenterY - arrowWing)
+                    lineTo(capCenterX - arrowDx, capCenterY)
+                    lineTo(capCenterX - arrowDx + arrowWing, capCenterY + arrowWing)
+                }
+                val rightChev = Path().apply {
+                    moveTo(capCenterX + arrowDx - arrowWing, capCenterY - arrowWing)
+                    lineTo(capCenterX + arrowDx, capCenterY)
+                    lineTo(capCenterX + arrowDx - arrowWing, capCenterY + arrowWing)
+                }
+                drawPath(leftChev, color = Color.White, style = arrowStroke)
+                drawPath(rightChev, color = Color.White, style = arrowStroke)
 
                 timelineDateLabel?.let { dateText ->
                     badgePaint.color = highlight.toArgb()
@@ -778,6 +836,34 @@ fun EvolutionChart(
                         val clampedX = rawX.coerceIn(padL + halfTw + edgePad, size.width - padR - halfTw - edgePad)
                         drawContext.canvas.nativeCanvas.drawText(dot.label, clampedX, ly, notePaint)
                     }
+                }
+            }
+            }
+
+            // Animation fantôme de glissement à la 1re ouverture uniquement
+            if (showScrubHint && hintAlpha.value > 0.01f) {
+                val plotStart = 26.dp
+                val plotSpan = (maxWidth - 38.dp).coerceAtLeast(1.dp)
+                val xDp = plotStart + plotSpan * hintProgress.value - 18.dp
+                val yDp = height * 0.56f
+                Box(
+                    modifier = Modifier
+                        .offset {
+                            IntOffset(xDp.roundToPx(), yDp.roundToPx())
+                        }
+                        .size(36.dp)
+                        .alpha(hintAlpha.value)
+                        .clip(CircleShape)
+                        .background(highlight.copy(alpha = 0.18f))
+                        .border(1.2.dp, highlight.copy(alpha = 0.55f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.TouchApp,
+                        contentDescription = null,
+                        tint = highlight,
+                        modifier = Modifier.size(18.dp),
+                    )
                 }
             }
         }

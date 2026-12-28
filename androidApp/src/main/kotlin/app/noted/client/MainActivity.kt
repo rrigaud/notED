@@ -53,6 +53,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
@@ -185,6 +186,7 @@ private fun AuthenticatedRootShell(state: MainUiState, vm: MainViewModel) {
     }
 
     val isDark = themeId.isDark(isSystemInDarkTheme())
+    val isWideScreen = LocalConfiguration.current.screenWidthDp >= 700
     val hazeState = rememberHazeState()
     val glassStyle = remember(isDark) {
         HazeStyle(
@@ -282,8 +284,9 @@ private fun AuthenticatedRootShell(state: MainUiState, vm: MainViewModel) {
                         AppTab.NOTES -> NotesScreenContent(
                             state = state,
                             vm = vm,
-                            selectedSubjectCode = selectedNotesSubjectCode,
-                            onSelectSubjectCode = { selectedNotesSubjectCode = it },
+                            selectedDetailKey = selectedNotesSubjectCode,
+                            onSelectDetailKey = { selectedNotesSubjectCode = it },
+                            isWideScreen = isWideScreen,
                         )
                         AppTab.MESSAGES -> MessagesScreenContent(
                             state = state,
@@ -295,13 +298,14 @@ private fun AuthenticatedRootShell(state: MainUiState, vm: MainViewModel) {
             }
         }
 
-        // Capsule flottante en vrai verre dépoli (Haze temps réel, neutre, laisse passer les couleurs derrière)
+        // Capsule flottante en vrai verre dépoli (masquée dans le détail Notes téléphone pour libérer la zone du pouce)
+        val isInPhoneNotesDetail = !isWideScreen && state.activeTab == AppTab.NOTES && selectedNotesSubjectCode != null
         val glassBorder = if (isDark) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.72f)
         val glassFg = if (isDark) Color.White else Color(0xFF111827)
         val glassMuted = if (isDark) Color.White.copy(alpha = 0.65f) else Color(0xFF4B5563)
         val glassIndicator = if (isDark) Color.White.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.08f)
 
-        Box(
+        if (!isInPhoneNotesDetail) Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
