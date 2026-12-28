@@ -6,6 +6,7 @@ import android.webkit.MimeTypeMap
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.SideEffect
@@ -187,6 +188,20 @@ private fun AuthenticatedRootShell(state: MainUiState, vm: MainViewModel) {
 
     val isDark = themeId.isDark(isSystemInDarkTheme())
     val isWideScreen = LocalConfiguration.current.screenWidthDp >= 700
+    val isInPhoneNotesDetail = !isWideScreen && state.activeTab == AppTab.NOTES && selectedNotesSubjectCode != null
+
+    // Navigation Retour classique Android :
+    // - Détail Notes ouvert (téléphone) : géré en priorité par NotesScreenContent (retour à la liste Notes).
+    // - Sous-mode EDT sur l'Accueil : retour au tableau de bord Accueil.
+    // - Onglets secondaires (Devoirs, Messages, Notes) : retour à l'Accueil.
+    // - Tableau de bord Accueil : fermeture / mise en arrière-plan native de l'app.
+    BackHandler(enabled = state.activeTab == AppTab.HOME && accueilMode == "edt") {
+        accueilMode = "dashboard"
+    }
+    BackHandler(enabled = state.activeTab != AppTab.HOME && !isInPhoneNotesDetail) {
+        vm.selectTab(AppTab.HOME)
+    }
+
     val hazeState = rememberHazeState()
     val glassStyle = remember(isDark) {
         HazeStyle(
@@ -270,6 +285,11 @@ private fun AuthenticatedRootShell(state: MainUiState, vm: MainViewModel) {
                                         selectedNotesSubjectCode = code
                                         vm.selectTab(AppTab.NOTES)
                                     },
+                                    onOpenNotesOverview = {
+                                        state.currentPeriodCodeForHome?.let { vm.selectPeriod(it) }
+                                        selectedNotesSubjectCode = null
+                                        vm.selectTab(AppTab.NOTES)
+                                    },
                                     onOpenSimulator = { isSimulatorOpen = true },
                                     onOpenAttachment = openAttachment,
                                 )
@@ -299,7 +319,6 @@ private fun AuthenticatedRootShell(state: MainUiState, vm: MainViewModel) {
         }
 
         // Capsule flottante en vrai verre dépoli (masquée dans le détail Notes téléphone pour libérer la zone du pouce)
-        val isInPhoneNotesDetail = !isWideScreen && state.activeTab == AppTab.NOTES && selectedNotesSubjectCode != null
         val glassBorder = if (isDark) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.72f)
         val glassFg = if (isDark) Color.White else Color(0xFF111827)
         val glassMuted = if (isDark) Color.White.copy(alpha = 0.65f) else Color(0xFF4B5563)

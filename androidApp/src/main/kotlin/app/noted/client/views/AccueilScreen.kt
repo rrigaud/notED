@@ -120,13 +120,13 @@ fun AccueilDashboardContent(
     state: MainUiState,
     vm: MainViewModel,
     onOpenSubjectInNotes: (String) -> Unit,
+    onOpenNotesOverview: () -> Unit,
     onOpenSimulator: () -> Unit,
     onOpenAttachment: (fileId: Long, fileType: String, fileName: String) -> Unit = { _, _, _ -> },
 ) {
     val themeId = state.activeTheme
     val p = themeId.palette(isSystemInDarkTheme())
     var expandedBucket by remember { mutableStateOf<HomeworkBucket?>(null) }
-    var isSummaryExpanded by remember { mutableStateOf(false) }
     var openedMessage by remember { mutableStateOf<MailMessage?>(null) }
     var openedGrade by remember { mutableStateOf<ComputedGrade?>(null) }
 
@@ -176,7 +176,7 @@ fun AccueilDashboardContent(
             subjectColorOverrides = state.subjectColorOverrides,
             vm = vm,
             themeId = themeId,
-            onExpandSummary = { isSummaryExpanded = true },
+            onExpandSummary = onOpenNotesOverview,
             onOpenSimulator = onOpenSimulator,
             onTapGrade = { openedGrade = it },
             modifier = Modifier
@@ -194,19 +194,6 @@ fun AccueilDashboardContent(
             onToggle = vm::toggleHomeworkDone,
             onOpenDocument = onOpenAttachment,
             onDismiss = { expandedBucket = null },
-        )
-    }
-
-    if (isSummaryExpanded && summary != null) {
-        RadarOverviewSheet(
-            summary = summary,
-            themeId = themeId,
-            vm = vm,
-            onSelectSubject = { code ->
-                isSummaryExpanded = false
-                onOpenSubjectInNotes(code)
-            },
-            onDismiss = { isSummaryExpanded = false },
         )
     }
 
@@ -752,7 +739,7 @@ private fun SummaryAndGradesWidget(
                 )
                 Spacer(modifier = Modifier.weight(1f))
                 Text(
-                    text = "Cliquez sur les barres",
+                    text = "Cliquez sur les évaluations",
                     style = themeId.uiStyle(size = 11.sp, weight = FontWeight.Medium, color = p.muted),
                 )
             }
