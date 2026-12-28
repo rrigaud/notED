@@ -398,6 +398,7 @@ private fun TimelineDayColumn(
             .clickable(onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        // Centre de la ligne horizontale = 34 + 6.5 = 40.5 dp (aligné au sub-pixel avec FutureInlineCircleColumn)
         Column(
             modifier = Modifier
                 .height(34.dp)
@@ -472,14 +473,16 @@ private fun FutureInlineCircleColumn(
     val trackColor = p.muted.copy(alpha = if (p.isDark) 0.45f else 0.35f)
     val evalCount = countEvals(entries)
 
+    val dashWidth = if (hasLeftLine) 6.dp else 4.dp
     Column(
         modifier = Modifier.clickable(onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        // 24.5 dp + rayon cercle 16 dp = 40.5 dp : alignement exact avec la ligne des pointillés !
         Box(
             modifier = Modifier
-                .height(29.dp)
-                .padding(start = if (hasLeftLine) 8.dp else 4.dp, bottom = 3.dp),
+                .height(24.5.dp)
+                .padding(start = dashWidth, bottom = 3.dp),
             contentAlignment = Alignment.BottomCenter,
         ) {
             Text("Suite", style = themeId.uiStyle(size = 9.5.sp, weight = FontWeight.SemiBold, color = p.muted))
@@ -487,7 +490,7 @@ private fun FutureInlineCircleColumn(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Canvas(
                 modifier = Modifier
-                    .width(if (hasLeftLine) 8.dp else 4.dp)
+                    .width(dashWidth)
                     .height(2.dp),
             ) {
                 drawLine(
@@ -529,7 +532,7 @@ private fun FutureInlineCircleColumn(
         }
         if (evalCount > 0) {
             Spacer(modifier = Modifier.height(4.dp))
-            Box(modifier = Modifier.padding(start = if (hasLeftLine) 8.dp else 4.dp)) {
+            Box(modifier = Modifier.padding(start = dashWidth)) {
                 EvalTinyBadge(evalCount = evalCount, themeId = themeId, solid = false)
             }
         }
@@ -552,12 +555,7 @@ private fun HomeworkProgressRing(
     val progress = if (total == 0) 1f else done.toFloat() / total.toFloat()
     val evalCount = countEvals(entries)
     val evalColor = if (p.isHighlighter) p.text else p.accent
-    val ringColor = when {
-        remaining == 0 -> DoneGreen
-        p.isHighlighter -> p.text
-        evalCount > 0 -> p.accent
-        else -> DoneGreen
-    }
+    val ringColor = DoneGreen
 
     Box(modifier = Modifier.size(size), contentAlignment = Alignment.Center) {
         Canvas(modifier = Modifier.size(size)) {
