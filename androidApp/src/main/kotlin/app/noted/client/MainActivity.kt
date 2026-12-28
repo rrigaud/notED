@@ -71,6 +71,7 @@ import app.noted.client.views.EdtContent
 import app.noted.client.views.LoginScreen
 import app.noted.client.views.MessageFolderHeaderButton
 import app.noted.client.views.MessagesScreenContent
+import app.noted.client.views.NOTES_GENERAL_DETAIL_KEY
 import app.noted.client.views.NotesScreenContent
 import app.noted.client.views.SettingsSheet
 import app.noted.client.views.SimulatorSheet
@@ -288,6 +289,11 @@ private fun AuthenticatedRootShell(state: MainUiState, vm: MainViewModel) {
                                     onOpenNotesOverview = {
                                         state.currentPeriodCodeForHome?.let { vm.selectPeriod(it) }
                                         selectedNotesSubjectCode = null
+                                        vm.selectTab(AppTab.NOTES)
+                                    },
+                                    onOpenAllNotesAnnual = {
+                                        vm.selectPeriod(AverageCalculator.ANNUAL_PERIOD_CODE)
+                                        selectedNotesSubjectCode = NOTES_GENERAL_DETAIL_KEY
                                         vm.selectTab(AppTab.NOTES)
                                     },
                                     onOpenSimulator = { isSimulatorOpen = true },

@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -121,6 +122,7 @@ fun AccueilDashboardContent(
     vm: MainViewModel,
     onOpenSubjectInNotes: (String) -> Unit,
     onOpenNotesOverview: () -> Unit,
+    onOpenAllNotesAnnual: () -> Unit,
     onOpenSimulator: () -> Unit,
     onOpenAttachment: (fileId: Long, fileType: String, fileName: String) -> Unit = { _, _, _ -> },
 ) {
@@ -177,6 +179,7 @@ fun AccueilDashboardContent(
             vm = vm,
             themeId = themeId,
             onExpandSummary = onOpenNotesOverview,
+            onOpenAllNotesAnnual = onOpenAllNotesAnnual,
             onOpenSimulator = onOpenSimulator,
             onTapGrade = { openedGrade = it },
             modifier = Modifier
@@ -622,6 +625,7 @@ private fun SummaryAndGradesWidget(
     vm: MainViewModel,
     themeId: NotEdThemeId,
     onExpandSummary: () -> Unit,
+    onOpenAllNotesAnnual: () -> Unit,
     onOpenSimulator: () -> Unit,
     onTapGrade: (ComputedGrade) -> Unit,
     modifier: Modifier = Modifier,
@@ -765,7 +769,7 @@ private fun SummaryAndGradesWidget(
                 Text("Aucune note sur cette période.", style = themeId.uiStyle(size = 13.sp, color = p.muted))
             }
 
-            // Bouton `± Et si…` placé sous la moyenne générale, au-dessus des 3 évaluations compactes
+            // Titre `Évaluations (N)` à gauche + boutons `Voir plus…` (Année / MOY-GEN) et `± Et si…` à droite
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -774,26 +778,59 @@ private fun SummaryAndGradesWidget(
                 Text(
                     text = "Évaluations (${allGrades.size})",
                     style = themeId.uiStyle(size = 12.sp, weight = FontWeight.Bold, color = p.muted),
+                    maxLines = 1,
                 )
-                FilledTonalButton(
-                    onClick = onOpenSimulator,
-                    modifier = Modifier.height(30.dp),
-                    shape = CircleShape,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = p.solidCardFill,
-                        contentColor = p.text,
-                    ),
-                    elevation = ButtonDefaults.filledTonalButtonElevation(
-                        defaultElevation = 2.dp,
-                        pressedElevation = 1.dp,
-                    ),
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(
-                        text = "± Et si…",
-                        style = themeId.uiStyle(size = 11.5.sp, weight = FontWeight.SemiBold, color = p.text),
-                        maxLines = 1,
-                    )
+                    FilledTonalButton(
+                        onClick = onOpenAllNotesAnnual,
+                        modifier = Modifier.height(30.dp),
+                        shape = CircleShape,
+                        contentPadding = PaddingValues(horizontal = 11.dp, vertical = 0.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = p.solidCardFill,
+                            contentColor = p.text,
+                        ),
+                        elevation = ButtonDefaults.filledTonalButtonElevation(
+                            defaultElevation = 2.dp,
+                            pressedElevation = 1.dp,
+                        ),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.OpenInFull,
+                            contentDescription = null,
+                            tint = p.text,
+                            modifier = Modifier.size(12.5.dp),
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "Voir plus…",
+                            style = themeId.uiStyle(size = 11.5.sp, weight = FontWeight.SemiBold, color = p.text),
+                            maxLines = 1,
+                        )
+                    }
+                    FilledTonalButton(
+                        onClick = onOpenSimulator,
+                        modifier = Modifier.height(30.dp),
+                        shape = CircleShape,
+                        contentPadding = PaddingValues(horizontal = 11.dp, vertical = 0.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = p.solidCardFill,
+                            contentColor = p.text,
+                        ),
+                        elevation = ButtonDefaults.filledTonalButtonElevation(
+                            defaultElevation = 2.dp,
+                            pressedElevation = 1.dp,
+                        ),
+                    ) {
+                        Text(
+                            text = "± Et si…",
+                            style = themeId.uiStyle(size = 11.5.sp, weight = FontWeight.SemiBold, color = p.text),
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
 
