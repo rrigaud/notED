@@ -31,6 +31,8 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Error
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -38,6 +40,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -92,6 +95,7 @@ private val TodayRedHw = Color(0xFFD92626)
  * - Carte `Contenu` exacte : `SubjectPillBadge` + prof + pastilles de devoirs liés cliquables
  * - Séparateur rouge pointillé `Aujourd’hui`
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DevoirsScreenContent(
     state: MainUiState,
@@ -191,87 +195,120 @@ fun DevoirsScreenContent(
             }
         }
 
-        if (filteredDays.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(
-                    text = if (mode == "content") "Aucun contenu de séance." else "Aucun devoir à venir 🎉",
-                    style = themeId.uiStyle(size = 14.sp, color = p.muted),
-                )
-            }
-            return
-        }
-
-        val todayIso = remember { LocalDate.now().toString() }
-        LazyColumn(
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+        PullToRefreshBox(
+            isRefreshing = state.isLoadingHomework,
+            onRefresh = vm::refreshHomework,
+            modifier = Modifier.fillMaxSize(),
         ) {
-            filteredDays.forEachIndexed { idx, day ->
-                if (mode == "content" && idx > 0 && filteredDays[idx - 1].date > todayIso && day.date <= todayIso) {
-                    item(key = "today_div") {
-                        TodayDivider(themeId = themeId)
-                    }
-                }
-                item(key = "${mode}_hdr_${day.date}") {
-                    Text(
-                        text = formatDayHeader(day.date),
-                        style = themeId.uiStyle(size = 17.sp, weight = FontWeight.Bold, color = p.text),
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-                    )
-                }
-                items(day.entries, key = { "${mode}_${it.id}" }) { entry ->
-                    val linked = if (mode == "content") {
-                        allHomeworkEntries.filter { hw ->
-                            hw.assignedDate == entry.date &&
-                                hw.subjectCode.equals(entry.subjectCode, ignoreCase = true)
-                        }
-                    } else emptyList()
-
-                    HomeworkEntryCard(
-                        entry = entry,
-                        mode = mode,
-                        isDone = vm.isHomeworkDone(entry),
-                        vm = vm,
-                        themeId = themeId,
-                        linkedHomeworks = linked,
-                        onToggleDone = { vm.toggleHomeworkDone(entry) },
-                        onOpenDocument = onOpenDocument,
-                        onTapLinkedHomework = { openedLinkedHomework = it },
-                    )
-                }
-            }
-
-            if (mode == "content" && !state.isDemoMode) {
-                item {
+            when {
+                state.isLoadingHomework && filteredDays.isEmpty() -> {
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 8.dp),
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState()),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Button(
-                            onClick = vm::loadMoreContentDays,
-                            enabled = !state.isLoadingContent,
-                            shape = CircleShape,
-                            colors = ButtonDefaults.buttonColors(containerColor = p.accentSoft, contentColor = p.accent),
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            if (state.isLoadingContent) {
-                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = p.accent)
-                            } else {
-                                Text("Charger les séances précédentes", style = themeId.uiStyle(size = 13.sp, weight = FontWeight.Bold, color = p.accent))
-                            }
+                            CircularProgressIndicator(color = p.accent)
+                            Text(
+                                text = if (mode == "content") "Chargement du contenu…" else "Téléchargement des devoirs…",
+                                style = themeId.uiStyle(size = 13.5.sp, color = p.muted),
+                            )
                         }
                     }
                 }
+                filteredDays.isEmpty() -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState()),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = if (mode == "content") "Aucun contenu de séance." else "Aucun devoir à venir 🎉",
+                            style = themeId.uiStyle(size = 14.sp, color = p.muted),
+                        )
+                    }
+                }
+                else -> {
+                    val todayIso = remember { LocalDate.now().toString() }
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        filteredDays.forEachIndexed { idx, day ->
+                            if (mode == "content" && idx > 0 && filteredDays[idx - 1].date > todayIso && day.date <= todayIso) {
+                                item(key = "today_div") {
+                                    TodayDivider(themeId = themeId)
+                                }
+                            }
+                            item(key = "${mode}_hdr_${day.date}") {
+                                Text(
+                                    text = formatDayHeader(day.date),
+                                    style = themeId.uiStyle(size = 17.sp, weight = FontWeight.Bold, color = p.text),
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                                )
+                            }
+                            items(day.entries, key = { "${mode}_${it.id}" }) { entry ->
+                                val linked = if (mode == "content") {
+                                    allHomeworkEntries.filter { hw ->
+                                        hw.assignedDate == entry.date &&
+                                            hw.subjectCode.equals(entry.subjectCode, ignoreCase = true)
+                                    }
+                                } else emptyList()
+
+                                HomeworkEntryCard(
+                                    entry = entry,
+                                    mode = mode,
+                                    isDone = state.localDoneOverrides[entry.id] ?: entry.isDone,
+                                    vm = vm,
+                                    themeId = themeId,
+                                    linkedHomeworks = linked,
+                                    onToggleDone = { vm.toggleHomeworkDone(entry) },
+                                    onOpenDocument = onOpenDocument,
+                                    onTapLinkedHomework = { openedLinkedHomework = it },
+                                )
+                            }
+                        }
+
+                        if (mode == "content" && !state.isDemoMode) {
+                            item {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 8.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Button(
+                                        onClick = vm::loadMoreContentDays,
+                                        enabled = !state.isLoadingContent,
+                                        shape = CircleShape,
+                                        colors = ButtonDefaults.buttonColors(containerColor = p.accentSoft, contentColor = p.accent),
+                                    ) {
+                                        if (state.isLoadingContent) {
+                                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = p.accent)
+                                        } else {
+                                            Text("Charger les séances précédentes", style = themeId.uiStyle(size = 13.sp, weight = FontWeight.Bold, color = p.accent))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        item { Spacer(modifier = Modifier.height(104.dp)) }
+                    }
+                }
             }
-            item { Spacer(modifier = Modifier.height(104.dp)) }
         }
     }
 
     openedLinkedHomework?.let { hw ->
         LinkedHomeworkSheet(
             entry = hw,
-            isDone = vm.isHomeworkDone(hw),
+            isDone = state.localDoneOverrides[hw.id] ?: hw.isDone,
             vm = vm,
             themeId = themeId,
             onToggle = { vm.toggleHomeworkDone(hw) },

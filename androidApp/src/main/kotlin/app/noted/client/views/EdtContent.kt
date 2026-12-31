@@ -31,10 +31,15 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -93,11 +98,13 @@ private const val EDT_TOTAL_DAYS = EDT_TOTAL_WEEKS * 5
  * - Cartes groupées Matin / Après-midi avec séparateur pause déjeuner et pauses inline `10..30 min`
  * - Lignes `EdtCourseRow` exactes : barre 3 dp, `SubjectPillBadge` compact, badges (`Annulé`, `! Éval.`, `Devoir`, `Modifié`), événements/congés, salle préfixée à droite
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EdtContent(
     state: MainUiState,
     vm: MainViewModel,
     onLoadWeek: (mondayIso: String, fridayIso: String) -> Unit,
+    onRefreshWeek: (mondayIso: String, fridayIso: String) -> Unit = onLoadWeek,
 ) {
     val themeId = state.activeTheme
     val p = themeId.palette(isSystemInDarkTheme())
@@ -304,27 +311,37 @@ fun EdtContent(
         }
 
         // Pager horizontal fluide multi-semaines (Ven -> Lun suivant, Lun -> Ven précédent), aligné en haut
-        HorizontalPager(
-            state = pagerState,
-            verticalAlignment = Alignment.Top,
+        PullToRefreshBox(
+            isRefreshing = state.isLoadingTimetable,
+            onRefresh = {
+                onRefreshWeek(selectedMonday.toString(), selectedMonday.plusDays(4).toString())
+            },
             modifier = Modifier.fillMaxSize(),
-        ) { pageIdx ->
-            val pageWeek = pageIdx / 5
-            val pageDay = pageIdx % 5
-            val pageMonday = baseMonday.plusWeeks(pageWeek.toLong())
-            val pageDate = pageMonday.plusDays(pageDay.toLong())
-            val pageWeekSlots = state.timetableByWeek[pageMonday.toString()]?.slots
-                ?: if (pageMonday == selectedMonday) allWeekSlots else emptyList()
-            val daySlots = pageWeekSlots
-                .filter { it.startDate.startsWith(pageDate.toString()) }
-                .sortedBy { it.startDate }
+        ) {
+            HorizontalPager(
+                state = pagerState,
+                verticalAlignment = Alignment.Top,
+                modifier = Modifier.fillMaxSize(),
+            ) { pageIdx ->
+                val pageWeek = pageIdx / 5
+                val pageDay = pageIdx % 5
+                val pageMonday = baseMonday.plusWeeks(pageWeek.toLong())
+                val pageDate = pageMonday.plusDays(pageDay.toLong())
+                val pageHasCachedWeek = state.timetableByWeek.containsKey(pageMonday.toString())
+                val pageWeekSlots = state.timetableByWeek[pageMonday.toString()]?.slots
+                    ?: if (pageMonday == selectedMonday) allWeekSlots else emptyList()
+                val daySlots = pageWeekSlots
+                    .filter { it.startDate.startsWith(pageDate.toString()) }
+                    .sortedBy { it.startDate }
 
-            EdtDayPage(
-                slots = daySlots,
-                homeworkPayload = state.homeworkPayload,
-                vm = vm,
-                themeId = themeId,
-            )
+                EdtDayPage(
+                    slots = daySlots,
+                    isLoading = state.isLoadingTimetable && !pageHasCachedWeek,
+                    homeworkPayload = state.homeworkPayload,
+                    vm = vm,
+                    themeId = themeId,
+                )
+            }
         }
     }
 }
@@ -332,15 +349,40 @@ fun EdtContent(
 @Composable
 private fun EdtDayPage(
     slots: List<TimetableSlot>,
+    isLoading: Boolean,
     homeworkPayload: HomeworkPayload?,
     vm: MainViewModel,
     themeId: NotEdThemeId,
 ) {
     val p = themeId.palette(isSystemInDarkTheme())
+    if (isLoading && slots.isEmpty()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            NotEdCard(themeId = themeId, modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 36.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.5.dp, color = p.accent)
+                    Text("Chargement de l’emploi du temps…", style = themeId.uiStyle(size = 13.sp, weight = FontWeight.Medium, color = p.muted))
+                }
+            }
+        }
+        return
+    }
     if (slots.isEmpty()) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .verticalScroll(rememberScrollState())
                 .padding(16.dp),
             contentAlignment = Alignment.TopCenter,
         ) {

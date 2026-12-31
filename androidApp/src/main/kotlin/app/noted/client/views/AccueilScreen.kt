@@ -48,6 +48,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -77,6 +78,7 @@ import app.noted.client.MainViewModel
 import app.noted.client.components.CompactWeatherGradeBar
 import app.noted.client.components.EvolutionChart
 import app.noted.client.components.EvolutionGradeDot
+import app.noted.client.components.WidgetRefreshOverlay
 import app.noted.client.theme.HighlighterEvalInk
 import app.noted.client.theme.HighlighterEvalYellow
 import app.noted.client.theme.NotEdCard
@@ -116,6 +118,7 @@ private sealed interface HomeworkBucket {
  * - Widget Messages (3 derniers messages compacts)
  * - Overlays natifs au clic (détail d'un jour de devoirs, radar + toutes les matières, message)
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AccueilDashboardContent(
     state: MainUiState,
@@ -145,47 +148,99 @@ fun AccueilDashboardContent(
     val summary = state.homePeriodSummary
     val recentMessages = state.messagesPayload?.messages.orEmpty().take(2)
     val doneOverrides = state.localDoneOverrides
+    val isRefreshingHome = state.isLoadingHomework || state.isLoadingMessages || state.isLoadingNotes
+    val cardCorner = themeId.palette(isSystemInDarkTheme()).cornerRadius
 
-    // Mise en page fixe sans scroll de page : la courbe interactive reste posée juste au-dessus du menu.
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .navigationBarsPadding()
-            .padding(horizontal = 16.dp)
-            .padding(top = 4.dp, bottom = 94.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+    // Mise en page fixe sans scroll de page + pull-to-refresh natif + spinners par widget (exactement comme iOS).
+    val pullState = androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
+    PullToRefreshBox(
+        isRefreshing = isRefreshingHome,
+        onRefresh = vm::refreshAll,
+        state = pullState,
+        // Sur l'Accueil, chaque widget affiche déjà son propre overlay spinner (pas de double spinner).
+        indicator = {},
+        modifier = Modifier.fillMaxSize(),
     ) {
-        // 1. Widget Devoirs restants (Variante E1 exacte d'iOS)
-        HomeworkTimelineWidget(
-            upcomingDays = upcomingDays,
-            themeId = themeId,
-            doneOverrides = doneOverrides,
-            onTapBucket = { expandedBucket = it },
-        )
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val viewportH = maxHeight
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(viewportH)
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp)
+                    .padding(top = 4.dp, bottom = 94.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                // 1. Widget Devoirs restants (Variante E1 exacte d'iOS)
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    HomeworkTimelineWidget(
+                        upcomingDays = upcomingDays,
+                        themeId = themeId,
+                        doneOverrides = doneOverrides,
+                        onTapBucket = { expandedBucket = it },
+                    )
+                    WidgetRefreshOverlay(
+                        isLoading = state.isLoadingHomework,
+                        loadingLabel = "Mise à jour des devoirs…",
+                        errorMessage = if (upcomingDays.isEmpty()) state.homeworkError else null,
+                        cornerRadius = cardCorner,
+                        themeId = themeId,
+                        onRetry = vm::refreshHomework,
+                        modifier = Modifier.matchParentSize(),
+                    )
+                }
 
-        // 2. Widget Messages (2 derniers messages compacts)
-        MessagesWidget(
-            messages = recentMessages,
-            vm = vm,
-            themeId = themeId,
-            onTapMessage = { openedMessage = it },
-        )
+                // 2. Widget Messages (2 derniers messages compacts)
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    MessagesWidget(
+                        messages = recentMessages,
+                        vm = vm,
+                        themeId = themeId,
+                        onTapMessage = { openedMessage = it },
+                    )
+                    WidgetRefreshOverlay(
+                        isLoading = state.isLoadingMessages,
+                        loadingLabel = "Mise à jour des messages…",
+                        errorMessage = if (recentMessages.isEmpty()) state.messagesError else null,
+                        cornerRadius = cardCorner,
+                        themeId = themeId,
+                        onRetry = vm::refreshMessages,
+                        modifier = Modifier.matchParentSize(),
+                    )
+                }
 
-        // 3. Widget Moyenne et notes (occupe tout l'espace restant jusqu'au menu principal)
-        SummaryAndGradesWidget(
-            summary = summary,
-            showNonSignificant = state.showNonSignificant,
-            subjectColorOverrides = state.subjectColorOverrides,
-            vm = vm,
-            themeId = themeId,
-            onExpandSummary = onOpenNotesOverview,
-            onOpenAllNotesAnnual = onOpenAllNotesAnnual,
-            onOpenSimulator = onOpenSimulator,
-            onTapGrade = { openedGrade = it },
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-        )
+                // 3. Widget Moyenne et notes (occupe tout l'espace restant jusqu'au menu principal)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                ) {
+                    SummaryAndGradesWidget(
+                        summary = summary,
+                        showNonSignificant = state.showNonSignificant,
+                        subjectColorOverrides = state.subjectColorOverrides,
+                        vm = vm,
+                        themeId = themeId,
+                        onExpandSummary = onOpenNotesOverview,
+                        onOpenAllNotesAnnual = onOpenAllNotesAnnual,
+                        onOpenSimulator = onOpenSimulator,
+                        onTapGrade = { openedGrade = it },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    WidgetRefreshOverlay(
+                        isLoading = state.isLoadingNotes,
+                        loadingLabel = "Mise à jour des notes…",
+                        errorMessage = if (summary == null) state.notesError else null,
+                        cornerRadius = cardCorner,
+                        themeId = themeId,
+                        onRetry = vm::refreshNotes,
+                        modifier = Modifier.matchParentSize(),
+                    )
+                }
+            }
+        }
     }
 
     expandedBucket?.let { bucket ->

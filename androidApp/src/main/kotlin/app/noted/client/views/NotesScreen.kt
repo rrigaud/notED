@@ -34,12 +34,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -99,6 +103,7 @@ const val NOTES_GENERAL_DETAIL_KEY = "__MOY_GEN__"
  *   un clic ouvre un **vrai écran plein écran** avec flèche retour (`NotesFullScreenDetail`).
  * - Tablette / écran large (`isWideScreen`) : **2 colonnes** côte à côte (liste à gauche avec surlignage de l'élément actif, détail directement ouvert à droite).
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NotesScreenContent(
     state: MainUiState,
@@ -114,8 +119,29 @@ fun NotesScreenContent(
     val isAnnual = state.selectedPeriodCode == AverageCalculator.ANNUAL_PERIOD_CODE
 
     if (summary == null) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text("Aucune note disponible pour cette période.", style = themeId.uiStyle(size = 14.sp, color = p.muted))
+        PullToRefreshBox(
+            isRefreshing = state.isLoadingNotes,
+            onRefresh = vm::refreshNotes,
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState()),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (state.isLoadingNotes) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        CircularProgressIndicator(color = p.accent)
+                        Text("Téléchargement des notes…", style = themeId.uiStyle(size = 13.5.sp, color = p.muted))
+                    }
+                } else {
+                    Text("Aucune note disponible pour cette période.", style = themeId.uiStyle(size = 14.sp, color = p.muted))
+                }
+            }
         }
         return
     }
@@ -195,16 +221,22 @@ fun NotesScreenContent(
             )
         }
     } else {
-        NotesOverviewPane(
-            summary = summary,
-            subjects = subjects,
-            themeId = themeId,
-            vm = vm,
-            selectedDetailKey = null,
-            onOpenDetail = onSelectDetailKey,
+        PullToRefreshBox(
+            isRefreshing = state.isLoadingNotes,
+            onRefresh = vm::refreshNotes,
             modifier = Modifier.fillMaxSize(),
-            contentHorizontalPadding = 16.dp,
-        )
+        ) {
+            NotesOverviewPane(
+                summary = summary,
+                subjects = subjects,
+                themeId = themeId,
+                vm = vm,
+                selectedDetailKey = null,
+                onOpenDetail = onSelectDetailKey,
+                modifier = Modifier.fillMaxSize(),
+                contentHorizontalPadding = 16.dp,
+            )
+        }
     }
 }
 

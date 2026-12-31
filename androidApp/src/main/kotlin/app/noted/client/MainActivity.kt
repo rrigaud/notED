@@ -62,6 +62,7 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.noted.client.components.SegmentOption
 import app.noted.client.components.SharedHeader
+import app.noted.client.components.SyncToastPill
 import app.noted.client.theme.NotEdTheme
 import app.noted.client.theme.ThemeBackground
 import app.noted.client.views.AccueilDashboardContent
@@ -275,7 +276,8 @@ private fun AuthenticatedRootShell(state: MainUiState, vm: MainViewModel) {
                                 EdtContent(
                                     state = state,
                                     vm = vm,
-                                    onLoadWeek = vm::loadTimetableWeek,
+                                    onLoadWeek = { mon, fri -> vm.loadTimetableWeek(mon, fri, showFeedback = false) },
+                                    onRefreshWeek = { mon, fri -> vm.loadTimetableWeek(mon, fri, showFeedback = true) },
                                 )
                             } else {
                                 AccueilDashboardContent(
@@ -391,6 +393,27 @@ private fun AuthenticatedRootShell(state: MainUiState, vm: MainViewModel) {
                     )
                 }
             }
+        }
+
+        // Pilule flottante de retour de synchronisation (exactement comme iOS)
+        val activeFeedback = when (state.activeTab) {
+            AppTab.HOME -> if (accueilMode == "edt") {
+                state.timetableSyncFeedback
+            } else {
+                state.homeworkSyncFeedback ?: state.notesSyncFeedback ?: state.messagesSyncFeedback
+            }
+            AppTab.HOMEWORK -> state.homeworkSyncFeedback
+            AppTab.MESSAGES -> state.messagesSyncFeedback
+            AppTab.NOTES -> state.notesSyncFeedback
+        }
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 60.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            SyncToastPill(feedback = activeFeedback, themeId = themeId)
         }
 
         if (isSimulatorOpen) {

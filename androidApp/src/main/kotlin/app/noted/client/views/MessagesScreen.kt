@@ -46,6 +46,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -86,6 +87,7 @@ private const val OTHER_FILTER_KEY = "__OTHER__"
  * - `MessageCardView` exacte (point non lu + pastille matière/Autre + expéditeur + date `EEE d MMM` + PJ flottante bas-droite)
  * - `MessageDetailSheet` avec **`MessageBodyView`** (barres verticales de citation + séparateurs `Message précédent` / `Message transféré`)
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MessagesScreenContent(
     state: MainUiState,
@@ -192,36 +194,62 @@ fun MessagesScreenContent(
             }
         }
 
-        when {
-            state.isLoadingMessages && allMessages.isEmpty() -> {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = p.accent)
+        PullToRefreshBox(
+            isRefreshing = state.isLoadingMessages,
+            onRefresh = vm::refreshMessages,
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            when {
+                state.isLoadingMessages && allMessages.isEmpty() -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState()),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            CircularProgressIndicator(color = p.accent)
+                            Text(
+                                text = "Téléchargement des messages…",
+                                style = themeId.uiStyle(size = 13.5.sp, color = p.muted),
+                            )
+                        }
+                    }
                 }
-            }
-            filteredMessages.isEmpty() -> {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(
-                        text = if (selectedFilterKey != null) "Aucun message pour ce filtre." else "Aucun message dans ce dossier.",
-                        style = themeId.uiStyle(size = 14.sp, color = p.muted),
-                    )
-                }
-            }
-            else -> {
-                LazyColumn(
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    items(filteredMessages, key = { it.id }) { msg ->
-                        MessageCard(
-                            message = msg,
-                            isRead = vm.isMessageRead(msg),
-                            resolved = vm.resolveSubject(msg.senderName),
-                            vm = vm,
-                            themeId = themeId,
-                            onClick = { openedMessage = msg },
+                filteredMessages.isEmpty() -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState()),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = if (selectedFilterKey != null) "Aucun message pour ce filtre." else "Aucun message dans ce dossier.",
+                            style = themeId.uiStyle(size = 14.sp, color = p.muted),
                         )
                     }
-                    item { Spacer(modifier = Modifier.height(104.dp)) }
+                }
+                else -> {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        items(filteredMessages, key = { it.id }) { msg ->
+                            MessageCard(
+                                message = msg,
+                                isRead = vm.isMessageRead(msg),
+                                resolved = vm.resolveSubject(msg.senderName),
+                                vm = vm,
+                                themeId = themeId,
+                                onClick = { openedMessage = msg },
+                            )
+                        }
+                        item { Spacer(modifier = Modifier.height(104.dp)) }
+                    }
                 }
             }
         }

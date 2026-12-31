@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Build
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.noted.client.components.SyncFeedback
 import app.noted.client.theme.NotEdThemeId
 import app.noted.client.theme.SubjectIconCatalog
 import app.noted.client.theme.SubjectIconChoice
@@ -42,9 +43,12 @@ import java.net.URLEncoder
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.time.temporal.TemporalAdjusters
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -86,8 +90,19 @@ data class MainUiState(
     val isAuthenticated: Boolean = false,
     val isDemoMode: Boolean = false,
     val isBusy: Boolean = false,
+    val isLoadingNotes: Boolean = false,
+    val isLoadingHomework: Boolean = false,
     val isLoadingContent: Boolean = false,
     val isLoadingMessages: Boolean = false,
+    val isLoadingTimetable: Boolean = false,
+    val notesError: String? = null,
+    val homeworkError: String? = null,
+    val messagesError: String? = null,
+    val timetableError: String? = null,
+    val notesSyncFeedback: SyncFeedback? = null,
+    val homeworkSyncFeedback: SyncFeedback? = null,
+    val messagesSyncFeedback: SyncFeedback? = null,
+    val timetableSyncFeedback: SyncFeedback? = null,
     val errorMessage: String? = null,
     val activeChallenge: DoubleAuthChallenge? = null,
     val students: List<StudentSummary> = emptyList(),
@@ -123,8 +138,53 @@ class MainViewModel : ViewModel() {
     )
 
     private val isoFormatter = DateTimeFormatter.ISO_LOCAL_DATE
+    private val clockFormatter = DateTimeFormatter.ofPattern("HH:mm")
     private var oldestContentCursor: LocalDate = LocalDate.now().minusDays(1)
     private val inFlightTimetableWeeks = mutableSetOf<String>()
+    private var notesFeedbackJob: Job? = null
+    private var homeworkFeedbackJob: Job? = null
+    private var messagesFeedbackJob: Job? = null
+    private var timetableFeedbackJob: Job? = null
+
+    private fun currentTimeLabel(): String = LocalTime.now().format(clockFormatter)
+
+    private fun showNotesFeedback(feedback: SyncFeedback) {
+        notesFeedbackJob?.cancel()
+        _uiState.update { it.copy(notesSyncFeedback = feedback) }
+        notesFeedbackJob = viewModelScope.launch {
+            delay(2400L)
+            _uiState.update { it.copy(notesSyncFeedback = null) }
+        }
+    }
+
+    private fun showHomeworkFeedback(feedback: SyncFeedback, autoHide: Boolean = true) {
+        homeworkFeedbackJob?.cancel()
+        _uiState.update { it.copy(homeworkSyncFeedback = feedback) }
+        if (autoHide) {
+            homeworkFeedbackJob = viewModelScope.launch {
+                delay(2400L)
+                _uiState.update { it.copy(homeworkSyncFeedback = null) }
+            }
+        }
+    }
+
+    private fun showMessagesFeedback(feedback: SyncFeedback) {
+        messagesFeedbackJob?.cancel()
+        _uiState.update { it.copy(messagesSyncFeedback = feedback) }
+        messagesFeedbackJob = viewModelScope.launch {
+            delay(2400L)
+            _uiState.update { it.copy(messagesSyncFeedback = null) }
+        }
+    }
+
+    private fun showTimetableFeedback(feedback: SyncFeedback) {
+        timetableFeedbackJob?.cancel()
+        _uiState.update { it.copy(timetableSyncFeedback = feedback) }
+        timetableFeedbackJob = viewModelScope.launch {
+            delay(2400L)
+            _uiState.update { it.copy(timetableSyncFeedback = null) }
+        }
+    }
 
     private val _uiState = MutableStateFlow(
         MainUiState(
@@ -324,6 +384,17 @@ class MainViewModel : ViewModel() {
                 periodSummary = null,
                 currentPeriodCodeForHome = null,
                 homePeriodSummary = null,
+                homeworkPayload = null,
+                messagesPayload = null,
+                timetablePayload = null,
+                notesError = null,
+                homeworkError = null,
+                messagesError = null,
+                timetableError = null,
+                notesSyncFeedback = null,
+                homeworkSyncFeedback = null,
+                messagesSyncFeedback = null,
+                timetableSyncFeedback = null,
                 pastContentDays = emptyList(),
                 timetableByWeek = emptyMap(),
             )
@@ -484,33 +555,136 @@ class MainViewModel : ViewModel() {
         val state = _uiState.value
         val student = state.selectedStudent ?: return
         if (state.isDemoMode) {
-            startDemo()
+            viewModelScope.launch {
+                _uiState.update {
+                    it.copy(
+                        isLoadingNotes = true,
+                        isLoadingHomework = true,
+                        isLoadingMessages = true,
+                        isLoadingTimetable = true,
+                        notesError = null,
+                        homeworkError = null,
+                        messagesError = null,
+                        timetableError = null,
+                    )
+                }
+                delay(350L)
+                _uiState.update {
+                    it.copy(
+                        isLoadingNotes = false,
+                        isLoadingHomework = false,
+                        isLoadingMessages = false,
+                        isLoadingTimetable = false,
+                    )
+                }
+                val t = currentTimeLabel()
+                showNotesFeedback(SyncFeedback.Refreshed(t))
+                showHomeworkFeedback(SyncFeedback.Refreshed(t))
+                showMessagesFeedback(SyncFeedback.Refreshed(t))
+                showTimetableFeedback(SyncFeedback.Refreshed(t))
+            }
             return
         }
         val today = LocalDate.now()
         val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).format(isoFormatter)
         val friday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).plusDays(4).format(isoFormatter)
 
-        viewModelScope.launch {
-            _uiState.update { it.copy(isBusy = true, errorMessage = null) }
+        refreshNotes()
+        refreshHomework()
+        refreshMessages()
+        loadTimetableWeek(monday, friday, showFeedback = false)
+    }
 
+    fun refreshNotes() {
+        val state = _uiState.value
+        val student = state.selectedStudent ?: return
+        if (state.isLoadingNotes) return
+        if (state.isDemoMode) {
+            viewModelScope.launch {
+                _uiState.update { it.copy(isLoadingNotes = true, notesError = null) }
+                delay(350L)
+                _uiState.update { it.copy(isLoadingNotes = false) }
+                showNotesFeedback(SyncFeedback.Refreshed(currentTimeLabel()))
+            }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingNotes = true, notesError = null) }
             when (val notesOutcome = runCatching {
                 repository.refreshNotesWithAutoReLogin(student.id, System.currentTimeMillis())
             }.getOrNull()) {
-                is FetchNotesOutcome.Success -> applyNotes(notesOutcome.entry.payload)
-                is FetchNotesOutcome.RequiresDoubleAuth -> _uiState.update { it.copy(activeChallenge = notesOutcome.challenge) }
-                is FetchNotesOutcome.Failure -> _uiState.update { it.copy(errorMessage = notesOutcome.message) }
-                null -> Unit
+                is FetchNotesOutcome.Success -> {
+                    applyNotes(notesOutcome.entry.payload)
+                    _uiState.update { it.copy(isLoadingNotes = false, notesError = null) }
+                    showNotesFeedback(SyncFeedback.Refreshed(currentTimeLabel()))
+                }
+                is FetchNotesOutcome.RequiresDoubleAuth -> {
+                    _uiState.update { it.copy(isLoadingNotes = false, activeChallenge = notesOutcome.challenge) }
+                }
+                is FetchNotesOutcome.Failure -> {
+                    _uiState.update { it.copy(isLoadingNotes = false, notesError = notesOutcome.message) }
+                    showNotesFeedback(SyncFeedback.RefreshFailed)
+                }
+                null -> {
+                    _uiState.update { it.copy(isLoadingNotes = false, notesError = "Connexion impossible") }
+                    showNotesFeedback(SyncFeedback.RefreshFailed)
+                }
             }
+        }
+    }
 
+    fun refreshHomework() {
+        val state = _uiState.value
+        val student = state.selectedStudent ?: return
+        if (state.isLoadingHomework) return
+        if (state.isDemoMode) {
+            viewModelScope.launch {
+                _uiState.update { it.copy(isLoadingHomework = true, homeworkError = null) }
+                delay(350L)
+                _uiState.update { it.copy(isLoadingHomework = false) }
+                showHomeworkFeedback(SyncFeedback.Refreshed(currentTimeLabel()))
+            }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingHomework = true, homeworkError = null) }
             when (val hwOutcome = runCatching {
                 repository.refreshHomeworkWithAutoReLogin(student.id)
             }.getOrNull()) {
-                is FetchHomeworkOutcome.Success -> _uiState.update { it.copy(homeworkPayload = hwOutcome.payload) }
-                is FetchHomeworkOutcome.RequiresDoubleAuth -> _uiState.update { it.copy(activeChallenge = hwOutcome.challenge) }
-                else -> Unit
+                is FetchHomeworkOutcome.Success -> {
+                    _uiState.update { it.copy(homeworkPayload = hwOutcome.payload, isLoadingHomework = false, homeworkError = null) }
+                    showHomeworkFeedback(SyncFeedback.Refreshed(currentTimeLabel()))
+                }
+                is FetchHomeworkOutcome.RequiresDoubleAuth -> {
+                    _uiState.update { it.copy(isLoadingHomework = false, activeChallenge = hwOutcome.challenge) }
+                }
+                is FetchHomeworkOutcome.Failure -> {
+                    _uiState.update { it.copy(isLoadingHomework = false, homeworkError = hwOutcome.message) }
+                    showHomeworkFeedback(SyncFeedback.RefreshFailed)
+                }
+                null -> {
+                    _uiState.update { it.copy(isLoadingHomework = false, homeworkError = "Connexion impossible") }
+                    showHomeworkFeedback(SyncFeedback.RefreshFailed)
+                }
             }
+        }
+    }
 
+    fun refreshMessages() {
+        val state = _uiState.value
+        val student = state.selectedStudent ?: return
+        if (state.isLoadingMessages) return
+        if (state.isDemoMode) {
+            viewModelScope.launch {
+                _uiState.update { it.copy(isLoadingMessages = true, messagesError = null) }
+                delay(350L)
+                _uiState.update { it.copy(isLoadingMessages = false) }
+                showMessagesFeedback(SyncFeedback.Refreshed(currentTimeLabel()))
+            }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingMessages = true, messagesError = null) }
             when (val msgOutcome = runCatching {
                 repository.refreshMessagesWithAutoReLogin(
                     fallbackStudentId = student.id,
@@ -518,23 +692,22 @@ class MainViewModel : ViewModel() {
                     folderId = state.selectedMessageFolderId,
                 )
             }.getOrNull()) {
-                is FetchMessagesOutcome.Success -> _uiState.update { it.copy(messagesPayload = msgOutcome.payload) }
-                else -> Unit
-            }
-
-            when (val ttOutcome = runCatching {
-                repository.refreshTimetableWithAutoReLogin(student.id, monday, friday)
-            }.getOrNull()) {
-                is FetchTimetableOutcome.Success -> _uiState.update {
-                    it.copy(
-                        timetablePayload = ttOutcome.payload,
-                        timetableByWeek = it.timetableByWeek + (monday to ttOutcome.payload),
-                    )
+                is FetchMessagesOutcome.Success -> {
+                    _uiState.update { it.copy(messagesPayload = msgOutcome.payload, isLoadingMessages = false, messagesError = null) }
+                    showMessagesFeedback(SyncFeedback.Refreshed(currentTimeLabel()))
                 }
-                else -> Unit
+                is FetchMessagesOutcome.RequiresDoubleAuth -> {
+                    _uiState.update { it.copy(isLoadingMessages = false, activeChallenge = msgOutcome.challenge) }
+                }
+                is FetchMessagesOutcome.Failure -> {
+                    _uiState.update { it.copy(isLoadingMessages = false, messagesError = msgOutcome.message) }
+                    showMessagesFeedback(SyncFeedback.RefreshFailed)
+                }
+                null -> {
+                    _uiState.update { it.copy(isLoadingMessages = false, messagesError = "Connexion impossible") }
+                    showMessagesFeedback(SyncFeedback.RefreshFailed)
+                }
             }
-
-            _uiState.update { it.copy(isBusy = false) }
         }
     }
 
@@ -549,16 +722,32 @@ class MainViewModel : ViewModel() {
         _uiState.update { it.copy(selectedPeriodCode = periodCode, periodSummary = summary) }
     }
 
-    fun loadTimetableWeek(mondayIso: String, fridayIso: String) {
+    fun loadTimetableWeek(mondayIso: String, fridayIso: String, showFeedback: Boolean = false) {
         val state = _uiState.value
         val student = state.selectedStudent ?: return
         if (state.isDemoMode) {
-            val cached = state.timetableByWeek[mondayIso] ?: repository.loadDemoTimetable(mondayIso, fridayIso)
-            _uiState.update {
-                it.copy(
-                    timetablePayload = cached,
-                    timetableByWeek = it.timetableByWeek + (mondayIso to cached),
-                )
+            if (showFeedback) {
+                viewModelScope.launch {
+                    _uiState.update { it.copy(isLoadingTimetable = true, timetableError = null) }
+                    delay(350L)
+                    val cached = state.timetableByWeek[mondayIso] ?: repository.loadDemoTimetable(mondayIso, fridayIso)
+                    _uiState.update {
+                        it.copy(
+                            timetablePayload = cached,
+                            timetableByWeek = it.timetableByWeek + (mondayIso to cached),
+                            isLoadingTimetable = false,
+                        )
+                    }
+                    showTimetableFeedback(SyncFeedback.Refreshed(currentTimeLabel()))
+                }
+            } else {
+                val cached = state.timetableByWeek[mondayIso] ?: repository.loadDemoTimetable(mondayIso, fridayIso)
+                _uiState.update {
+                    it.copy(
+                        timetablePayload = cached,
+                        timetableByWeek = it.timetableByWeek + (mondayIso to cached),
+                    )
+                }
             }
             return
         }
@@ -567,20 +756,36 @@ class MainViewModel : ViewModel() {
         }
         if (!inFlightTimetableWeeks.add(mondayIso)) return
         viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingTimetable = true, timetableError = null) }
             try {
                 when (val outcome = runCatching {
                     repository.refreshTimetableWithAutoReLogin(student.id, mondayIso, fridayIso)
                 }.getOrNull()) {
-                    is FetchTimetableOutcome.Success -> _uiState.update {
-                        it.copy(
-                            timetablePayload = outcome.payload,
-                            timetableByWeek = it.timetableByWeek + (mondayIso to outcome.payload),
-                        )
+                    is FetchTimetableOutcome.Success -> {
+                        _uiState.update {
+                            it.copy(
+                                timetablePayload = outcome.payload,
+                                timetableByWeek = it.timetableByWeek + (mondayIso to outcome.payload),
+                                timetableError = null,
+                            )
+                        }
+                        if (showFeedback) showTimetableFeedback(SyncFeedback.Refreshed(currentTimeLabel()))
                     }
-                    else -> Unit
+                    is FetchTimetableOutcome.RequiresDoubleAuth -> {
+                        _uiState.update { it.copy(activeChallenge = outcome.challenge) }
+                    }
+                    is FetchTimetableOutcome.Failure -> {
+                        _uiState.update { it.copy(timetableError = outcome.message) }
+                        if (showFeedback) showTimetableFeedback(SyncFeedback.RefreshFailed)
+                    }
+                    null -> {
+                        _uiState.update { it.copy(timetableError = "Connexion impossible") }
+                        if (showFeedback) showTimetableFeedback(SyncFeedback.RefreshFailed)
+                    }
                 }
             } finally {
                 inFlightTimetableWeeks.remove(mondayIso)
+                _uiState.update { it.copy(isLoadingTimetable = inFlightTimetableWeeks.isNotEmpty()) }
             }
         }
     }
@@ -621,16 +826,25 @@ class MainViewModel : ViewModel() {
             it.copy(localDoneOverrides = it.localDoneOverrides + (entry.id to nextDone))
         }
         val student = _uiState.value.selectedStudent ?: return
-        val homeworkId = entry.homeworkId ?: return
-        if (_uiState.value.isDemoMode) return
+        val homeworkId = entry.homeworkId
+        if (_uiState.value.isDemoMode || homeworkId == null) {
+            showHomeworkFeedback(SyncFeedback.SavedLocalOnly)
+            return
+        }
 
+        showHomeworkFeedback(SyncFeedback.Sending, autoHide = false)
         viewModelScope.launch {
-            runCatching {
+            val result = runCatching {
                 repository.setHomeworkDone(
                     studentId = student.id,
                     homeworkId = homeworkId,
                     isDone = nextDone,
                 )
+            }
+            if (result.getOrNull() == true) {
+                showHomeworkFeedback(SyncFeedback.SavedRemote)
+            } else {
+                showHomeworkFeedback(SyncFeedback.SavedLocalOnly)
             }
         }
     }
