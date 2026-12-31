@@ -34,6 +34,8 @@ import app.noted.shared.repository.FetchTimetableOutcome
 import app.noted.shared.repository.NotEdRepository
 import app.noted.shared.storage.OfflineNotesCache
 import app.noted.shared.storage.SecureStorage
+import app.noted.shared.storage.TimetableChange
+import app.noted.shared.storage.TimetableSnapshotStore
 import app.noted.shared.storage.createPlatformSecureSettings
 import com.russhwolf.settings.Settings
 import java.io.File
@@ -60,6 +62,7 @@ import org.json.JSONObject
 
 enum class AppTab(val label: String) {
     HOME("Accueil"),
+    EDT("EDT"),
     HOMEWORK("Devoirs"),
     MESSAGES("Messages"),
     NOTES("Notes"),
@@ -122,6 +125,10 @@ data class MainUiState(
     val locallyReadMessageIds: Set<Long> = emptySet(),
     val timetablePayload: TimetablePayload? = null,
     val timetableByWeek: Map<String, TimetablePayload> = emptyMap(),
+    val upcomingTimetableChanges: List<TimetableChange> = emptyList(),
+    val unseenEdtChangeKeys: Set<String> = emptySet(),
+    val seenHomeworkIds: Set<String> = emptySet(),
+    val pendingEdtDateIso: String? = null,
     val localDoneOverrides: Map<String, Boolean> = emptyMap(),
 )
 
@@ -131,6 +138,11 @@ class MainViewModel : ViewModel() {
     private val secureStorage = SecureStorage(createPlatformSecureSettings("app.noted.client"))
     private val prefs = Settings()
     private val offlineCache = OfflineNotesCache(prefs)
+    private val timetableSnapshotStore = TimetableSnapshotStore(prefs)
+    private val timetableDiffsByWeek = mutableMapOf<String, List<TimetableChange>>()
+    private val seenEdtChangeKeys = mutableSetOf<String>()
+    private val pendingSeenEdtDates = mutableSetOf<String>()
+    private val seenHomeworkIds = mutableSetOf<String>()
     private val repository = NotEdRepository(
         api = api,
         secureStorage = secureStorage,
@@ -141,6 +153,8 @@ class MainViewModel : ViewModel() {
     private val clockFormatter = DateTimeFormatter.ofPattern("HH:mm")
     private var oldestContentCursor: LocalDate = LocalDate.now().minusDays(1)
     private val inFlightTimetableWeeks = mutableSetOf<String>()
+    private val spinnerTimetableWeeks = mutableSetOf<String>()
+    private var bgEdtPrefetchJob: Job? = null
     private var notesFeedbackJob: Job? = null
     private var homeworkFeedbackJob: Job? = null
     private var messagesFeedbackJob: Job? = null
@@ -364,8 +378,166 @@ class MainViewModel : ViewModel() {
 
     // --- Navigation ---
 
+    private fun seenHwPrefKey(studentId: Long) = "noted.seen.hw.$studentId"
+    private fun seenEdtPrefKey(studentId: Long) = "noted.seen.edt.$studentId"
+
+    private fun loadStringSet(key: String): Set<String>? {
+        val raw = prefs.getStringOrNull(key) ?: return null
+        return runCatching {
+            val arr = JSONArray(raw)
+            buildSet {
+                for (i in 0 until arr.length()) add(arr.optString(i))
+            }
+        }.getOrNull()
+    }
+
+    private fun saveStringSet(key: String, values: Set<String>) {
+        val arr = JSONArray()
+        values.forEach { arr.put(it) }
+        prefs.putString(key, arr.toString())
+    }
+
+    private fun loadSeenState(studentId: Long) {
+        seenHomeworkIds.clear()
+        seenEdtChangeKeys.clear()
+        pendingSeenEdtDates.clear()
+        loadStringSet(seenHwPrefKey(studentId))?.let { seenHomeworkIds.addAll(it) }
+        loadStringSet(seenEdtPrefKey(studentId))?.let { seenEdtChangeKeys.addAll(it) }
+    }
+
+    private fun computeUnseenEdtKeys(
+        weeks: Map<String, TimetablePayload>,
+        diffs: Map<String, List<TimetableChange>> = timetableDiffsByWeek,
+    ): Set<String> {
+        val allFuture = TimetableSnapshotStore.buildUpcomingChanges(
+            weekPayloads = weeks,
+            diffsByWeek = diffs,
+            todayIso = LocalDate.now().format(isoFormatter),
+            limit = Int.MAX_VALUE,
+        )
+        return allFuture
+            .map { it.matchKey.ifBlank { it.id } }
+            .filterNot { it in seenEdtChangeKeys }
+            .toSet()
+    }
+
+    private fun recordHomeworkSnapshot(studentId: Long, payload: HomeworkPayload, isDemo: Boolean) {
+        val allHwIds = payload.days.flatMap { it.entries }.filter { it.hasHomework }.map { it.id }.toSet()
+        if (!isDemo && prefs.getStringOrNull(seenHwPrefKey(studentId)) == null && allHwIds.isNotEmpty()) {
+            // Premier chargement réel : initialise le snapshot sans spammer tous les anciens devoirs en « New ».
+            seenHomeworkIds.addAll(allHwIds)
+            saveStringSet(seenHwPrefKey(studentId), seenHomeworkIds)
+        }
+    }
+
+    fun markAllHomeworkSeen() {
+        val state = _uiState.value
+        val student = state.selectedStudent ?: return
+        val allHwIds = state.homeworkPayload?.days.orEmpty()
+            .flatMap { it.entries }
+            .filter { it.hasHomework }
+            .map { it.id }
+        if (allHwIds.isEmpty()) return
+        if (seenHomeworkIds.addAll(allHwIds)) {
+            if (!state.isDemoMode) {
+                saveStringSet(seenHwPrefKey(student.id), seenHomeworkIds)
+            }
+            _uiState.update { it.copy(seenHomeworkIds = seenHomeworkIds.toSet()) }
+        }
+    }
+
+    fun queueEdtDaySeen(dateIso: String) {
+        pendingSeenEdtDates.add(dateIso.take(10))
+    }
+
+    fun flushEdtDaySeen(excludeDateIso: String? = null) {
+        val state = _uiState.value
+        val student = state.selectedStudent ?: return
+        val toFlush = pendingSeenEdtDates.filter { excludeDateIso == null || it != excludeDateIso }.toSet()
+        if (toFlush.isEmpty()) return
+        pendingSeenEdtDates.removeAll(toFlush)
+
+        val allFuture = TimetableSnapshotStore.buildUpcomingChanges(
+            weekPayloads = state.timetableByWeek,
+            diffsByWeek = timetableDiffsByWeek,
+            todayIso = LocalDate.now().format(isoFormatter),
+            limit = Int.MAX_VALUE,
+        )
+        val keysOnDates = allFuture
+            .filter { it.date in toFlush }
+            .map { it.matchKey.ifBlank { it.id } }
+        if (keysOnDates.isEmpty()) return
+        if (seenEdtChangeKeys.addAll(keysOnDates)) {
+            if (!state.isDemoMode) {
+                saveStringSet(seenEdtPrefKey(student.id), seenEdtChangeKeys)
+            }
+            _uiState.update { it.copy(unseenEdtChangeKeys = computeUnseenEdtKeys(it.timetableByWeek)) }
+        }
+    }
+
+    fun isEdtDayHasUnseenChange(dateIso: String): Boolean {
+        val state = _uiState.value
+        if (state.unseenEdtChangeKeys.isEmpty()) return false
+        val weekMon = runCatching {
+            LocalDate.parse(dateIso.take(10)).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).format(isoFormatter)
+        }.getOrNull() ?: return false
+        val payload = state.timetableByWeek[weekMon] ?: return false
+        val changesOnWeek = TimetableSnapshotStore.buildUpcomingChanges(
+            weekPayloads = mapOf(weekMon to payload),
+            diffsByWeek = timetableDiffsByWeek.filterKeys { it == weekMon },
+            todayIso = LocalDate.now().format(isoFormatter),
+            limit = Int.MAX_VALUE,
+        )
+        return changesOnWeek.any { it.date == dateIso.take(10) && it.matchKey.ifBlank { it.id } in state.unseenEdtChangeKeys }
+    }
+
     fun selectTab(tab: AppTab) {
+        val previous = _uiState.value.activeTab
+        if (previous == AppTab.HOMEWORK && tab != AppTab.HOMEWORK) {
+            markAllHomeworkSeen()
+        }
+        if (previous == AppTab.EDT && tab != AppTab.EDT) {
+            flushEdtDaySeen()
+        }
         _uiState.update { it.copy(activeTab = tab) }
+    }
+
+    fun openEdtOnDate(dateIso: String) {
+        _uiState.update {
+            it.copy(
+                activeTab = AppTab.EDT,
+                pendingEdtDateIso = dateIso.take(10),
+            )
+        }
+    }
+
+    fun consumePendingEdtDate() {
+        _uiState.update { it.copy(pendingEdtDateIso = null) }
+    }
+
+    private fun recomputeUpcomingChanges(
+        weeks: Map<String, TimetablePayload>,
+        diffs: Map<String, List<TimetableChange>> = timetableDiffsByWeek,
+    ): List<TimetableChange> = TimetableSnapshotStore.buildUpcomingChanges(
+        weekPayloads = weeks,
+        diffsByWeek = diffs,
+        todayIso = LocalDate.now().format(isoFormatter),
+        limit = 3,
+    )
+
+    private fun seedCachedTimetableWeeks(studentId: Long): Pair<Map<String, TimetablePayload>, List<TimetableChange>> {
+        val thisMon = LocalDate.now().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        val cachedWeeks = mutableMapOf<String, TimetablePayload>()
+        timetableDiffsByWeek.clear()
+        // Restitue immédiatement la semaine courante + les 4 suivantes depuis le cache local.
+        for (offset in 0L..4L) {
+            val mon = thisMon.plusWeeks(offset)
+            val key = mon.format(isoFormatter)
+            timetableSnapshotStore.loadSnapshot(studentId, key)?.let { cachedWeeks[key] = it }
+            val diffs = timetableSnapshotStore.loadDiffs(studentId, key)
+            if (diffs.isNotEmpty()) timetableDiffsByWeek[key] = diffs
+        }
+        return cachedWeeks to recomputeUpcomingChanges(cachedWeeks)
     }
 
     fun setSettingsOpen(open: Boolean) {
@@ -397,7 +569,26 @@ class MainViewModel : ViewModel() {
                 timetableSyncFeedback = null,
                 pastContentDays = emptyList(),
                 timetableByWeek = emptyMap(),
+                upcomingTimetableChanges = emptyList(),
+                unseenEdtChangeKeys = emptySet(),
+                seenHomeworkIds = emptySet(),
+                pendingEdtDateIso = null,
             )
+        }
+        loadSeenState(student.id)
+        timetableDiffsByWeek.clear()
+        val (cachedWeeks, cachedChanges) = seedCachedTimetableWeeks(student.id)
+        if (cachedWeeks.isNotEmpty() || cachedChanges.isNotEmpty()) {
+            val todayMonKey = LocalDate.now().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).format(isoFormatter)
+            _uiState.update {
+                it.copy(
+                    timetablePayload = cachedWeeks[todayMonKey],
+                    timetableByWeek = cachedWeeks,
+                    upcomingTimetableChanges = cachedChanges,
+                    unseenEdtChangeKeys = computeUnseenEdtKeys(cachedWeeks),
+                    seenHomeworkIds = seenHomeworkIds.toSet(),
+                )
+            }
         }
         oldestContentCursor = LocalDate.now().minusDays(1)
         refreshAll()
@@ -410,12 +601,20 @@ class MainViewModel : ViewModel() {
         val students = session.students
         val selected = students.firstOrNull { it.id == session.selectedStudentId } ?: students.firstOrNull() ?: return
         val cached = repository.loadCachedNotes(selected.id)
+        loadSeenState(selected.id)
+        val (cachedWeeks, cachedChanges) = seedCachedTimetableWeeks(selected.id)
+        val todayMonKey = LocalDate.now().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).format(isoFormatter)
         _uiState.update {
             it.copy(
                 isAuthenticated = true,
                 isDemoMode = false,
                 students = students,
                 selectedStudent = selected,
+                timetablePayload = cachedWeeks[todayMonKey],
+                timetableByWeek = cachedWeeks,
+                upcomingTimetableChanges = cachedChanges,
+                unseenEdtChangeKeys = computeUnseenEdtKeys(cachedWeeks),
+                seenHomeworkIds = seenHomeworkIds.toSet(),
             )
         }
         if (cached != null) applyNotes(cached.payload)
@@ -508,11 +707,22 @@ class MainViewModel : ViewModel() {
         )
         val prevMon = monday.minusWeeks(1)
         val nextMon = monday.plusWeeks(1)
+        val nextMon2 = monday.plusWeeks(2)
         val demoWeeks = mapOf(
             prevMon.format(isoFormatter) to repository.loadDemoTimetable(prevMon.format(isoFormatter), prevMon.plusDays(4).format(isoFormatter)),
             mondayIso to demoTimetable,
             nextMon.format(isoFormatter) to repository.loadDemoTimetable(nextMon.format(isoFormatter), nextMon.plusDays(4).format(isoFormatter)),
+            nextMon2.format(isoFormatter) to repository.loadDemoTimetable(nextMon2.format(isoFormatter), nextMon2.plusDays(4).format(isoFormatter)),
         )
+        timetableDiffsByWeek.clear()
+        seenEdtChangeKeys.clear()
+        pendingSeenEdtDates.clear()
+        seenHomeworkIds.clear()
+        // En démo, marque presque tous les devoirs comme déjà vus sauf 2 récents pour montrer le badge « New ».
+        val allDemoHwIds = demoHomework.days.flatMap { it.entries }.filter { it.hasHomework }.map { it.id }
+        seenHomeworkIds.addAll(allDemoHwIds.drop(2))
+        val demoUpcomingChanges = recomputeUpcomingChanges(demoWeeks, emptyMap())
+        val demoUnseenEdtKeys = computeUnseenEdtKeys(demoWeeks, emptyMap())
         val demoStudent = StudentSummary(
             id = 999999L,
             firstName = "Camille",
@@ -544,6 +754,10 @@ class MainViewModel : ViewModel() {
                 locallyReadMessageIds = emptySet(),
                 timetablePayload = demoTimetable,
                 timetableByWeek = demoWeeks,
+                upcomingTimetableChanges = demoUpcomingChanges,
+                unseenEdtChangeKeys = demoUnseenEdtKeys,
+                seenHomeworkIds = seenHomeworkIds.toSet(),
+                pendingEdtDateIso = null,
                 localDoneOverrides = emptyMap(),
                 activeTab = AppTab.HOME,
             )
@@ -586,13 +800,23 @@ class MainViewModel : ViewModel() {
             return
         }
         val today = LocalDate.now()
-        val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).format(isoFormatter)
-        val friday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).plusDays(4).format(isoFormatter)
+        val mondayDate = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        val monday = mondayDate.format(isoFormatter)
+        val friday = mondayDate.plusDays(4).format(isoFormatter)
+        val nextMondayDate = mondayDate.plusWeeks(1)
 
+        // Priorité à l'UI : Notes, Devoirs, Messages et semaine courante partent immédiatement.
         refreshNotes()
         refreshHomework()
         refreshMessages()
         loadTimetableWeek(monday, friday, showFeedback = false)
+
+        // Les 4 prochaines semaines d'EDT partent ensuite en 1 seul appel silencieux (zéro spinner).
+        bgEdtPrefetchJob?.cancel()
+        bgEdtPrefetchJob = viewModelScope.launch {
+            delay(650L)
+            prefetchUpcomingWeeksSilently(student.id, nextMondayDate, weeksCount = 4)
+        }
     }
 
     fun refreshNotes() {
@@ -652,7 +876,15 @@ class MainViewModel : ViewModel() {
                 repository.refreshHomeworkWithAutoReLogin(student.id)
             }.getOrNull()) {
                 is FetchHomeworkOutcome.Success -> {
-                    _uiState.update { it.copy(homeworkPayload = hwOutcome.payload, isLoadingHomework = false, homeworkError = null) }
+                    recordHomeworkSnapshot(student.id, hwOutcome.payload, isDemo = false)
+                    _uiState.update {
+                        it.copy(
+                            homeworkPayload = hwOutcome.payload,
+                            seenHomeworkIds = seenHomeworkIds.toSet(),
+                            isLoadingHomework = false,
+                            homeworkError = null,
+                        )
+                    }
                     showHomeworkFeedback(SyncFeedback.Refreshed(currentTimeLabel()))
                 }
                 is FetchHomeworkOutcome.RequiresDoubleAuth -> {
@@ -751,21 +983,31 @@ class MainViewModel : ViewModel() {
             }
             return
         }
-        state.timetableByWeek[mondayIso]?.let { cached ->
+        val cached = state.timetableByWeek[mondayIso]
+        if (cached != null) {
             _uiState.update { it.copy(timetablePayload = cached) }
         }
         if (!inFlightTimetableWeeks.add(mondayIso)) return
+        val showSpinner = showFeedback || cached == null
+        if (showSpinner) spinnerTimetableWeeks.add(mondayIso)
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoadingTimetable = true, timetableError = null) }
+            if (showSpinner) {
+                _uiState.update { it.copy(isLoadingTimetable = true, timetableError = null) }
+            }
             try {
                 when (val outcome = runCatching {
                     repository.refreshTimetableWithAutoReLogin(student.id, mondayIso, fridayIso)
                 }.getOrNull()) {
                     is FetchTimetableOutcome.Success -> {
+                        val diffs = timetableSnapshotStore.recordAndDiff(student.id, mondayIso, outcome.payload)
+                        timetableDiffsByWeek[mondayIso] = diffs
                         _uiState.update {
+                            val updatedWeeks = it.timetableByWeek + (mondayIso to outcome.payload)
                             it.copy(
                                 timetablePayload = outcome.payload,
-                                timetableByWeek = it.timetableByWeek + (mondayIso to outcome.payload),
+                                timetableByWeek = updatedWeeks,
+                                upcomingTimetableChanges = recomputeUpcomingChanges(updatedWeeks),
+                                unseenEdtChangeKeys = computeUnseenEdtKeys(updatedWeeks),
                                 timetableError = null,
                             )
                         }
@@ -775,29 +1017,90 @@ class MainViewModel : ViewModel() {
                         _uiState.update { it.copy(activeChallenge = outcome.challenge) }
                     }
                     is FetchTimetableOutcome.Failure -> {
-                        _uiState.update { it.copy(timetableError = outcome.message) }
+                        if (showSpinner) _uiState.update { it.copy(timetableError = outcome.message) }
                         if (showFeedback) showTimetableFeedback(SyncFeedback.RefreshFailed)
                     }
                     null -> {
-                        _uiState.update { it.copy(timetableError = "Connexion impossible") }
+                        if (showSpinner) _uiState.update { it.copy(timetableError = "Connexion impossible") }
                         if (showFeedback) showTimetableFeedback(SyncFeedback.RefreshFailed)
                     }
                 }
             } finally {
                 inFlightTimetableWeeks.remove(mondayIso)
-                _uiState.update { it.copy(isLoadingTimetable = inFlightTimetableWeeks.isNotEmpty()) }
+                spinnerTimetableWeeks.remove(mondayIso)
+                _uiState.update { it.copy(isLoadingTimetable = spinnerTimetableWeeks.isNotEmpty()) }
             }
         }
     }
 
-    /** Précharge discrètement une semaine voisine (ex. dès jeudi pour Ven -> Lun instantané). */
-    fun prefetchTimetableWeek(mondayIso: String, fridayIso: String) {
+    /**
+     * Précharge silencieusement les N prochaines semaines d'EDT en **1 seul appel réseau**
+     * (zéro spinner affiché à l'utilisateur) et met à jour les snapshots / badges non vus.
+     */
+    private suspend fun prefetchUpcomingWeeksSilently(
+        studentId: Long,
+        startMondayDate: LocalDate,
+        weeksCount: Int = 4,
+    ) {
         val state = _uiState.value
-        if (state.timetableByWeek.containsKey(mondayIso)) return
+        if (state.isDemoMode || state.selectedStudent?.id != studentId) return
+        val rangeStart = startMondayDate.format(isoFormatter)
+        val rangeEnd = startMondayDate.plusWeeks((weeksCount - 1).toLong()).plusDays(4).format(isoFormatter)
+        val outcome = runCatching {
+            repository.refreshTimetableWithAutoReLogin(studentId, rangeStart, rangeEnd)
+        }.getOrNull()
+        if (outcome !is FetchTimetableOutcome.Success) return
+        if (_uiState.value.selectedStudent?.id != studentId) return
+
+        val slotsByMonday = outcome.payload.slots.groupBy { slot ->
+            runCatching {
+                LocalDate.parse(slot.startDate.take(10))
+                    .with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+                    .format(isoFormatter)
+            }.getOrNull() ?: rangeStart
+        }
+
+        val addedWeeks = mutableMapOf<String, TimetablePayload>()
+        for (i in 0 until weeksCount) {
+            val mon = startMondayDate.plusWeeks(i.toLong())
+            val monIso = mon.format(isoFormatter)
+            val friIso = mon.plusDays(4).format(isoFormatter)
+            val wkPayload = TimetablePayload(
+                dateDebut = monIso,
+                dateFin = friIso,
+                slots = slotsByMonday[monIso].orEmpty().sortedBy { it.startDate },
+            )
+            val diffs = timetableSnapshotStore.recordAndDiff(studentId, monIso, wkPayload)
+            timetableDiffsByWeek[monIso] = diffs
+            addedWeeks[monIso] = wkPayload
+        }
+
+        _uiState.update {
+            val updatedWeeks = it.timetableByWeek + addedWeeks
+            it.copy(
+                timetableByWeek = updatedWeeks,
+                upcomingTimetableChanges = recomputeUpcomingChanges(updatedWeeks),
+                unseenEdtChangeKeys = computeUnseenEdtKeys(updatedWeeks),
+            )
+        }
+    }
+
+    /** Précharge discrètement une semaine voisine (ex. dès jeudi pour Ven -> Lun instantané et détection des changements). */
+    fun prefetchTimetableWeek(mondayIso: String, fridayIso: String, forceRefresh: Boolean = false) {
+        val state = _uiState.value
+        if (!forceRefresh && state.timetableByWeek.containsKey(mondayIso)) return
         val student = state.selectedStudent ?: return
         if (state.isDemoMode) {
+            if (state.timetableByWeek.containsKey(mondayIso)) return
             val demo = repository.loadDemoTimetable(mondayIso, fridayIso)
-            _uiState.update { it.copy(timetableByWeek = it.timetableByWeek + (mondayIso to demo)) }
+            _uiState.update {
+                val updatedWeeks = it.timetableByWeek + (mondayIso to demo)
+                it.copy(
+                    timetableByWeek = updatedWeeks,
+                    upcomingTimetableChanges = recomputeUpcomingChanges(updatedWeeks, emptyMap()),
+                    unseenEdtChangeKeys = computeUnseenEdtKeys(updatedWeeks, emptyMap()),
+                )
+            }
             return
         }
         if (!inFlightTimetableWeeks.add(mondayIso)) return
@@ -807,7 +1110,16 @@ class MainViewModel : ViewModel() {
                     repository.refreshTimetableWithAutoReLogin(student.id, mondayIso, fridayIso)
                 }.getOrNull()
                 if (outcome is FetchTimetableOutcome.Success) {
-                    _uiState.update { it.copy(timetableByWeek = it.timetableByWeek + (mondayIso to outcome.payload)) }
+                    val diffs = timetableSnapshotStore.recordAndDiff(student.id, mondayIso, outcome.payload)
+                    timetableDiffsByWeek[mondayIso] = diffs
+                    _uiState.update {
+                        val updatedWeeks = it.timetableByWeek + (mondayIso to outcome.payload)
+                        it.copy(
+                            timetableByWeek = updatedWeeks,
+                            upcomingTimetableChanges = recomputeUpcomingChanges(updatedWeeks),
+                            unseenEdtChangeKeys = computeUnseenEdtKeys(updatedWeeks),
+                        )
+                    }
                 }
             } finally {
                 inFlightTimetableWeeks.remove(mondayIso)
@@ -822,10 +1134,17 @@ class MainViewModel : ViewModel() {
 
     fun toggleHomeworkDone(entry: HomeworkEntry) {
         val nextDone = !isHomeworkDone(entry)
-        _uiState.update {
-            it.copy(localDoneOverrides = it.localDoneOverrides + (entry.id to nextDone))
+        val student = _uiState.value.selectedStudent
+        if (student != null && seenHomeworkIds.add(entry.id) && !_uiState.value.isDemoMode) {
+            saveStringSet(seenHwPrefKey(student.id), seenHomeworkIds)
         }
-        val student = _uiState.value.selectedStudent ?: return
+        _uiState.update {
+            it.copy(
+                localDoneOverrides = it.localDoneOverrides + (entry.id to nextDone),
+                seenHomeworkIds = seenHomeworkIds.toSet(),
+            )
+        }
+        if (student == null) return
         val homeworkId = entry.homeworkId
         if (_uiState.value.isDemoMode || homeworkId == null) {
             showHomeworkFeedback(SyncFeedback.SavedLocalOnly)
@@ -1008,6 +1327,15 @@ class MainViewModel : ViewModel() {
         _uiState.value.homeworkPayload?.days.orEmpty()
             .flatMap { it.entries }
             .count { it.hasHomework && !isHomeworkDone(it) }
+
+    fun unseenHomeworkCount(): Int {
+        val state = _uiState.value
+        return state.homeworkPayload?.days.orEmpty()
+            .flatMap { it.entries }
+            .count { it.hasHomework && it.id !in state.seenHomeworkIds }
+    }
+
+    fun unseenEdtChangesCount(): Int = _uiState.value.unseenEdtChangeKeys.size
 
     fun unreadMessagesCount(): Int {
         val state = _uiState.value

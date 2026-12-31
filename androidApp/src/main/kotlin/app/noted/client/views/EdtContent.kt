@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -28,8 +29,10 @@ import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.EventBusy
 import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -55,6 +58,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -78,6 +82,7 @@ import java.text.Normalizer
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
 import java.time.temporal.WeekFields
 import java.util.Locale
@@ -121,8 +126,26 @@ fun EdtContent(
     val selectedMonday = baseMonday.plusWeeks(currentWeekIndex.toLong())
     var lastLoadedMonday by remember { mutableStateOf(todayMonday) }
 
+    // Navigation directe vers un jour précis (ex. clic depuis le widget « Changements d'EDT » de l'Accueil)
+    LaunchedEffect(state.pendingEdtDateIso) {
+        val targetIso = state.pendingEdtDateIso ?: return@LaunchedEffect
+        val targetDate = runCatching { LocalDate.parse(targetIso) }.getOrNull()
+        if (targetDate != null) {
+            val targetMonday = targetDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+            val weekOffset = ChronoUnit.WEEKS.between(baseMonday, targetMonday).toInt()
+            val dayOffset = (targetDate.dayOfWeek.value - 1).coerceIn(0, 4)
+            val targetPage = (weekOffset * 5 + dayOffset).coerceIn(0, EDT_TOTAL_DAYS - 1)
+            pagerState.scrollToPage(targetPage)
+        }
+        vm.consumePendingEdtDate()
+    }
+
     // Recharge la semaine au changement ET précharge discrètement les semaines voisines (Ven <-> Lun instantané !)
+    // Marque le jour affiché en file d'attente « vu » et valide les jours précédents au changement de jour.
     LaunchedEffect(selectedMonday, selectedDayIndex) {
+        val currentIso = selectedMonday.plusDays(selectedDayIndex.toLong()).toString()
+        vm.flushEdtDaySeen(excludeDateIso = currentIso)
+        vm.queueEdtDaySeen(currentIso)
         if (selectedMonday != lastLoadedMonday) {
             lastLoadedMonday = selectedMonday
             onLoadWeek(selectedMonday.toString(), selectedMonday.plusDays(4).toString())
@@ -238,7 +261,8 @@ fun EdtContent(
                 val selected = idx == selectedDayIndex
                 val isTodayCell = dayDate == today
                 val daySlots = allWeekSlots.filter { it.startDate.startsWith(iso) }
-                val hasChange = daySlots.any { it.isCancelled || it.isModified }
+                val hasChange = daySlots.any { it.isCancelled || it.isModified } || vm.isEdtDayHasUnseenChange(iso)
+                val hasUnseenChange = vm.isEdtDayHasUnseenChange(iso)
                 val hasEval = dayHasEvaluation(iso, state.homeworkPayload)
 
                 val dayLabelColor = when {
@@ -253,56 +277,85 @@ fun EdtContent(
                     selected -> if (p.accent.luminance() > 0.55f) Color(0xFF0A132A) else Color.White
                     else -> p.text
                 }
+                val evalIconColor = when {
+                    p.isHighlighter && selected -> HighlighterEvalInk
+                    selected -> Color(0xFFFECACA)
+                    else -> Color(0xFFDC2626)
+                }
+                val changeIconColor = when {
+                    p.isHighlighter && selected -> HighlighterEvalInk
+                    selected -> Color(0xFFFDE68A)
+                    else -> EdtOrange
+                }
 
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .then(
-                            if (p.isHighlighter) {
-                                Modifier.highlighterPillBackground(
-                                    color = p.accent,
-                                    isActive = selected,
-                                    isDark = p.isDark,
-                                    rotationDeg = if (selected) -1.1f else -0.6f,
-                                    underlineThickness = 2.8.dp,
-                                )
-                            } else {
-                                Modifier
-                                    .clip(RoundedCornerShape(11.dp))
-                                    .background(if (selected) p.accent else p.cardFill)
-                                    .border(
-                                        width = if (isTodayCell && !selected) 1.4.dp else 0.9.dp,
-                                        color = if (selected) p.accent else if (isTodayCell) p.accent.copy(alpha = 0.75f) else p.cardBorder,
-                                        shape = RoundedCornerShape(11.dp),
+                Box(modifier = Modifier.weight(1f)) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(
+                                if (p.isHighlighter) {
+                                    Modifier.highlighterPillBackground(
+                                        color = p.accent,
+                                        isActive = selected,
+                                        isDark = p.isDark,
+                                        rotationDeg = if (selected) -1.1f else -0.6f,
+                                        underlineThickness = 2.8.dp,
                                     )
-                            },
-                        )
-                        .clickable { scope.launch { pagerState.animateScrollToPage(currentWeekIndex * 5 + idx) } }
-                        .padding(vertical = 6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Text(name, style = themeId.uiStyle(size = 10.sp, weight = FontWeight.SemiBold, color = dayLabelColor))
-                    Text("${dayDate.dayOfMonth}", style = themeId.numberStyle(size = 13.5.sp, weight = FontWeight.Bold, color = numColor))
-                    Row(
-                        modifier = Modifier.height(5.dp),
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (hasEval) {
-                            Box(
-                                modifier = Modifier
-                                    .size(5.dp)
-                                    .clip(CircleShape)
-                                    .background(if (selected) (if (p.isHighlighter) HighlighterEvalInk else Color(0xFFFDE68A)) else EdtOrange),
+                                } else {
+                                    Modifier
+                                        .clip(RoundedCornerShape(11.dp))
+                                        .background(if (selected) p.accent else p.cardFill)
+                                        .border(
+                                            width = if (isTodayCell && !selected) 1.4.dp else 0.9.dp,
+                                            color = if (selected) p.accent else if (isTodayCell) p.accent.copy(alpha = 0.75f) else p.cardBorder,
+                                            shape = RoundedCornerShape(11.dp),
+                                        )
+                                },
                             )
+                            .clickable { scope.launch { pagerState.animateScrollToPage(currentWeekIndex * 5 + idx) } }
+                            .padding(vertical = 5.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(name, style = themeId.uiStyle(size = 10.sp, weight = FontWeight.SemiBold, color = dayLabelColor))
+                        Text("${dayDate.dayOfMonth}", style = themeId.numberStyle(size = 13.5.sp, weight = FontWeight.Bold, color = numColor))
+                        Row(
+                            modifier = Modifier.height(14.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (hasEval) {
+                                Icon(
+                                    imageVector = Icons.Rounded.School,
+                                    contentDescription = "Évaluation",
+                                    tint = evalIconColor,
+                                    modifier = Modifier.size(13.dp),
+                                )
+                            }
+                            if (hasChange) {
+                                Icon(
+                                    imageVector = Icons.Rounded.EventBusy,
+                                    contentDescription = "Changement d'EDT",
+                                    tint = changeIconColor,
+                                    modifier = Modifier.size(12.5.dp),
+                                )
+                            }
                         }
-                        if (hasChange) {
-                            Box(
-                                modifier = Modifier
-                                    .size(5.dp)
-                                    .clip(CircleShape)
-                                    .background(if (selected) (if (p.isHighlighter) HighlighterEvalInk else numColor) else p.accent),
+                    }
+
+                    if (hasUnseenChange) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .offset(x = 3.dp, y = (-5).dp)
+                                .clip(CircleShape)
+                                .background(EdtOrange)
+                                .padding(horizontal = 4.5.dp, vertical = 1.dp),
+                        ) {
+                            Text(
+                                text = "New",
+                                style = themeId.uiStyle(size = 8.sp, weight = FontWeight.Bold, color = Color.White),
+                                maxLines = 1,
                             )
                         }
                     }
@@ -593,10 +646,11 @@ private fun EdtCourseRow(
                     } else {
                         if (hasEval) {
                             EdtBadge(
-                                text = "! Éval.",
+                                text = "Éval.",
                                 bg = if (p.isHighlighter) HighlighterEvalYellow.copy(alpha = 0.95f) else p.accent.copy(alpha = if (p.isDark) 0.25f else 0.13f),
                                 fg = if (p.isHighlighter) HighlighterEvalInk else p.accent,
                                 border = if (p.isHighlighter) null else p.accent.copy(alpha = 0.45f),
+                                icon = Icons.Rounded.School,
                                 themeId = themeId,
                             )
                         } else if (hasHomework) {
@@ -655,12 +709,12 @@ private fun EdtBadge(
     fg: Color,
     themeId: NotEdThemeId,
     border: Color? = null,
+    icon: ImageVector? = null,
 ) {
     val p = themeId.palette(isSystemInDarkTheme())
-    Text(
-        text = text,
-        style = themeId.uiStyle(size = 9.5.sp, weight = FontWeight.Bold, color = fg),
-        maxLines = 1,
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
         modifier = Modifier
             .then(
                 if (p.isHighlighter) {
@@ -673,7 +727,21 @@ private fun EdtBadge(
                 },
             )
             .padding(horizontal = if (p.isHighlighter) 6.5.dp else 5.5.dp, vertical = if (p.isHighlighter) 2.dp else 1.5.dp),
-    )
+    ) {
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = fg,
+                modifier = Modifier.size(10.5.dp),
+            )
+        }
+        Text(
+            text = text,
+            style = themeId.uiStyle(size = 9.5.sp, weight = FontWeight.Bold, color = fg),
+            maxLines = 1,
+        )
+    }
 }
 
 @Composable

@@ -9,11 +9,21 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.view.WindowCompat
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -24,9 +34,11 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material3.Badge
@@ -39,6 +51,7 @@ import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
@@ -66,6 +79,7 @@ import app.noted.client.components.SyncToastPill
 import app.noted.client.theme.NotEdTheme
 import app.noted.client.theme.ThemeBackground
 import app.noted.client.views.AccueilDashboardContent
+import app.noted.client.views.CompactGradeSheetRow
 import app.noted.client.views.DevoirsScreenContent
 import app.noted.client.views.DoubleAuthSheet
 import app.noted.client.views.EdtContent
@@ -77,6 +91,7 @@ import app.noted.client.views.NotesScreenContent
 import app.noted.client.views.SettingsSheet
 import app.noted.client.views.SimulatorSheet
 import app.noted.shared.domain.calculator.AverageCalculator
+import app.noted.shared.model.ComputedGrade
 import androidx.compose.foundation.isSystemInDarkTheme
 import kotlinx.coroutines.launch
 
@@ -135,17 +150,16 @@ private fun AuthenticatedRootShell(state: MainUiState, vm: MainViewModel) {
     val scope = rememberCoroutineScope()
     val themeId = state.activeTheme
     val p = themeId.palette(isSystemInDarkTheme())
-    val pendingHw = vm.pendingHomeworkCount()
+    val unseenHw = vm.unseenHomeworkCount()
+    val unseenEdt = vm.unseenEdtChangesCount()
     val unreadMsg = vm.unreadMessagesCount()
 
-    var accueilMode by remember { mutableStateOf("dashboard") }
     var devoirsMode by remember { mutableStateOf("homework") }
     var selectedNotesSubjectCode by remember { mutableStateOf<String?>(null) }
     var isSimulatorOpen by remember { mutableStateOf(false) }
+    var zoomedGrade by remember { mutableStateOf<ComputedGrade?>(null) }
+    var lastZoomedGrade by remember { mutableStateOf<ComputedGrade?>(null) }
 
-    val homeModeOptions = remember {
-        listOf(SegmentOption("dashboard", "Accueil"), SegmentOption("edt", "EDT"))
-    }
     val devoirsModeOptions = remember {
         listOf(SegmentOption("content", "Contenu"), SegmentOption("homework", "Devoirs"))
     }
@@ -193,18 +207,26 @@ private fun AuthenticatedRootShell(state: MainUiState, vm: MainViewModel) {
     val isInPhoneNotesDetail = !isWideScreen && state.activeTab == AppTab.NOTES && selectedNotesSubjectCode != null
 
     // Navigation Retour classique Android :
+    // - Zoom évaluation ouvert (Accueil ou Notes) : referme le zoom.
     // - Détail Notes ouvert (téléphone) : géré en priorité par NotesScreenContent (retour à la liste Notes).
-    // - Sous-mode EDT sur l'Accueil : retour au tableau de bord Accueil.
-    // - Onglets secondaires (Devoirs, Messages, Notes) : retour à l'Accueil.
+    // - Onglets secondaires (Devoirs, EDT, Messages, Notes) : retour à l'Accueil.
     // - Tableau de bord Accueil : fermeture / mise en arrière-plan native de l'app.
-    BackHandler(enabled = state.activeTab == AppTab.HOME && accueilMode == "edt") {
-        accueilMode = "dashboard"
+    BackHandler(enabled = zoomedGrade != null) {
+        zoomedGrade = null
     }
-    BackHandler(enabled = state.activeTab != AppTab.HOME && !isInPhoneNotesDetail) {
+    BackHandler(enabled = state.activeTab != AppTab.HOME && !isInPhoneNotesDetail && zoomedGrade == null) {
         vm.selectTab(AppTab.HOME)
     }
 
     val hazeState = rememberHazeState()
+    val activeFeedback = when (state.activeTab) {
+        AppTab.HOME -> state.homeworkSyncFeedback ?: state.notesSyncFeedback ?: state.messagesSyncFeedback
+        AppTab.HOMEWORK -> state.homeworkSyncFeedback
+        AppTab.EDT -> state.timetableSyncFeedback
+        AppTab.MESSAGES -> state.messagesSyncFeedback
+        AppTab.NOTES -> state.notesSyncFeedback
+    }
+    val hasInlineSyncHeader = state.activeTab == AppTab.HOME || state.activeTab == AppTab.EDT
     val glassStyle = remember(isDark) {
         HazeStyle(
             backgroundColor = if (isDark) Color(0xFF141418) else Color(0xFFFFFFFF),
@@ -236,20 +258,20 @@ private fun AuthenticatedRootShell(state: MainUiState, vm: MainViewModel) {
                             students = state.students,
                             selectedStudent = state.selectedStudent,
                             options = when (state.activeTab) {
-                                AppTab.HOME -> homeModeOptions
+                                AppTab.HOME, AppTab.EDT -> emptyList()
                                 AppTab.HOMEWORK -> devoirsModeOptions
                                 AppTab.NOTES -> periodOptions
                                 AppTab.MESSAGES -> messageFolderOptions
                             },
                             selectedOptionId = when (state.activeTab) {
-                                AppTab.HOME -> accueilMode
+                                AppTab.HOME, AppTab.EDT -> null
                                 AppTab.HOMEWORK -> devoirsMode
                                 AppTab.NOTES -> state.selectedPeriodCode
                                 AppTab.MESSAGES -> state.selectedMessageFolderType
                             },
                             onSelectOption = { id ->
                                 when (state.activeTab) {
-                                    AppTab.HOME -> accueilMode = id
+                                    AppTab.HOME, AppTab.EDT -> Unit
                                     AppTab.HOMEWORK -> devoirsMode = id
                                     AppTab.NOTES -> vm.selectPeriod(id)
                                     AppTab.MESSAGES -> vm.selectMessageFolder(id, 0L)
@@ -261,6 +283,7 @@ private fun AuthenticatedRootShell(state: MainUiState, vm: MainViewModel) {
                             customCenterContent = if (state.activeTab == AppTab.MESSAGES) {
                                 { mod -> MessageFolderHeaderButton(state = state, vm = vm, themeId = themeId, modifier = mod) }
                             } else null,
+                            inlineSyncFeedback = if (hasInlineSyncHeader) activeFeedback else null,
                         )
                     }
                 },
@@ -271,43 +294,37 @@ private fun AuthenticatedRootShell(state: MainUiState, vm: MainViewModel) {
                         .padding(top = innerPadding.calculateTopPadding()),
                 ) {
                     when (state.activeTab) {
-                        AppTab.HOME -> {
-                            if (accueilMode == "edt") {
-                                EdtContent(
-                                    state = state,
-                                    vm = vm,
-                                    onLoadWeek = { mon, fri -> vm.loadTimetableWeek(mon, fri, showFeedback = false) },
-                                    onRefreshWeek = { mon, fri -> vm.loadTimetableWeek(mon, fri, showFeedback = true) },
-                                )
-                            } else {
-                                AccueilDashboardContent(
-                                    state = state,
-                                    vm = vm,
-                                    onOpenSubjectInNotes = { code ->
-                                        state.currentPeriodCodeForHome?.let { vm.selectPeriod(it) }
-                                        selectedNotesSubjectCode = code
-                                        vm.selectTab(AppTab.NOTES)
-                                    },
-                                    onOpenNotesOverview = {
-                                        state.currentPeriodCodeForHome?.let { vm.selectPeriod(it) }
-                                        selectedNotesSubjectCode = null
-                                        vm.selectTab(AppTab.NOTES)
-                                    },
-                                    onOpenAllNotesAnnual = {
-                                        vm.selectPeriod(AverageCalculator.ANNUAL_PERIOD_CODE)
-                                        selectedNotesSubjectCode = NOTES_GENERAL_DETAIL_KEY
-                                        vm.selectTab(AppTab.NOTES)
-                                    },
-                                    onOpenSimulator = { isSimulatorOpen = true },
-                                    onOpenAttachment = openAttachment,
-                                )
-                            }
-                        }
+                        AppTab.HOME -> AccueilDashboardContent(
+                            state = state,
+                            vm = vm,
+                            onOpenNotesOverview = {
+                                state.currentPeriodCodeForHome?.let { vm.selectPeriod(it) }
+                                selectedNotesSubjectCode = null
+                                vm.selectTab(AppTab.NOTES)
+                            },
+                            onOpenAllNotesAnnual = {
+                                vm.selectPeriod(AverageCalculator.ANNUAL_PERIOD_CODE)
+                                selectedNotesSubjectCode = NOTES_GENERAL_DETAIL_KEY
+                                vm.selectTab(AppTab.NOTES)
+                            },
+                            onOpenSimulator = { isSimulatorOpen = true },
+                            onZoomGrade = { grade ->
+                                lastZoomedGrade = grade
+                                zoomedGrade = grade
+                            },
+                            onOpenAttachment = openAttachment,
+                        )
                         AppTab.HOMEWORK -> DevoirsScreenContent(
                             state = state,
                             vm = vm,
                             mode = devoirsMode,
                             onOpenDocument = openAttachment,
+                        )
+                        AppTab.EDT -> EdtContent(
+                            state = state,
+                            vm = vm,
+                            onLoadWeek = { mon, fri -> vm.loadTimetableWeek(mon, fri, showFeedback = false) },
+                            onRefreshWeek = { mon, fri -> vm.loadTimetableWeek(mon, fri, showFeedback = true) },
                         )
                         AppTab.NOTES -> NotesScreenContent(
                             state = state,
@@ -315,6 +332,10 @@ private fun AuthenticatedRootShell(state: MainUiState, vm: MainViewModel) {
                             selectedDetailKey = selectedNotesSubjectCode,
                             onSelectDetailKey = { selectedNotesSubjectCode = it },
                             isWideScreen = isWideScreen,
+                            onZoomGrade = { grade ->
+                                lastZoomedGrade = grade
+                                zoomedGrade = grade
+                            },
                         )
                         AppTab.MESSAGES -> MessagesScreenContent(
                             state = state,
@@ -326,18 +347,18 @@ private fun AuthenticatedRootShell(state: MainUiState, vm: MainViewModel) {
             }
         }
 
-        // Capsule flottante en vrai verre dépoli (masquée dans le détail Notes téléphone pour libérer la zone du pouce)
+        // Capsule flottante en vrai verre dépoli (toujours visible, y compris dans le détail Notes)
         val glassBorder = if (isDark) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.72f)
         val glassFg = if (isDark) Color.White else Color(0xFF111827)
         val glassMuted = if (isDark) Color.White.copy(alpha = 0.65f) else Color(0xFF4B5563)
         val glassIndicator = if (isDark) Color.White.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.08f)
 
-        if (!isInPhoneNotesDetail) Box(
+        Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 10.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             contentAlignment = Alignment.Center,
         ) {
             Row(
@@ -348,7 +369,7 @@ private fun AuthenticatedRootShell(state: MainUiState, vm: MainViewModel) {
                     .clip(CircleShape)
                     .hazeEffect(state = hazeState, style = glassStyle)
                     .border(BorderStroke(0.9.dp, glassBorder), CircleShape)
-                    .padding(horizontal = 8.dp),
+                    .padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 AppTab.entries.forEach { tab ->
@@ -356,11 +377,13 @@ private fun AuthenticatedRootShell(state: MainUiState, vm: MainViewModel) {
                     val icon = when (tab) {
                         AppTab.HOME -> Icons.Rounded.GridView
                         AppTab.HOMEWORK -> Icons.AutoMirrored.Rounded.MenuBook
-                        AppTab.NOTES -> Icons.Rounded.BarChart
+                        AppTab.EDT -> Icons.Rounded.CalendarMonth
                         AppTab.MESSAGES -> Icons.Rounded.Email
+                        AppTab.NOTES -> Icons.Rounded.BarChart
                     }
                     val badgeCount = when (tab) {
-                        AppTab.HOMEWORK -> pendingHw
+                        AppTab.HOMEWORK -> unseenHw
+                        AppTab.EDT -> unseenEdt
                         AppTab.MESSAGES -> unreadMsg
                         else -> 0
                     }
@@ -386,8 +409,11 @@ private fun AuthenticatedRootShell(state: MainUiState, vm: MainViewModel) {
                         label = {
                             Text(
                                 text = tab.label,
+                                fontSize = 10.5.sp,
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                 maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         },
                     )
@@ -395,25 +421,83 @@ private fun AuthenticatedRootShell(state: MainUiState, vm: MainViewModel) {
             }
         }
 
-        // Pilule flottante de retour de synchronisation (exactement comme iOS)
-        val activeFeedback = when (state.activeTab) {
-            AppTab.HOME -> if (accueilMode == "edt") {
-                state.timetableSyncFeedback
-            } else {
-                state.homeworkSyncFeedback ?: state.notesSyncFeedback ?: state.messagesSyncFeedback
+        // Pilule flottante de retour de synchronisation (uniquement sur les onglets dont la barre du haut est déjà occupée)
+        if (!hasInlineSyncHeader) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = 60.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                SyncToastPill(feedback = activeFeedback, themeId = themeId)
             }
-            AppTab.HOMEWORK -> state.homeworkSyncFeedback
-            AppTab.MESSAGES -> state.messagesSyncFeedback
-            AppTab.NOTES -> state.notesSyncFeedback
         }
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .statusBarsPadding()
-                .padding(top = 60.dp),
-            contentAlignment = Alignment.Center,
+
+        // Fenêtre zoomée centrée avec flou temps réel derrière (détail d'une évaluation depuis l'Accueil)
+        val zoomBlurStyle = remember(isDark) {
+            HazeStyle(
+                backgroundColor = if (isDark) Color(0xFF0E0E12) else Color(0xFFF4F4F7),
+                tints = listOf(
+                    HazeTint(
+                        color = if (isDark) Color.Black.copy(alpha = 0.42f) else Color.Black.copy(alpha = 0.16f),
+                    ),
+                ),
+                blurRadius = 22.dp,
+                noiseFactor = 0.02f,
+            )
+        }
+        AnimatedVisibility(
+            visible = zoomedGrade != null,
+            enter = fadeIn(animationSpec = tween(160)),
+            exit = fadeOut(animationSpec = tween(140)),
+            modifier = Modifier.fillMaxSize(),
         ) {
-            SyncToastPill(feedback = activeFeedback, themeId = themeId)
+            val displayedGrade = zoomedGrade ?: lastZoomedGrade
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .hazeEffect(state = hazeState, style = zoomBlurStyle)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { zoomedGrade = null },
+                    )
+                    .padding(horizontal = 16.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (displayedGrade != null) {
+                    val gColor = vm.subjectColor(displayedGrade.subjectCode, displayedGrade.subjectName).color
+                    val gIcon = vm.subjectIcon(displayedGrade.subjectCode, displayedGrade.subjectName)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .animateEnterExit(
+                                enter = scaleIn(
+                                    initialScale = 0.88f,
+                                    animationSpec = tween(190, easing = FastOutSlowInEasing),
+                                ) + fadeIn(animationSpec = tween(160)),
+                                exit = scaleOut(
+                                    targetScale = 0.90f,
+                                    animationSpec = tween(140, easing = FastOutSlowInEasing),
+                                ) + fadeOut(animationSpec = tween(130)),
+                            )
+                            .shadow(elevation = 20.dp, shape = RoundedCornerShape(16.dp), clip = false)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(p.solidCardFill)
+                            .border(BorderStroke(1.dp, gColor.copy(alpha = 0.40f)), RoundedCornerShape(16.dp)),
+                    ) {
+                        CompactGradeSheetRow(
+                            grade = displayedGrade,
+                            themeId = themeId,
+                            subjectIcon = gIcon,
+                            subjectColor = gColor,
+                            isSelected = true,
+                            onClick = { zoomedGrade = null },
+                        )
+                    }
+                }
+            }
         }
 
         if (isSimulatorOpen) {

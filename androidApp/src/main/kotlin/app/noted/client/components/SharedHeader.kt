@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -76,6 +77,7 @@ fun SharedHeader(
     onLogout: () -> Unit,
     modifier: Modifier = Modifier,
     customCenterContent: (@Composable (Modifier) -> Unit)? = null,
+    inlineSyncFeedback: SyncFeedback? = null,
 ) {
     val hasCenter = customCenterContent != null || options.isNotEmpty()
     BoxWithConstraints(
@@ -100,6 +102,12 @@ fun SharedHeader(
                                 modifier = Modifier.widthIn(max = 320.dp),
                             )
                         }
+                    } else {
+                        SyncToastPill(
+                            feedback = inlineSyncFeedback,
+                            themeId = themeId,
+                            compact = true,
+                        )
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -151,9 +159,19 @@ fun SharedHeader(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     NotEdLogo(themeId = themeId, size = 22.sp)
-                    Spacer(modifier = Modifier.weight(1f))
+                    Box(
+                        modifier = Modifier.weight(1f),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        SyncToastPill(
+                            feedback = inlineSyncFeedback,
+                            themeId = themeId,
+                            compact = true,
+                        )
+                    }
                     StudentMenuChip(
                         themeId = themeId,
                         students = students,
@@ -177,6 +195,7 @@ fun NotEdSegmentedBar(
     selectedId: String?,
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
+    labelSize: TextUnit = 12.5.sp,
 ) {
     val p = themeId.palette(isSystemInDarkTheme())
     SingleChoiceSegmentedButtonRow(modifier = modifier.height(36.dp)) {
@@ -199,7 +218,7 @@ fun NotEdSegmentedBar(
                     Text(
                         text = option.label,
                         style = themeId.uiStyle(
-                            size = 12.5.sp,
+                            size = labelSize,
                             weight = if (selected) FontWeight.Bold else FontWeight.Medium,
                         ),
                         maxLines = 1,

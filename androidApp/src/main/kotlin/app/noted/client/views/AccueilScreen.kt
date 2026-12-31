@@ -1,15 +1,10 @@
 package app.noted.client.views
 
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.animateScrollBy
-import androidx.compose.foundation.gestures.snapping.SnapPosition
-import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,9 +20,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -35,10 +27,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material3.ButtonDefaults
@@ -51,13 +41,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -67,7 +54,6 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
@@ -76,8 +62,6 @@ import androidx.compose.ui.unit.sp
 import app.noted.client.MainUiState
 import app.noted.client.MainViewModel
 import app.noted.client.components.CompactWeatherGradeBar
-import app.noted.client.components.EvolutionChart
-import app.noted.client.components.EvolutionGradeDot
 import app.noted.client.components.WidgetRefreshOverlay
 import app.noted.client.theme.HighlighterEvalInk
 import app.noted.client.theme.HighlighterEvalYellow
@@ -85,20 +69,13 @@ import app.noted.client.theme.NotEdCard
 import app.noted.client.theme.NotEdPillSurface
 import app.noted.client.theme.NotEdThemeId
 import app.noted.client.theme.NumberFormatters
-import app.noted.client.theme.SubjectIconCatalog
 import app.noted.client.theme.SubjectPillDisplayMode
 import app.noted.shared.domain.EvaluationKeywordDetector
 import app.noted.shared.domain.calculator.AverageCalculator
 import app.noted.shared.model.ComputedGrade
-import app.noted.shared.model.EvolutionPoint
 import app.noted.shared.model.HomeworkEntry
 import app.noted.shared.model.MailMessage
 import app.noted.shared.model.PeriodSummary
-import kotlin.math.abs
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -112,28 +89,26 @@ private sealed interface HomeworkBucket {
 }
 
 /**
- * Portage fidèle de `AccueilView.swift` :
- * - Widget Devoirs restants (Variante E1 : encart héros gauche + 4 jours + pointillés + cercle Suite)
- * - Widget Moyenne et notes (`MOY-GEN` via `CompactWeatherGradeBar(isHero = true)` + 3 dernières notes)
+ * Tableau de bord Accueil (UX v3) :
+ * - Widget Devoirs restants (Variante E1 : encart héros gauche + 4 jours + pointillés + cercle suite)
  * - Widget Messages (3 derniers messages compacts)
- * - Overlays natifs au clic (détail d'un jour de devoirs, radar + toutes les matières, message)
+ * - Widget Moyenne et notes (`MOY-GEN` + séparation `Dernières notes` avec `± Et si…` + 3 dernières notes + `⤢ Voir plus…` en bas à droite)
+ * - Au clic sur une note : overlay zoomé centré avec flou temps réel derrière (géré au niveau racine)
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AccueilDashboardContent(
     state: MainUiState,
     vm: MainViewModel,
-    onOpenSubjectInNotes: (String) -> Unit,
     onOpenNotesOverview: () -> Unit,
     onOpenAllNotesAnnual: () -> Unit,
     onOpenSimulator: () -> Unit,
+    onZoomGrade: (ComputedGrade) -> Unit,
     onOpenAttachment: (fileId: Long, fileType: String, fileName: String) -> Unit = { _, _, _ -> },
 ) {
     val themeId = state.activeTheme
-    val p = themeId.palette(isSystemInDarkTheme())
     var expandedBucket by remember { mutableStateOf<HomeworkBucket?>(null) }
     var openedMessage by remember { mutableStateOf<MailMessage?>(null) }
-    var openedGrade by remember { mutableStateOf<ComputedGrade?>(null) }
 
     val upcomingDays = remember(state.homeworkPayload) {
         state.homeworkPayload?.days.orEmpty()
@@ -146,19 +121,17 @@ fun AccueilDashboardContent(
 
     // L'accueil reste toujours figé sur la période en cours (indépendant du sélecteur de Notes).
     val summary = state.homePeriodSummary
-    val recentMessages = state.messagesPayload?.messages.orEmpty().take(2)
+    val recentMessages = state.messagesPayload?.messages.orEmpty().take(3)
     val doneOverrides = state.localDoneOverrides
     val isRefreshingHome = state.isLoadingHomework || state.isLoadingMessages || state.isLoadingNotes
     val cardCorner = themeId.palette(isSystemInDarkTheme()).cornerRadius
 
-    // Mise en page fixe sans scroll de page + pull-to-refresh natif + spinners par widget (exactement comme iOS).
+    // Pull-to-refresh natif progressif en haut + spinners par widget (comme sur les autres onglets).
     val pullState = androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
     PullToRefreshBox(
         isRefreshing = isRefreshingHome,
         onRefresh = vm::refreshAll,
         state = pullState,
-        // Sur l'Accueil, chaque widget affiche déjà son propre overlay spinner (pas de double spinner).
-        indicator = {},
         modifier = Modifier.fillMaxSize(),
     ) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -192,10 +165,11 @@ fun AccueilDashboardContent(
                     )
                 }
 
-                // 2. Widget Messages (2 derniers messages compacts)
+                // 2. Widget Messages (3 derniers messages compacts)
                 Box(modifier = Modifier.fillMaxWidth()) {
                     MessagesWidget(
                         messages = recentMessages,
+                        locallyReadIds = state.locallyReadMessageIds,
                         vm = vm,
                         themeId = themeId,
                         onTapMessage = { openedMessage = it },
@@ -211,7 +185,7 @@ fun AccueilDashboardContent(
                     )
                 }
 
-                // 3. Widget Moyenne et notes (occupe tout l'espace restant jusqu'au menu principal)
+                // 3. Widget Moyenne et notes (occupe tout l'espace libre sans jamais tronquer une progressbar)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -220,13 +194,12 @@ fun AccueilDashboardContent(
                     SummaryAndGradesWidget(
                         summary = summary,
                         showNonSignificant = state.showNonSignificant,
-                        subjectColorOverrides = state.subjectColorOverrides,
                         vm = vm,
                         themeId = themeId,
                         onExpandSummary = onOpenNotesOverview,
                         onOpenAllNotesAnnual = onOpenAllNotesAnnual,
                         onOpenSimulator = onOpenSimulator,
-                        onTapGrade = { openedGrade = it },
+                        onTapGrade = onZoomGrade,
                         modifier = Modifier.fillMaxSize(),
                     )
                     WidgetRefreshOverlay(
@@ -265,19 +238,6 @@ fun AccueilDashboardContent(
             onDismiss = { openedMessage = null },
         )
     }
-
-    openedGrade?.let { grade ->
-        val subject = summary?.subjects?.firstOrNull {
-            it.code == grade.subjectCode || (grade.subjectCode.isBlank() && it.name == grade.subjectName)
-        }
-        GradeQuickDetailSheet(
-            grade = grade,
-            subject = subject,
-            vm = vm,
-            themeId = themeId,
-            onDismiss = { openedGrade = null },
-        )
-    }
 }
 
 @Composable
@@ -294,7 +254,7 @@ private fun HomeworkTimelineWidget(
     val futureEntries = upcomingDays.drop(5).flatMap { it.second }
 
     NotEdCard(themeId = themeId, modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -537,13 +497,16 @@ private fun FutureInlineCircleColumn(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         // 24.5 dp + rayon cercle 16 dp = 40.5 dp : alignement exact avec la ligne des pointillés !
+        // Le badge d'évaluation est placé au-dessus du cercle (comme sur les autres jours), sans le libellé « Suite ».
         Box(
             modifier = Modifier
                 .height(24.5.dp)
                 .padding(start = dashWidth, bottom = 3.dp),
             contentAlignment = Alignment.BottomCenter,
         ) {
-            Text("Suite", style = themeId.uiStyle(size = 9.5.sp, weight = FontWeight.SemiBold, color = p.muted))
+            if (evalCount > 0) {
+                EvalTinyBadge(evalCount = evalCount, themeId = themeId, solid = false)
+            }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Canvas(
@@ -586,12 +549,6 @@ private fun FutureInlineCircleColumn(
                     themeId = themeId,
                     isDone = isDone,
                 )
-            }
-        }
-        if (evalCount > 0) {
-            Spacer(modifier = Modifier.height(4.dp))
-            Box(modifier = Modifier.padding(start = dashWidth)) {
-                EvalTinyBadge(evalCount = evalCount, themeId = themeId, solid = false)
             }
         }
     }
@@ -676,7 +633,6 @@ private fun EvalTinyBadge(evalCount: Int, themeId: NotEdThemeId, solid: Boolean)
 private fun SummaryAndGradesWidget(
     summary: PeriodSummary?,
     showNonSignificant: Boolean,
-    subjectColorOverrides: Map<String, String>,
     vm: MainViewModel,
     themeId: NotEdThemeId,
     onExpandSummary: () -> Unit,
@@ -692,96 +648,13 @@ private fun SummaryAndGradesWidget(
             .filter { showNonSignificant || !isHiddenNonCounted(it) }
             .sortedWith(compareByDescending<ComputedGrade> { it.date }.thenByDescending { it.id })
     }
-    val (evoPoints, gradeDots) = remember(summary, subjectColorOverrides) {
-        if (summary == null) {
-            emptyList<EvolutionPoint>() to emptyList<EvolutionGradeDot>()
-        } else {
-            buildGeneralGradeSeries(summary, vm)
-        }
-    }
-
-    val listState = rememberLazyListState()
-    val scope = rememberCoroutineScope()
-    var activeGradeId by remember(summary?.periodCode) { mutableStateOf(allGrades.firstOrNull()?.id) }
-    var suppressScrollSync by remember { mutableStateOf(false) }
-    var isScrubbingChart by remember { mutableStateOf(false) }
-    var scrollJob by remember { mutableStateOf<Job?>(null) }
-    var showChartHint by remember(summary?.periodCode) { mutableStateOf(true) }
-
-    fun jumpToGrade(index: Int, gradeId: String, instant: Boolean) {
-        if (index < 0 || index >= allGrades.size) return
-        scrollJob?.cancel()
-        scrollJob = scope.launch {
-            suppressScrollSync = true
-            try {
-                if (instant) {
-                    listState.scrollToItem(index, 0)
-                } else {
-                    val info = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
-                    if (info != null) {
-                        if (info.offset != 0) {
-                            listState.animateScrollBy(
-                                value = info.offset.toFloat(),
-                                animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing),
-                            )
-                        }
-                    } else {
-                        listState.scrollToItem(index, 0)
-                    }
-                }
-                activeGradeId = gradeId
-            } finally {
-                suppressScrollSync = false
-            }
-        }
-    }
-
-    LaunchedEffect(listState, allGrades) {
-        snapshotFlow {
-            val visible = listState.layoutInfo.visibleItemsInfo
-            if (visible.isEmpty()) return@snapshotFlow null
-            val first = visible.first()
-            val nearAnchor = abs(first.offset) <= 12
-            if (!listState.isScrollInProgress || nearAnchor) {
-                val targetIdx = if (first.size > 0 && -first.offset > first.size * 0.5f && visible.size > 1) {
-                    visible[1].index
-                } else {
-                    first.index
-                }
-                Triple(targetIdx, first.offset, !listState.isScrollInProgress)
-            } else {
-                null
-            }
-        }
-            .distinctUntilChanged()
-            .filter { it != null && !suppressScrollSync && !isScrubbingChart }
-            .collect { triple ->
-                val (targetIdx, offset, stopped) = triple!!
-                allGrades.getOrNull(targetIdx)?.let { g ->
-                    if (stopped && offset != 0) {
-                        suppressScrollSync = true
-                        try {
-                            listState.scrollToItem(targetIdx, 0)
-                        } finally {
-                            suppressScrollSync = false
-                        }
-                    }
-                    if (g.id != activeGradeId) activeGradeId = g.id
-                }
-            }
-    }
-
-    val activeGradeModel = remember(allGrades, activeGradeId) {
-        allGrades.firstOrNull { it.id == activeGradeId }
-    }
-    val activeHighlight = activeGradeModel?.let { vm.subjectColor(it.subjectCode, it.subjectName).color }
 
     NotEdCard(themeId = themeId, modifier = modifier) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -824,91 +697,37 @@ private fun SummaryAndGradesWidget(
                 Text("Aucune note sur cette période.", style = themeId.uiStyle(size = 13.sp, color = p.muted))
             }
 
-            // Titre `Évaluations (N)` à gauche + boutons `Voir plus…` (Année / MOY-GEN) et `± Et si…` à droite
+            // Séparation `Dernières notes` + trait pleine largeur
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    text = "Évaluations (${allGrades.size})",
-                    style = themeId.uiStyle(size = 12.sp, weight = FontWeight.Bold, color = p.muted),
+                    text = "Dernières notes",
+                    style = themeId.uiStyle(size = 11.5.sp, weight = FontWeight.Bold, color = p.muted),
                     maxLines = 1,
                 )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    FilledTonalButton(
-                        onClick = onOpenAllNotesAnnual,
-                        modifier = Modifier.height(30.dp),
-                        shape = CircleShape,
-                        contentPadding = PaddingValues(horizontal = 11.dp, vertical = 0.dp),
-                        colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = p.solidCardFill,
-                            contentColor = p.text,
-                        ),
-                        elevation = ButtonDefaults.filledTonalButtonElevation(
-                            defaultElevation = 2.dp,
-                            pressedElevation = 1.dp,
-                        ),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.OpenInFull,
-                            contentDescription = null,
-                            tint = p.text,
-                            modifier = Modifier.size(12.5.dp),
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "Voir plus…",
-                            style = themeId.uiStyle(size = 11.5.sp, weight = FontWeight.SemiBold, color = p.text),
-                            maxLines = 1,
-                        )
-                    }
-                    FilledTonalButton(
-                        onClick = onOpenSimulator,
-                        modifier = Modifier.height(30.dp),
-                        shape = CircleShape,
-                        contentPadding = PaddingValues(horizontal = 11.dp, vertical = 0.dp),
-                        colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = p.solidCardFill,
-                            contentColor = p.text,
-                        ),
-                        elevation = ButtonDefaults.filledTonalButtonElevation(
-                            defaultElevation = 2.dp,
-                            pressedElevation = 1.dp,
-                        ),
-                    ) {
-                        Text(
-                            text = "± Et si…",
-                            style = themeId.uiStyle(size = 11.5.sp, weight = FontWeight.SemiBold, color = p.text),
-                            maxLines = 1,
-                        )
-                    }
-                }
+                HorizontalDivider(
+                    color = p.cardBorder.copy(alpha = 0.75f),
+                    modifier = Modifier.weight(1f),
+                )
             }
 
-            // Exactement l'espace de 3 évaluations compactes (sans dépliage : date à gauche, chevron `>` à droite)
-            if (allGrades.isNotEmpty()) {
-                val snapBehavior = rememberSnapFlingBehavior(lazyListState = listState, snapPosition = SnapPosition.Start)
-                BoxWithConstraints(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(114.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .border(1.dp, p.cardBorder.copy(alpha = 0.55f), RoundedCornerShape(10.dp)),
-                ) {
-                    val dynamicTopInset = (maxHeight - 38.dp).coerceAtLeast(60.dp)
-                    LazyColumn(
-                        state = listState,
-                        reverseLayout = true,
-                        flingBehavior = snapBehavior,
-                        contentPadding = PaddingValues(top = dynamicTopInset),
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        itemsIndexed(allGrades, key = { _, g -> g.id }) { _, grade ->
-                            val isSelected = grade.id == activeGradeId
+            // Liste adaptative : affiche exactement le nombre de barres entières qui rentrent dans l'espace libre
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+            ) {
+                val rowH = 34.dp
+                val gapH = 4.dp
+                val fitCount = ((maxHeight + gapH) / (rowH + gapH)).toInt().coerceAtLeast(0)
+                val visibleGrades = allGrades.take(fitCount)
+
+                if (visibleGrades.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(gapH)) {
+                        visibleGrades.forEach { grade ->
                             val gColor = vm.subjectColor(grade.subjectCode, grade.subjectName).color
                             val gIcon = vm.subjectIcon(grade.subjectCode, grade.subjectName)
                             val showsNoBar = grade.isExcludedStatus || grade.valueOn20 == null
@@ -918,22 +737,18 @@ private fun SummaryAndGradesWidget(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(38.dp)
-                                    .background(if (isSelected) gColor.copy(alpha = if (p.isDark) 0.22f else 0.12f) else Color.Transparent)
-                                    .clickable {
-                                        activeGradeId = grade.id
-                                        onTapGrade(grade)
-                                    }
-                                    .padding(horizontal = 8.dp),
+                                    .height(rowH)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { onTapGrade(grade) },
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Text(
                                     text = NumberFormatters.shortDate(grade.date),
                                     style = themeId.uiStyle(
-                                        size = 11.sp,
-                                        weight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                        color = if (isSelected) p.text else p.muted,
+                                        size = 11.5.sp,
+                                        weight = FontWeight.Medium,
+                                        color = p.muted,
                                     ),
                                     modifier = Modifier.width(42.dp),
                                     maxLines = 1,
@@ -941,7 +756,7 @@ private fun SummaryAndGradesWidget(
 
                                 if (showsNoBar) {
                                     Row(
-                                        modifier = Modifier.weight(1f),
+                                        modifier = Modifier.weight(1f).height(26.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
@@ -992,48 +807,63 @@ private fun SummaryAndGradesWidget(
                                         }
                                     }
                                 }
-
-                                Icon(
-                                    imageVector = Icons.Rounded.ChevronRight,
-                                    contentDescription = "Voir le détail",
-                                    tint = if (isSelected) gColor else p.muted,
-                                    modifier = Modifier.size(16.dp),
-                                )
                             }
                         }
                     }
                 }
             }
 
-            // Courbe interactive tout en bas (sans légende) remplissant tout l'espace restant au-dessus du menu
-            if (evoPoints.size >= 2) {
-                BoxWithConstraints(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    contentAlignment = Alignment.Center,
+            // Boutons `⤢ Voir plus…` et `± Et si…` en bas à droite
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                FilledTonalButton(
+                    onClick = onOpenAllNotesAnnual,
+                    modifier = Modifier.height(28.dp),
+                    shape = CircleShape,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = p.solidCardFill,
+                        contentColor = p.text,
+                    ),
+                    elevation = ButtonDefaults.filledTonalButtonElevation(
+                        defaultElevation = 2.dp,
+                        pressedElevation = 1.dp,
+                    ),
                 ) {
-                    val chartH = maxHeight.coerceAtLeast(108.dp)
-                    EvolutionChart(
-                        points = evoPoints,
-                        themeId = themeId,
-                        height = chartH,
-                        gradeDots = gradeDots,
-                        selectedGradeId = activeGradeId,
-                        highlightColor = activeHighlight,
-                        showScrubHint = showChartHint,
-                        repeatScrubHint = true,
-                        showLegend = false,
-                        onScrubHintDismissed = { showChartHint = false },
-                        onScrubStateChanged = { scrubbing ->
-                            isScrubbingChart = scrubbing
-                        },
-                        onSelectGradeId = { hitId ->
-                            val matchIdx = allGrades.indexOfFirst { it.id == hitId }
-                            if (matchIdx >= 0) {
-                                jumpToGrade(matchIdx, hitId, instant = isScrubbingChart)
-                            }
-                        },
+                    Icon(
+                        imageVector = Icons.Rounded.OpenInFull,
+                        contentDescription = null,
+                        tint = p.text,
+                        modifier = Modifier.size(11.5.dp),
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = "Voir plus…",
+                        style = themeId.uiStyle(size = 11.sp, weight = FontWeight.SemiBold, color = p.text),
+                        maxLines = 1,
+                    )
+                }
+                FilledTonalButton(
+                    onClick = onOpenSimulator,
+                    modifier = Modifier.height(28.dp),
+                    shape = CircleShape,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = p.solidCardFill,
+                        contentColor = p.text,
+                    ),
+                    elevation = ButtonDefaults.filledTonalButtonElevation(
+                        defaultElevation = 2.dp,
+                        pressedElevation = 1.dp,
+                    ),
+                ) {
+                    Text(
+                        text = "± Et si…",
+                        style = themeId.uiStyle(size = 11.sp, weight = FontWeight.SemiBold, color = p.text),
+                        maxLines = 1,
                     )
                 }
             }
@@ -1041,97 +871,17 @@ private fun SummaryAndGradesWidget(
     }
 }
 
-/**
- * Construit 1 point d'évolution de moyenne générale et 1 point individuel coloré par matière
- * pour chaque note comptée de la période (alignement 1:1 exact sur l'axe X).
- */
-private fun buildGeneralGradeSeries(
-    summary: PeriodSummary,
-    vm: MainViewModel,
-): Pair<List<EvolutionPoint>, List<EvolutionGradeDot>> {
-    val coefBySubject = summary.subjects.associate {
-        val key = it.code.ifBlank { it.name }
-        key to (it.coefficient.takeIf { c -> c > 0.0 } ?: 1.0)
-    }
-    val countedChrono = AverageCalculator.allChronologicalGrades(summary)
-        .filter { it.isSignificant && !it.isExcludedStatus && it.valueOn20 != null }
-        .sortedWith(compareBy<ComputedGrade> { it.date }.thenBy { it.id })
-
-    val bySubject = mutableMapOf<String, MutableList<ComputedGrade>>()
-    val evoPoints = mutableListOf<EvolutionPoint>()
-    val dots = mutableListOf<EvolutionGradeDot>()
-
-    countedChrono.forEach { grade ->
-        val sKey = grade.subjectCode.ifBlank { grade.subjectName }
-        bySubject.getOrPut(sKey) { mutableListOf() }.add(grade)
-
-        var genNum = 0.0
-        var genDen = 0.0
-        var clsNum = 0.0
-        var clsDen = 0.0
-
-        bySubject.forEach { (k, list) ->
-            val subjectCoef = coefBySubject[k] ?: 1.0
-            var sNum = 0.0
-            var sDen = 0.0
-            var cNum = 0.0
-            var cDen = 0.0
-            list.forEach { g ->
-                val c = g.coefficient
-                if (c <= 0.0) return@forEach
-                g.valueOn20?.let { v ->
-                    sNum += v * c
-                    sDen += c
-                }
-                g.classAverageOn20?.let { v ->
-                    cNum += v * c
-                    cDen += c
-                }
-            }
-            if (sDen > 0.0) {
-                genNum += (sNum / sDen) * subjectCoef
-                genDen += subjectCoef
-            }
-            if (cDen > 0.0) {
-                clsNum += (cNum / cDen) * subjectCoef
-                clsDen += subjectCoef
-            }
-        }
-
-        val genAvg = if (genDen > 0.0) genNum / genDen else return@forEach
-        val clsAvg = if (clsDen > 0.0) clsNum / clsDen else null
-        val v20 = grade.valueOn20 ?: return@forEach
-        val idx = evoPoints.size
-        evoPoints += EvolutionPoint(
-            date = grade.date,
-            label = grade.title,
-            average = genAvg,
-            classAverage = clsAvg,
-        )
-        dots += EvolutionGradeDot(
-            id = grade.id,
-            index = idx,
-            valueOn20 = v20,
-            coefficient = grade.coefficient,
-            label = NumberFormatters.french(v20, 1),
-            date = grade.date,
-            color = vm.subjectColor(grade.subjectCode, grade.subjectName).color,
-        )
-    }
-
-    return evoPoints to dots
-}
-
 @Composable
 private fun MessagesWidget(
     messages: List<MailMessage>,
+    locallyReadIds: Set<Long>,
     vm: MainViewModel,
     themeId: NotEdThemeId,
     onTapMessage: (MailMessage) -> Unit,
 ) {
     val p = themeId.palette(isSystemInDarkTheme())
     NotEdCard(themeId = themeId, modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1158,9 +908,9 @@ private fun MessagesWidget(
                     modifier = Modifier.padding(vertical = 8.dp),
                 )
             } else {
-                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     messages.forEach { msg ->
-                        val isUnread = !msg.isRead
+                        val isUnread = !msg.isRead && msg.id !in locallyReadIds
                         val resolved = vm.resolveSubject(msg.senderName)
                         Row(
                             modifier = Modifier
@@ -1216,86 +966,6 @@ private fun MessagesWidget(
             }
 
 
-        }
-    }
-}
-
-/**
- * Fenêtre rapide d'une évaluation ouverte depuis l'Accueil :
- * - En haut : moyenne de la matière en barre héro (`min / moy / max`)
- * - En bas : barre dépliée de l'évaluation (`titre + coef + date + min / moy / max`)
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun GradeQuickDetailSheet(
-    grade: ComputedGrade,
-    subject: app.noted.shared.model.ComputedSubject?,
-    vm: MainViewModel,
-    themeId: NotEdThemeId,
-    onDismiss: () -> Unit,
-) {
-    val p = themeId.palette(isSystemInDarkTheme())
-    val sColor = vm.subjectColor(grade.subjectCode, grade.subjectName).color
-    val sIcon = vm.subjectIcon(grade.subjectCode, grade.subjectName)
-    val shortCode = grade.subjectCode.ifBlank { grade.subjectName.take(4) }.uppercase()
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = p.solidCardFill,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            if (subject?.average != null) {
-                val coefText = NumberFormatters.coef(subject.coefficient)
-                Text(
-                    text = subject.name,
-                    style = themeId.uiStyle(size = 17.sp, weight = FontWeight.Bold, color = p.text),
-                )
-                CompactWeatherGradeBar(
-                    value = subject.average!!,
-                    outOf = 20.0,
-                    classAverage = subject.classAverage,
-                    classMin = subject.classMin,
-                    classMax = subject.classMax,
-                    barColor = sColor,
-                    themeId = themeId,
-                    isAverage = true,
-                    isHero = true,
-                    showClassLabels = true,
-                ) {
-                    SubjectPillBadge(
-                        label = "$shortCode ($coefText)",
-                        icon = sIcon,
-                        color = sColor,
-                        pillMode = SubjectPillDisplayMode.ICON_AND_TEXT,
-                        themeId = themeId,
-                        compact = true,
-                    )
-                }
-                HorizontalDivider(color = p.cardBorder)
-            }
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .border(1.dp, sColor.copy(alpha = 0.35f), RoundedCornerShape(14.dp)),
-            ) {
-                CompactGradeSheetRow(
-                    grade = grade,
-                    themeId = themeId,
-                    subjectIcon = sIcon,
-                    subjectColor = sColor,
-                    isSelected = true,
-                    onClick = onDismiss,
-                )
-            }
         }
     }
 }

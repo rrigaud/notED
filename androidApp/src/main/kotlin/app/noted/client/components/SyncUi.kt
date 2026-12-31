@@ -3,6 +3,8 @@ package app.noted.client.components
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
@@ -61,69 +63,77 @@ fun SyncToastPill(
     feedback: SyncFeedback?,
     themeId: NotEdThemeId,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) {
     val p = themeId.palette(isSystemInDarkTheme())
+    val fontSize = if (compact) 11.sp else 12.sp
+    val iconSize = if (compact) 12.5.dp else 14.dp
 
     AnimatedVisibility(
         visible = feedback != null,
-        enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(),
-        exit = slideOutVertically(targetOffsetY = { -it }) + fadeOut(),
+        enter = if (compact) scaleIn(initialScale = 0.92f) + fadeIn() else slideInVertically(initialOffsetY = { -it }) + fadeIn(),
+        exit = if (compact) scaleOut(targetScale = 0.92f) + fadeOut() else slideOutVertically(targetOffsetY = { -it }) + fadeOut(),
         modifier = modifier,
     ) {
         val current = feedback ?: return@AnimatedVisibility
         Row(
             modifier = Modifier
-                .shadow(elevation = 8.dp, shape = CircleShape, clip = false)
+                .then(if (compact) Modifier else Modifier.shadow(elevation = 8.dp, shape = CircleShape, clip = false))
                 .clip(CircleShape)
                 .background(p.solidCardFill.copy(alpha = 0.96f))
                 .border(0.9.dp, p.cardBorder, CircleShape)
-                .padding(horizontal = 14.dp, vertical = 8.dp),
+                .padding(horizontal = if (compact) 10.dp else 14.dp, vertical = if (compact) 5.dp else 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 7.dp),
         ) {
             when (current) {
                 SyncFeedback.Sending -> {
                     CircularProgressIndicator(
-                        modifier = Modifier.size(13.dp),
+                        modifier = Modifier.size(if (compact) 11.5.dp else 13.dp),
                         strokeWidth = 2.dp,
                         color = p.accent,
                     )
                     Text(
                         text = "Envoi…",
-                        style = themeId.uiStyle(size = 12.sp, weight = FontWeight.SemiBold, color = p.text),
+                        style = themeId.uiStyle(size = fontSize, weight = FontWeight.SemiBold, color = p.text),
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 SyncFeedback.SavedRemote -> {
-                    Icon(Icons.Rounded.CloudDone, contentDescription = null, tint = SyncGreen, modifier = Modifier.size(14.dp))
+                    Icon(Icons.Rounded.CloudDone, contentDescription = null, tint = SyncGreen, modifier = Modifier.size(iconSize))
                     Text(
-                        text = "Enregistré sur ED",
-                        style = themeId.uiStyle(size = 12.sp, weight = FontWeight.SemiBold, color = SyncGreen),
+                        text = if (compact) "Enregistré" else "Enregistré sur ED",
+                        style = themeId.uiStyle(size = fontSize, weight = FontWeight.SemiBold, color = SyncGreen),
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 SyncFeedback.SavedLocalOnly -> {
-                    Icon(Icons.Rounded.CloudOff, contentDescription = null, tint = SyncOrange, modifier = Modifier.size(14.dp))
+                    Icon(Icons.Rounded.CloudOff, contentDescription = null, tint = SyncOrange, modifier = Modifier.size(iconSize))
                     Text(
-                        text = "Local uniquement",
-                        style = themeId.uiStyle(size = 12.sp, weight = FontWeight.SemiBold, color = SyncOrange),
+                        text = if (compact) "Local" else "Local uniquement",
+                        style = themeId.uiStyle(size = fontSize, weight = FontWeight.SemiBold, color = SyncOrange),
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 is SyncFeedback.Refreshed -> {
-                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = SyncGreen, modifier = Modifier.size(14.dp))
+                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = SyncGreen, modifier = Modifier.size(iconSize))
                     Text(
-                        text = "À jour - ${current.time}",
-                        style = themeId.uiStyle(size = 12.sp, weight = FontWeight.SemiBold, color = SyncGreen),
+                        text = if (compact) "À jour · ${current.time}" else "À jour - ${current.time}",
+                        style = themeId.uiStyle(size = fontSize, weight = FontWeight.SemiBold, color = SyncGreen),
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 SyncFeedback.RefreshFailed -> {
-                    Icon(Icons.Rounded.WifiOff, contentDescription = null, tint = SyncOrange, modifier = Modifier.size(13.5.dp))
+                    Icon(Icons.Rounded.WifiOff, contentDescription = null, tint = SyncOrange, modifier = Modifier.size(iconSize))
                     Text(
                         text = "Hors ligne",
-                        style = themeId.uiStyle(size = 12.sp, weight = FontWeight.SemiBold, color = SyncOrange),
+                        style = themeId.uiStyle(size = fontSize, weight = FontWeight.SemiBold, color = SyncOrange),
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }

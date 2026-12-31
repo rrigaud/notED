@@ -7,12 +7,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
-import androidx.compose.foundation.gestures.snapping.SnapPosition
-import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -24,6 +21,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -53,7 +51,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -88,20 +85,18 @@ import app.noted.shared.domain.calculator.AverageCalculator
 import app.noted.shared.model.ComputedGrade
 import app.noted.shared.model.ComputedSubject
 import app.noted.shared.model.PeriodSummary
-import kotlin.math.abs
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 
 /** Clé spéciale représentant le détail de la moyenne générale (toutes les notes). */
 const val NOTES_GENERAL_DETAIL_KEY = "__MOY_GEN__"
 
 /**
- * UX v2 de l'onglet **Notes** (pattern officiel **List–Detail**) :
- * - Téléphone (`!isWideScreen`) : vue d'ensemble directe (Radar allégé + carte héro `MOY-GEN` + liste des matières avec chevron `>`) ;
- *   un clic ouvre un **vrai écran plein écran** avec flèche retour (`NotesFullScreenDetail`).
- * - Tablette / écran large (`isWideScreen`) : **2 colonnes** côte à côte (liste à gauche avec surlignage de l'élément actif, détail directement ouvert à droite).
+ * UX v3 de l'onglet **Notes** (pattern **List–Detail**) :
+ * - Téléphone (`!isWideScreen`) : vue d'ensemble (Radar allégé + héro `MOY-GEN` fixes en haut,
+ *   liste des matières compacte sans séparateurs scrollable en dessous) ;
+ *   un clic ouvre la vue détail en conservant la toolbar du haut ET le menu du bas.
+ * - Tablette / écran large (`isWideScreen`) : **2 colonnes** côte à côte.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -111,6 +106,7 @@ fun NotesScreenContent(
     selectedDetailKey: String?,
     onSelectDetailKey: (String?) -> Unit,
     isWideScreen: Boolean,
+    onZoomGrade: (ComputedGrade) -> Unit = {},
 ) {
     val themeId = state.activeTheme
     val p = themeId.palette(isSystemInDarkTheme())
@@ -184,11 +180,10 @@ fun NotesScreenContent(
                     vm = vm,
                     showBackHeader = false,
                     onBack = {},
-                    onTapSubjectFromGeneral = { onSelectDetailKey(it) },
+                    onZoomGrade = onZoomGrade,
                     modifier = Modifier
                         .weight(0.58f)
-                        .fillMaxHeight()
-                        .padding(bottom = 104.dp),
+                        .fillMaxHeight(),
                     horizontalPadding = 0.dp,
                 )
             }
@@ -198,8 +193,7 @@ fun NotesScreenContent(
         var showScrubHint by remember(selectedDetailKey) { mutableStateOf(true) }
         BackHandler(onBack = { onSelectDetailKey(null) })
 
-        // La toolbar du haut (T1/T2/T3/Année + élève) reste visible au-dessus,
-        // et la barre flottante du bas est masquée pour laisser toute la zone au pouce.
+        // La toolbar du haut ET la barre flottante du bas restent visibles.
         key(state.selectedPeriodCode, selectedDetailKey) {
             NotesDetailPane(
                 summary = summary,
@@ -212,11 +206,8 @@ fun NotesScreenContent(
                 vm = vm,
                 showBackHeader = true,
                 onBack = { onSelectDetailKey(null) },
-                onTapSubjectFromGeneral = { onSelectDetailKey(it) },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .navigationBarsPadding()
-                    .padding(bottom = 12.dp),
+                onZoomGrade = onZoomGrade,
+                modifier = Modifier.fillMaxSize(),
                 horizontalPadding = 16.dp,
             )
         }
@@ -242,9 +233,9 @@ fun NotesScreenContent(
 
 /**
  * Vue d'ensemble **Notes** :
- * 1) Radar allégé (uniquement `10` en pointillés et contour externe `20`)
- * 2) Carte héro **`MOY-GEN`** mise en avant (accent + `min / moy / max` + chevron `>`)
- * 3) Carte des **matières** en barres compactes + séparateurs + chevron `>`
+ * 1) Radar allégé fixe en haut
+ * 2) Carte héro **`MOY-GEN`** fixe juste en dessous
+ * 3) Liste des **matières** scrollable dessous, compacte sans séparateurs
  */
 @Composable
 private fun NotesOverviewPane(
@@ -261,136 +252,128 @@ private fun NotesOverviewPane(
     val subjectsWithAvg = remember(subjects) { subjects.filter { it.average != null } }
     val cardShape = RoundedCornerShape(p.cornerRadius)
 
-    LazyColumn(
-        modifier = modifier,
-        contentPadding = PaddingValues(
-            start = contentHorizontalPadding,
-            end = contentHorizontalPadding,
-            top = 4.dp,
-            bottom = 104.dp,
-        ),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+    Column(
+        modifier = modifier
+            .padding(horizontal = contentHorizontalPadding)
+            .padding(top = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // 1. Radar allégé
-        item(key = "radar") {
-            NotEdCard(themeId = themeId, modifier = Modifier.fillMaxWidth()) {
-                Box(modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp)) {
-                    RadarChart(
-                        summary = summary,
-                        themeId = themeId,
-                        showCenterAverage = false,
-                        chartHeight = 205.dp,
+        // 1. Radar allégé (fixe en haut)
+        NotEdCard(themeId = themeId, modifier = Modifier.fillMaxWidth()) {
+            Box(modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)) {
+                RadarChart(
+                    summary = summary,
+                    themeId = themeId,
+                    showCenterAverage = false,
+                    chartHeight = 195.dp,
+                )
+            }
+        }
+
+        // 2. Carte héro Moyenne générale (fixe sous le radar)
+        summary.generalAverage?.let { genAvg ->
+            val isSelected = selectedDetailKey == NOTES_GENERAL_DETAIL_KEY
+            NotEdCard(
+                themeId = themeId,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(cardShape)
+                    .border(
+                        width = if (isSelected) 2.dp else 1.4.dp,
+                        color = p.accent.copy(alpha = if (isSelected) 0.9f else 0.50f),
+                        shape = cardShape,
+                    )
+                    .clickable { onOpenDetail(NOTES_GENERAL_DETAIL_KEY) },
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(if (isSelected) p.accentSoft else p.accentSoft.copy(alpha = if (p.isDark) 0.22f else 0.14f))
+                        .padding(start = 12.dp, end = 8.dp, top = 10.dp, bottom = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Box(modifier = Modifier.weight(1f)) {
+                        CompactWeatherGradeBar(
+                            value = genAvg,
+                            outOf = 20.0,
+                            classAverage = summary.classGeneralAverage,
+                            classMin = summary.classGeneralMin,
+                            classMax = summary.classGeneralMax,
+                            barColor = p.accent,
+                            themeId = themeId,
+                            isAverage = true,
+                            isHero = true,
+                            showClassLabels = true,
+                        ) {
+                            MoyGenPill(themeId = themeId)
+                        }
+                    }
+                    Icon(
+                        imageVector = Icons.Rounded.ChevronRight,
+                        contentDescription = "Voir toutes les notes",
+                        tint = p.accent,
+                        modifier = Modifier.size(20.dp),
                     )
                 }
             }
         }
 
-        // 2. Carte héro Moyenne générale (mise en avant par bordure accentuée + fond teinté subtil)
-        summary.generalAverage?.let { genAvg ->
-            item(key = "moy_gen") {
-                val isSelected = selectedDetailKey == NOTES_GENERAL_DETAIL_KEY
-                NotEdCard(
-                    themeId = themeId,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(cardShape)
-                        .border(
-                            width = if (isSelected) 2.dp else 1.4.dp,
-                            color = p.accent.copy(alpha = if (isSelected) 0.9f else 0.50f),
-                            shape = cardShape,
-                        )
-                        .clickable { onOpenDetail(NOTES_GENERAL_DETAIL_KEY) },
-                ) {
+        // 3. Liste des matières compacte (sans séparateurs), seule zone scrollable
+        if (subjectsWithAvg.isNotEmpty()) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .navigationBarsPadding()
+                    .padding(bottom = 94.dp)
+                    .clip(cardShape)
+                    .background(p.cardFill)
+                    .border(1.dp, p.cardBorder, cardShape),
+                contentPadding = PaddingValues(vertical = 4.dp),
+            ) {
+                items(subjectsWithAvg, key = { it.code }) { subject ->
+                    val isSelected = selectedDetailKey == subject.code
+                    val color = vm.subjectColor(subject.code, subject.name).color
+                    val icon = vm.subjectIcon(subject.code, subject.name)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(if (isSelected) p.accentSoft else p.accentSoft.copy(alpha = if (p.isDark) 0.22f else 0.14f))
-                            .padding(start = 12.dp, end = 8.dp, top = 11.dp, bottom = 10.dp),
+                            .background(if (isSelected) p.accentSoft else Color.Transparent)
+                            .clickable { onOpenDetail(subject.code) }
+                            .padding(start = 12.dp, end = 8.dp, top = 5.dp, bottom = 5.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Box(modifier = Modifier.weight(1f)) {
                             CompactWeatherGradeBar(
-                                value = genAvg,
+                                value = subject.average!!,
                                 outOf = 20.0,
-                                classAverage = summary.classGeneralAverage,
-                                classMin = summary.classGeneralMin,
-                                classMax = summary.classGeneralMax,
-                                barColor = p.accent,
+                                classAverage = subject.classAverage,
+                                classMin = subject.classMin,
+                                classMax = subject.classMax,
+                                barColor = color,
                                 themeId = themeId,
                                 isAverage = true,
-                                isHero = true,
-                                showClassLabels = true,
+                                isHero = false,
+                                showClassLabels = false,
                             ) {
-                                MoyGenPill(themeId = themeId)
+                                SubjectPillBadge(
+                                    label = subject.code.ifBlank { subject.name.take(4) }.uppercase(),
+                                    icon = icon,
+                                    color = color,
+                                    pillMode = SubjectPillDisplayMode.ICON_AND_TEXT,
+                                    themeId = themeId,
+                                    compact = true,
+                                )
                             }
                         }
                         Icon(
                             imageVector = Icons.Rounded.ChevronRight,
-                            contentDescription = "Voir toutes les notes",
-                            tint = p.accent,
-                            modifier = Modifier.size(20.dp),
+                            contentDescription = "Voir ${subject.name}",
+                            tint = if (isSelected) p.accent else p.muted,
+                            modifier = Modifier.size(16.dp),
                         )
-                    }
-                }
-            }
-        }
-
-        // 3. Liste des matières (cliquables avec chevron simple à droite)
-        if (subjectsWithAvg.isNotEmpty()) {
-            item(key = "subjects_card") {
-                NotEdCard(themeId = themeId, modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        subjectsWithAvg.forEachIndexed { idx, subject ->
-                            val isSelected = selectedDetailKey == subject.code
-                            val color = vm.subjectColor(subject.code, subject.name).color
-                            val icon = vm.subjectIcon(subject.code, subject.name)
-                            if (idx > 0) {
-                                HorizontalDivider(
-                                    color = p.cardBorder.copy(alpha = 0.65f),
-                                    modifier = Modifier.padding(horizontal = 12.dp),
-                                )
-                            }
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(if (isSelected) p.accentSoft else Color.Transparent)
-                                    .clickable { onOpenDetail(subject.code) }
-                                    .padding(start = 12.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Box(modifier = Modifier.weight(1f)) {
-                                    CompactWeatherGradeBar(
-                                        value = subject.average!!,
-                                        outOf = 20.0,
-                                        classAverage = subject.classAverage,
-                                        classMin = subject.classMin,
-                                        classMax = subject.classMax,
-                                        barColor = color,
-                                        themeId = themeId,
-                                        isAverage = true,
-                                        isHero = false,
-                                        showClassLabels = false,
-                                    ) {
-                                        SubjectPillBadge(
-                                            label = subject.code.ifBlank { subject.name.take(4) }.uppercase(),
-                                            icon = icon,
-                                            color = color,
-                                            pillMode = SubjectPillDisplayMode.ICON_AND_TEXT,
-                                            themeId = themeId,
-                                            compact = true,
-                                        )
-                                    }
-                                }
-                                Icon(
-                                    imageVector = Icons.Rounded.ChevronRight,
-                                    contentDescription = "Voir ${subject.name}",
-                                    tint = if (isSelected) p.accent else p.muted,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        }
                     }
                 }
             }
@@ -399,11 +382,12 @@ private fun NotesOverviewPane(
 }
 
 /**
- * Vue détail inversée orientée pouce (identique pour **une matière** et **`MOY-GEN`**) :
- * 1) En-tête natif avec flèche retour (en plein écran téléphone)
- * 2) Barre héro fixée en haut (`MATH (coef)` ou `MOY-GEN` avec `min / moy / max`)
- * 3) Liste des évaluations inversée (`reverseLayout = true`) : plus récente tout en **bas** (sélectionnée et dépliée juste au-dessus du graphique), anciennes vers le haut, avec marge haute dynamique miroir
- * 4) Courbe interactive agrandie (`156.dp`, +50 %) fixée tout en **bas** pour piloter au pouce !
+ * Vue détail **UX v3** (disposition inspirée d'iOS) :
+ * 1) En-tête compact avec flèche retour (téléphone)
+ * 2) Encart héro en haut (`MOY-GEN` ou `SUBJ (coef)` avec `min / moy / max`)
+ * 3) Courbe dynamique avec légende au milieu (synchronisée avec la note sélectionnée)
+ * 4) Liste compacte des évaluations (plus récentes en **haut**, date + barre compacte, séparateurs T2/T1 en Année).
+ *    Cliquer sur une évaluation ouvre l'overlay zoomé flouté centré (comme sur l'Accueil).
  */
 @Composable
 private fun NotesDetailPane(
@@ -417,7 +401,7 @@ private fun NotesDetailPane(
     vm: MainViewModel,
     showBackHeader: Boolean,
     onBack: () -> Unit,
-    onTapSubjectFromGeneral: (String) -> Unit,
+    onZoomGrade: (ComputedGrade) -> Unit,
     modifier: Modifier = Modifier,
     horizontalPadding: androidx.compose.ui.unit.Dp = 16.dp,
 ) {
@@ -469,7 +453,6 @@ private fun NotesDetailPane(
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     var activeGradeId by remember { mutableStateOf(grades.firstOrNull()?.id) }
-    var suppressScrollSync by remember { mutableStateOf(false) }
     var isScrubbingChart by remember { mutableStateOf(false) }
     var scrollJob by remember { mutableStateOf<Job?>(null) }
 
@@ -477,65 +460,27 @@ private fun NotesDetailPane(
         if (index < 0 || index >= grades.size) return
         scrollJob?.cancel()
         scrollJob = scope.launch {
-            suppressScrollSync = true
-            try {
-                if (instant) {
-                    listState.scrollToItem(index, 0)
-                } else {
-                    val info = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
-                    if (info != null) {
-                        if (info.offset != 0) {
-                            listState.animateScrollBy(
-                                value = info.offset.toFloat(),
-                                animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing),
-                            )
-                        }
-                    } else {
-                        listState.scrollToItem(index, 0)
+            if (instant) {
+                listState.scrollToItem(index, 0)
+            } else {
+                val info = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
+                if (info != null) {
+                    if (info.offset != 0) {
+                        listState.animateScrollBy(
+                            value = info.offset.toFloat(),
+                            animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing),
+                        )
                     }
+                } else {
+                    listState.scrollToItem(index, 0)
                 }
-                activeGradeId = gradeId
-            } finally {
-                suppressScrollSync = false
             }
+            activeGradeId = gradeId
         }
     }
 
-    // Synchro liste inversée ↔ courbe (en reverseLayout, first = l'élément collé en BAS au-dessus du graphique)
-    LaunchedEffect(listState, grades) {
-        snapshotFlow {
-            val visible = listState.layoutInfo.visibleItemsInfo
-            if (visible.isEmpty()) return@snapshotFlow null
-            val first = visible.first()
-            val nearAnchor = abs(first.offset) <= 12
-            if (!listState.isScrollInProgress || nearAnchor) {
-                val targetIdx = if (first.size > 0 && -first.offset > first.size * 0.5f && visible.size > 1) {
-                    visible[1].index
-                } else {
-                    first.index
-                }
-                Triple(targetIdx, first.offset, !listState.isScrollInProgress)
-            } else {
-                null
-            }
-        }
-            .distinctUntilChanged()
-            .filter { it != null && !suppressScrollSync && !isScrubbingChart }
-            .collect { triple ->
-                val (targetIdx, offset, stopped) = triple!!
-                grades.getOrNull(targetIdx)?.let { g ->
-                    if (stopped && offset != 0) {
-                        suppressScrollSync = true
-                        try {
-                            listState.scrollToItem(targetIdx, 0)
-                        } finally {
-                            suppressScrollSync = false
-                        }
-                    }
-                    if (g.id != activeGradeId) activeGradeId = g.id
-                }
-            }
-    }
+    // UX v3 standard : le scroll de la liste est libre (ne modifie plus la courbe).
+    // La synchronisation reste active dans le sens Courbe -> Liste et au clic sur une note.
 
     val activeGradeModel = remember(grades, activeGradeId) {
         grades.firstOrNull { it.id == activeGradeId }
@@ -658,66 +603,7 @@ private fun NotesDetailPane(
             }
         }
 
-        // 3. Liste inversée : la plus récente arrive tout en BAS, collée juste au-dessus du graphique
-        val snapBehavior = rememberSnapFlingBehavior(lazyListState = listState, snapPosition = SnapPosition.Start)
-        NotEdCard(
-            themeId = themeId,
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .padding(horizontal = horizontalPadding),
-        ) {
-            if (grades.isEmpty()) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("Aucune évaluation sur cette période.", style = themeId.uiStyle(size = 13.5.sp, color = p.muted))
-                }
-            } else {
-                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                    // Miroir de la marge basse dynamique : permet même à la note la plus ancienne
-                    // de descendre jusqu'au bord inférieur juste au-dessus de la courbe !
-                    val dynamicTopInset = (maxHeight - 84.dp).coerceAtLeast(180.dp)
-                    LazyColumn(
-                        state = listState,
-                        reverseLayout = true,
-                        flingBehavior = snapBehavior,
-                        contentPadding = PaddingValues(top = dynamicTopInset),
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        itemsIndexed(grades, key = { _, g -> g.id }) { index, grade ->
-                            val isSelected = grade.id == activeGradeId
-                            val gColor = vm.subjectColor(grade.subjectCode, grade.subjectName).color
-                            val gIcon = vm.subjectIcon(grade.subjectCode, grade.subjectName)
-                            val prevPeriod = if (index > 0) grades[index - 1].periodCode else null
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                CompactGradeSheetRow(
-                                    grade = grade,
-                                    themeId = themeId,
-                                    subjectIcon = gIcon,
-                                    subjectColor = gColor,
-                                    isSelected = isSelected,
-                                    onClick = {
-                                        if (isSelected && isGeneral && grade.subjectCode.isNotBlank()) {
-                                            onTapSubjectFromGeneral(grade.subjectCode)
-                                        } else if (!isSelected) {
-                                            jumpToGrade(index, grade.id, instant = false)
-                                        }
-                                    },
-                                )
-                                if (isAnnual && index > 0 && grade.periodCode != prevPeriod && grade.periodShortLabel.isNotBlank()) {
-                                    PeriodDivider(
-                                        label = grade.periodShortLabel,
-                                        themeId = themeId,
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // 4. Courbe interactive agrandie (234 dp) tout en BAS pour naviguer confortablement au pouce
+        // 3. Courbe dynamique avec légende (au milieu, hauteur généreuse pour clarté & précision)
         if (evoPoints.size >= 2) {
             NotEdCard(
                 themeId = themeId,
@@ -729,7 +615,7 @@ private fun NotesDetailPane(
                     EvolutionChart(
                         points = evoPoints,
                         themeId = themeId,
-                        height = 234.dp,
+                        height = 192.dp,
                         gradeDots = gradeDots,
                         periodBoundaries = boundaries,
                         activeStepIndex = activeStepIndex,
@@ -737,6 +623,7 @@ private fun NotesDetailPane(
                         selectedGradeId = if (isGeneral) null else activeGradeId,
                         highlightColor = highlightColor,
                         showScrubHint = showScrubHint,
+                        showLegend = true,
                         onScrubHintDismissed = onScrubHintDismissed,
                         onScrubStateChanged = { scrubbing ->
                             isScrubbingChart = scrubbing
@@ -757,6 +644,137 @@ private fun NotesDetailPane(
                             }
                         } else null,
                     )
+                }
+            }
+        }
+
+        // 4. Liste compacte des évaluations (plus récentes en haut, date + progressbar compacte, séparateurs T2/T1 en Année)
+        val cardShape = RoundedCornerShape(p.cornerRadius)
+        if (grades.isEmpty()) {
+            NotEdCard(
+                themeId = themeId,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .padding(horizontal = horizontalPadding),
+            ) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text("Aucune évaluation sur cette période.", style = themeId.uiStyle(size = 13.5.sp, color = p.muted))
+                }
+            }
+        } else {
+            LazyColumn(
+                state = listState,
+                reverseLayout = false,
+                contentPadding = PaddingValues(vertical = 4.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .padding(horizontal = horizontalPadding)
+                    .navigationBarsPadding()
+                    .padding(bottom = 94.dp)
+                    .clip(cardShape)
+                    .background(p.cardFill)
+                    .border(1.dp, p.cardBorder, cardShape),
+            ) {
+                itemsIndexed(grades, key = { _, g -> g.id }) { index, grade ->
+                    val isSelected = grade.id == activeGradeId
+                    val gColor = vm.subjectColor(grade.subjectCode, grade.subjectName).color
+                    val gIcon = vm.subjectIcon(grade.subjectCode, grade.subjectName)
+                    val showsNoBar = grade.isExcludedStatus || grade.valueOn20 == null
+                    val rawCode = grade.subjectCode.trim()
+                    val pillLabel = if (rawCode.isEmpty()) grade.subjectName.take(4).uppercase() else rawCode.uppercase()
+                    val showPeriodHeader = isAnnual &&
+                        index > 0 &&
+                        grade.periodShortLabel.isNotBlank() &&
+                        grade.periodCode != grades[index - 1].periodCode
+
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        if (showPeriodHeader) {
+                            PeriodDivider(
+                                label = grade.periodShortLabel,
+                                themeId = themeId,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(if (isSelected) gColor.copy(alpha = if (p.isDark) 0.22f else 0.12f) else Color.Transparent)
+                                .clickable {
+                                    activeGradeId = grade.id
+                                    onZoomGrade(grade)
+                                }
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = NumberFormatters.shortDate(grade.date),
+                                style = themeId.uiStyle(
+                                    size = 11.5.sp,
+                                    weight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isSelected) p.text else p.muted,
+                                ),
+                                modifier = Modifier.width(42.dp),
+                                maxLines = 1,
+                            )
+
+                            if (showsNoBar) {
+                                Row(
+                                    modifier = Modifier.weight(1f).height(26.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    SubjectPillBadge(
+                                        label = pillLabel,
+                                        icon = gIcon,
+                                        color = gColor,
+                                        pillMode = SubjectPillDisplayMode.ICON_AND_TEXT,
+                                        themeId = themeId,
+                                        compact = true,
+                                    )
+                                    Text(
+                                        text = grade.rawValue.ifBlank { "—" },
+                                        style = themeId.uiStyle(size = 11.sp, weight = FontWeight.Bold, color = p.muted),
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(p.barTrack)
+                                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                                    )
+                                }
+                            } else {
+                                val rawVal = grade.rawValue.replace(",", ".").replace(" ", "").toDoubleOrNull() ?: grade.valueOn20 ?: 0.0
+                                val outOf = if (grade.outOf > 0.0) grade.outOf else 20.0
+                                val clsRaw = grade.classAverageOn20?.let { (it / 20.0) * outOf }
+                                val minRaw = grade.classMinOn20?.let { (it / 20.0) * outOf }
+                                val maxRaw = grade.classMaxOn20?.let { (it / 20.0) * outOf }
+                                Box(modifier = Modifier.weight(1f)) {
+                                    CompactWeatherGradeBar(
+                                        value = rawVal,
+                                        outOf = outOf,
+                                        classAverage = clsRaw,
+                                        classMin = minRaw,
+                                        classMax = maxRaw,
+                                        barColor = gColor,
+                                        themeId = themeId,
+                                        isAverage = false,
+                                        isHero = false,
+                                        showClassLabels = false,
+                                    ) {
+                                        SubjectPillBadge(
+                                            label = pillLabel,
+                                            icon = gIcon,
+                                            color = gColor,
+                                            pillMode = SubjectPillDisplayMode.ICON_AND_TEXT,
+                                            themeId = themeId,
+                                            compact = true,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

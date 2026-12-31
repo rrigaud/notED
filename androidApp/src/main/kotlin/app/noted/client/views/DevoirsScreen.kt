@@ -29,8 +29,8 @@ import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Error
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.School
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -265,6 +265,7 @@ fun DevoirsScreenContent(
                                     entry = entry,
                                     mode = mode,
                                     isDone = state.localDoneOverrides[entry.id] ?: entry.isDone,
+                                    isNew = mode == "homework" && entry.id !in state.seenHomeworkIds,
                                     vm = vm,
                                     themeId = themeId,
                                     linkedHomeworks = linked,
@@ -330,6 +331,7 @@ fun HomeworkEntryCard(
     onToggleDone: () -> Unit,
     onOpenDocument: (Long, String, String) -> Unit,
     onTapLinkedHomework: (HomeworkEntry) -> Unit,
+    isNew: Boolean = false,
 ) {
     val p = themeId.palette(isSystemInDarkTheme())
     val subjectColor = vm.subjectColor(entry.subjectCode, entry.subjectName).color
@@ -395,6 +397,9 @@ fun HomeworkEntryCard(
                                 .weight(1f, fill = false)
                                 .alpha(if (showDoneStyle) 0.65f else 1f),
                         )
+                        if (isNew && !showDoneStyle) {
+                            NewBadge(themeId = themeId)
+                        }
                         if (isEval) {
                             Row(
                                 modifier = Modifier
@@ -417,7 +422,7 @@ fun HomeworkEntryCard(
                                 horizontalArrangement = Arrangement.spacedBy(3.dp),
                             ) {
                                 val badgeFg = if (p.isHighlighter) HighlighterEvalInk else subjectColor
-                                Icon(Icons.Rounded.Error, contentDescription = null, tint = badgeFg, modifier = Modifier.size(13.dp))
+                                Icon(Icons.Rounded.School, contentDescription = null, tint = badgeFg, modifier = Modifier.size(13.dp))
                                 Text("Évaluation", style = themeId.uiStyle(size = 11.sp, weight = FontWeight.Bold, color = badgeFg), maxLines = 1)
                             }
                         }
@@ -614,6 +619,23 @@ fun HomeworkEntryCard(
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun NewBadge(themeId: NotEdThemeId, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .clip(CircleShape)
+            .background(Color(0xFFF59E0B))
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = "New",
+            style = themeId.uiStyle(size = 9.5.sp, weight = FontWeight.Bold, color = Color.White),
+            maxLines = 1,
+        )
     }
 }
 
