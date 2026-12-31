@@ -8,6 +8,7 @@ struct SharedHeaderView: View {
     @ObservedObject var appState: AppState
     let showPeriodBar: Bool
     var customSegmentPicker: AnyView? = nil
+    var inlineSyncFeedback: InlineSyncFeedback? = nil
 
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var availableWidth: CGFloat = 390
@@ -36,6 +37,9 @@ struct SharedHeaderView: View {
                     } else if showPeriodBar && !appState.periodOptions.isEmpty {
                         periodBar
                             .frame(maxWidth: 320)
+                    } else if let inlineSyncFeedback {
+                        InlineSyncPillView(feedback: inlineSyncFeedback, theme: appState.activeTheme)
+                            .transition(.scale(scale: 0.92).combined(with: .opacity))
                     }
 
                     HStack {
@@ -56,9 +60,14 @@ struct SharedHeaderView: View {
                     studentMenu(includeClass: false)
                 }
             } else {
-                HStack {
+                HStack(spacing: 8) {
                     NotEdLogoView(theme: appState.activeTheme, size: 22)
-                    Spacer()
+                    Spacer(minLength: 4)
+                    if let inlineSyncFeedback {
+                        InlineSyncPillView(feedback: inlineSyncFeedback, theme: appState.activeTheme)
+                            .transition(.scale(scale: 0.92).combined(with: .opacity))
+                    }
+                    Spacer(minLength: 4)
                     studentMenu(includeClass: false)
                 }
             }
@@ -80,6 +89,7 @@ struct SharedHeaderView: View {
                 topSafeArea = newTop
             }
         }
+        .animation(.easeOut(duration: 0.2), value: inlineSyncFeedback)
     }
 
     @ViewBuilder
@@ -207,6 +217,61 @@ struct PeriodDividerView: View {
                 .clipped()
         }
         .padding(.vertical, 4)
+    }
+}
+
+private struct InlineSyncPillView: View {
+    let feedback: InlineSyncFeedback
+    let theme: NotEdThemeID
+
+    private static let syncGreen = Color(red: 0.086, green: 0.639, blue: 0.290)
+    private static let syncOrange = Color(red: 0.976, green: 0.451, blue: 0.086)
+
+    var body: some View {
+        let p = theme.palette
+        HStack(spacing: 5) {
+            switch feedback.kind {
+            case .sending:
+                ProgressView()
+                    .controlSize(.mini)
+                Text("Envoi…")
+                    .font(theme.uiFont(size: 11, weight: .semibold))
+                    .foregroundStyle(p.text)
+            case .savedRemote:
+                Image(systemName: "checkmark.icloud.fill")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(Self.syncGreen)
+                Text("Enregistré")
+                    .font(theme.uiFont(size: 11, weight: .semibold))
+                    .foregroundStyle(Self.syncGreen)
+            case .savedLocalOnly:
+                Image(systemName: "icloud.slash")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(Self.syncOrange)
+                Text("Local")
+                    .font(theme.uiFont(size: 11, weight: .semibold))
+                    .foregroundStyle(Self.syncOrange)
+            case .refreshed(let time):
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(Self.syncGreen)
+                Text("À jour · \(time)")
+                    .font(theme.uiFont(size: 11, weight: .semibold))
+                    .foregroundStyle(Self.syncGreen)
+            case .refreshFailed:
+                Image(systemName: "wifi.slash")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Self.syncOrange)
+                Text("Hors ligne")
+                    .font(theme.uiFont(size: 11, weight: .semibold))
+                    .foregroundStyle(Self.syncOrange)
+            }
+        }
+        .lineLimit(1)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(Capsule().fill(p.cardFill.opacity(0.96)))
+        .overlay(Capsule().stroke(p.cardBorder, lineWidth: 0.9))
     }
 }
 

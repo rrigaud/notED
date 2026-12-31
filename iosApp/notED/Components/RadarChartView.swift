@@ -38,8 +38,8 @@ struct RadarChartView: View, Equatable {
                     guard items.count >= 3 else { return }
                     let count = items.count
 
-                    // Grille 5 / 10 / 15 / 20 démarrant au bord de l'anneau central
-                    for step in [5.0, 10.0, 15.0, 20.0] {
+                    // Grille allégée : uniquement 10 (pointillés) et contour externe 20
+                    for step in [10.0, 20.0] {
                         let r = minR + (step / 20.0) * (maxR - minR)
                         var poly = Path()
                         for i in 0..<count {
@@ -50,8 +50,8 @@ struct RadarChartView: View, Equatable {
                         let isHalf = step == 10.0
                         context.stroke(
                             poly,
-                            with: .color(p.cardBorder.opacity(isHalf ? 1.0 : 0.65)),
-                            style: StrokeStyle(lineWidth: isSimplified ? (isHalf ? 0.9 : 0.6) : (isHalf ? 1.2 : 0.8), dash: isHalf ? [3, 3] : [])
+                            with: .color(p.cardBorder.opacity(isHalf ? 1.0 : 0.72)),
+                            style: StrokeStyle(lineWidth: isSimplified ? (isHalf ? 0.9 : 0.6) : (isHalf ? 1.2 : 0.9), dash: isHalf ? [3, 3] : [])
                         )
                     }
 

@@ -265,6 +265,7 @@ struct DevoirsView: View {
                                     entry: entry,
                                     mode: pageMode,
                                     isDone: isDone,
+                                    isNew: pageMode == .homework && appState.isHomeworkNew(entry),
                                     theme: theme,
                                     subjectIcon: appState.subjectIcon(forCode: entry.subjectCode, name: entry.subjectName),
                                     subjectColor: appState.subjectColor(forCode: entry.subjectCode, name: entry.subjectName).color,
@@ -585,6 +586,7 @@ struct HomeworkEntryCard: View {
     let entry: HomeworkEntry
     let mode: DevoirsMode
     let isDone: Bool
+    var isNew: Bool = false
     let theme: NotEdThemeID
     let subjectIcon: SubjectIconChoice
     let subjectColor: Color
@@ -643,10 +645,20 @@ struct HomeworkEntryCard: View {
                 )
                 .opacity(showDoneStyle ? 0.65 : 1.0)
 
+                if isNew && !showDoneStyle {
+                    Text("New")
+                        .font(theme.uiFont(size: 9.5, weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(Color.orange))
+                        .fixedSize()
+                }
+
                 if isEval {
                     HStack(spacing: 3) {
-                        Image(systemName: "exclamationmark.circle.fill")
-                            .font(.system(size: 13, weight: .semibold))
+                        Image(systemName: "graduationcap.fill")
+                            .font(.system(size: 12.5, weight: .semibold))
                         Text("Évaluation")
                             .font(theme.uiFont(size: 11, weight: .bold))
                             .lineLimit(1)

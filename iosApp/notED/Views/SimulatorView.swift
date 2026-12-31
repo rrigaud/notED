@@ -1,57 +1,177 @@
 import SwiftUI
 import NotEdShared
 
-private enum SimMode: String, CaseIterable {
-    case simulate = "Simuler"
-    case goal = "Atteindre"
+private enum SimModeV3: String, CaseIterable, Identifiable {
+    case have = "Si j'ai…"
+    case want = "Si je veux…"
+    var id: String { rawValue }
 }
 
+/// Page « Et si… » (UX v3 — Proposition A identique à Android) :
+/// - Haut : Matière, Barème (`/ 5`, `/ 10`, `/ 20`), Coefficient (`0,2 · 0,25 · 0,5 · 1 · 2`, défaut `1`)
+/// - Sélecteur : `Si j'ai…` | `Si je veux…`
+/// - Gauche : Note de la matière (nom complet) · Flèche `→` / `←` · Droite : Moyenne matière (haut) / Moyenne générale (bas)
+/// - Vert pour déjà fait & atteignable, rouge pour hors barème / impossible.
 struct SimulatorView: View {
-    private static let coefficientSteps: [Double] = [0.25, 0.5, 0.75, 1.0, 2.0, 3.0, 4.0]
+    private static let coefOptions: [Double] = [0.2, 0.25, 0.5, 1.0, 2.0]
+    private static let simGreen = Color(red: 0.086, green: 0.639, blue: 0.290)
+    private static let simRed = Color(red: 0.863, green: 0.149, blue: 0.149)
 
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var storeKit: StoreKitManager
-    @Environment(\.horizontalSizeClass) private var sizeClass
-    @State private var mode: SimMode = .simulate
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var mode: SimModeV3 = .have
+    @State private var selectedCoef: Double = 1.0
 
     var body: some View {
         let theme = appState.activeTheme
         let p = theme.palette
+        let isDark = (theme.preferredColorScheme ?? colorScheme) == .dark
         let isLocked = !storeKit.isProUnlocked
-        let isWide = sizeClass == .regular
+        let subjects = appState.sortedSubjects
+        let activeSubjectCode = mode == .have ? appState.simSubjectCode : appState.goalSubjectCode
+        let selectedSubject = subjects.first(where: { $0.code == activeSubjectCode }) ?? subjects.first
+        let subjectLabel = selectedSubject?.name.isEmpty == false ? selectedSubject!.name : "Matière"
 
         NavigationStack {
             VStack(spacing: 0) {
-                SharedHeaderView(appState: appState, showPeriodBar: true)
-
                 ScrollView {
-                    VStack(spacing: 14) {
-                        if isWide {
-                            HStack(alignment: .top, spacing: 16) {
-                                simulateCard(theme: theme, isLocked: isLocked)
-                                goalCard(theme: theme, isLocked: isLocked)
-                            }
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Et si…")
+                            .font(theme.uiFont(size: 22, weight: .bold))
+                            .foregroundStyle(p.text)
+                            .padding(.top, 8)
+                            .padding(.horizontal, 2)
+
+                        if subjects.isEmpty {
+                            Text("Aucune matière disponible pour simuler.")
+                                .font(theme.uiFont(size: 14))
+                                .foregroundStyle(p.muted)
                         } else {
-                            // Sélecteur natif 2 modes
+                            // 1. Encart Matière / Barème / Coefficient
+                            VStack(spacing: 10) {
+                                HStack {
+                                    Text("Matière")
+                                        .font(theme.uiFont(size: 13.5, weight: .semibold))
+                                        .foregroundStyle(p.text)
+                                    Spacer()
+                                    Picker("Matière", selection: Binding(
+                                        get: { selectedSubject?.code ?? "" },
+                                        set: { code in
+                                            appState.simSubjectCode = code
+                                            appState.goalSubjectCode = code
+                                        }
+                                    )) {
+                                        ForEach(subjects, id: \.code) { s in
+                                            Text(s.name).tag(s.code)
+                                        }
+                                    }
+                                    .tint(p.accent)
+                                }
+
+                                HStack {
+                                    Text("Barème")
+                                        .font(theme.uiFont(size: 13.5, weight: .semibold))
+                                        .foregroundStyle(p.text)
+                                    Spacer()
+                                    Picker("Barème", selection: Binding(
+                                        get: { appState.simOutOf },
+                                        set: { scale in
+                                            let scaled = (appState.simValue / appState.simOutOf) * scale
+                                            let snapped = (scaled * 2.0).rounded() / 2.0
+                                            appState.simValue = min(scale, max(0, snapped))
+                                            appState.simOutOf = scale
+                                        }
+                                    )) {
+                                        Text("/ 5").tag(5.0)
+                                        Text("/ 10").tag(10.0)
+                                        Text("/ 20").tag(20.0)
+                                    }
+                                    .pickerStyle(.segmented)
+                                    .labelsHidden()
+                                    .frame(width: 175)
+                                }
+
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text("Coefficient")
+                                        .font(theme.uiFont(size: 13.5, weight: .semibold))
+                                        .foregroundStyle(p.text)
+                                    Picker("Coefficient", selection: $selectedCoef) {
+                                        ForEach(Self.coefOptions, id: \.self) { c in
+                                            Text(NumberFormatters.coef(c)).tag(c)
+                                        }
+                                    }
+                                    .pickerStyle(.segmented)
+                                    .labelsHidden()
+                                    .onChange(of: selectedCoef) { _, newCoef in
+                                        appState.simCoefficient = newCoef
+                                        appState.goalCoefficient = newCoef
+                                    }
+                                }
+                            }
+                            .padding(12)
+                            .notEdCard(theme: theme)
+
+                            // 2. Mode : « Si j'ai… » / « Si je veux… »
                             Picker("Mode", selection: $mode) {
-                                ForEach(SimMode.allCases, id: \.self) { m in
+                                ForEach(SimModeV3.allCases) { m in
                                     Text(m.rawValue).tag(m)
                                 }
                             }
                             .pickerStyle(.segmented)
                             .labelsHidden()
-
-                            Group {
-                                if mode == .simulate {
-                                    simulateCard(theme: theme, isLocked: isLocked)
-                                } else {
-                                    goalCard(theme: theme, isLocked: isLocked)
+                            .onChange(of: mode) { _, newMode in
+                                if newMode == .want {
+                                    let baseAvg = appState.goalScope == .general
+                                        ? appState.currentSummary?.generalAverage?.doubleValue
+                                        : selectedSubject?.average?.doubleValue
+                                    if let baseAvg {
+                                        appState.goalTarget = min(20, max(0, (baseAvg * 10.0).rounded() / 10.0))
+                                    }
                                 }
                             }
+
+                            // 3. Deux encarts côte à côte reliés par une flèche directionnelle
+                            let isHave = mode == .have
+                            HStack(alignment: .center, spacing: 6) {
+                                leftCard(
+                                    subjectLabel: subjectLabel,
+                                    isHave: isHave,
+                                    theme: theme,
+                                    isDark: isDark
+                                )
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                                Image(systemName: isHave ? "arrow.right" : "arrow.left")
+                                    .font(.system(size: 12, weight: .bold))
+                                    .foregroundStyle(p.accent)
+                                    .frame(width: 24, height: 24)
+                                    .background(Circle().fill(p.cardFill))
+                                    .overlay(Circle().stroke(p.cardBorder, lineWidth: 1))
+
+                                rightCard(
+                                    subjectLabel: subjectLabel,
+                                    selectedSubject: selectedSubject,
+                                    isHave: isHave,
+                                    theme: theme,
+                                    isDark: isDark
+                                )
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            }
+                            .fixedSize(horizontal: false, vertical: true)
+
+                            // 4. Bandeau de synthèse
+                            summaryBanner(
+                                subjectLabel: subjectLabel,
+                                isHave: isHave,
+                                theme: theme
+                            )
                         }
                     }
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, 14)
                     .padding(.bottom, 24)
+                    .opacity(isLocked ? 0.65 : 1)
+                    .allowsHitTesting(!isLocked)
                 }
 
                 if isLocked {
@@ -73,266 +193,277 @@ struct SimulatorView: View {
             .background {
                 ThemeBackgroundView(theme: theme)
             }
+            .onAppear {
+                selectedCoef = 1.0
+                appState.simCoefficient = 1.0
+                appState.goalCoefficient = 1.0
+                if let first = subjects.first {
+                    if appState.simSubjectCode.isEmpty { appState.simSubjectCode = first.code }
+                    if appState.goalSubjectCode.isEmpty { appState.goalSubjectCode = first.code }
+                }
+            }
             .toolbar(.hidden, for: .navigationBar)
         }
     }
 
-    private func simulateCard(theme: NotEdThemeID, isLocked: Bool) -> some View {
+    private func leftCard(
+        subjectLabel: String,
+        isHave: Bool,
+        theme: NotEdThemeID,
+        isDark: Bool
+    ) -> some View {
         let p = theme.palette
-        let subjects = appState.currentSummary?.subjects ?? []
+        let res = computedGoalResult()
+        let statusColor: Color = {
+            guard let res else { return p.muted }
+            return (res.isAlreadyGuaranteed || res.isAchievable) ? Self.simGreen : Self.simRed
+        }()
+
+        return VStack(alignment: .leading, spacing: 8) {
+            if isHave {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Note \(subjectLabel)")
+                        .font(theme.uiFont(size: 11.5, weight: .semibold))
+                        .foregroundStyle(p.muted)
+                        .lineLimit(1)
+                    HStack(alignment: .lastTextBaseline, spacing: 2) {
+                        Text(NumberFormatters.french(appState.simValue, maxDecimals: 1))
+                            .font(theme.numberFont(size: 24, weight: .bold))
+                            .foregroundStyle(p.text)
+                        Text("/\(Int(appState.simOutOf))")
+                            .font(theme.numberFont(size: 12, weight: .medium))
+                            .foregroundStyle(p.muted)
+                    }
+                }
+                Spacer(minLength: 0)
+                Slider(value: $appState.simValue, in: 0...appState.simOutOf, step: 0.5)
+                    .tint(p.accent)
+            } else {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Note à obtenir")
+                        .font(theme.uiFont(size: 11.5, weight: .semibold))
+                        .foregroundStyle(p.muted)
+                        .lineLimit(1)
+
+                    if let res {
+                        if res.isAlreadyGuaranteed {
+                            Text("Déjà fait")
+                                .font(theme.uiFont(size: 20, weight: .bold))
+                                .foregroundStyle(Self.simGreen)
+                        } else {
+                            HStack(alignment: .lastTextBaseline, spacing: 2) {
+                                Text(NumberFormatters.french(res.requiredGrade, maxDecimals: 1))
+                                    .font(theme.numberFont(size: 24, weight: .bold))
+                                    .foregroundStyle(statusColor)
+                                Text("/\(NumberFormatters.french(res.outOf, maxDecimals: 0))")
+                                    .font(theme.numberFont(size: 12, weight: .medium))
+                                    .foregroundStyle(p.muted)
+                            }
+                        }
+                    } else {
+                        Text("—")
+                            .font(theme.numberFont(size: 24, weight: .bold))
+                            .foregroundStyle(p.muted)
+                    }
+                }
+                Spacer(minLength: 0)
+                if let res {
+                    let badgeLabel = res.isAlreadyGuaranteed ? "Même avec 0" : (res.isAchievable ? "Atteignable" : "Hors barème")
+                    Text(badgeLabel)
+                        .font(theme.uiFont(size: 10.5, weight: .bold))
+                        .foregroundStyle(statusColor)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Capsule().fill(statusColor.opacity(0.14)))
+                        .lineLimit(1)
+                }
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(
+            RoundedRectangle(cornerRadius: p.cornerRadius, style: .continuous)
+                .fill(isHave ? p.accentSoft.opacity(isDark ? 0.45 : 0.55) : p.cardFill)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: p.cornerRadius, style: .continuous)
+                .stroke(isHave ? p.accent.opacity(0.75) : p.cardBorder, lineWidth: isHave ? 1.5 : 1)
+        )
+    }
+
+    private func rightCard(
+        subjectLabel: String,
+        selectedSubject: ComputedSubject?,
+        isHave: Bool,
+        theme: NotEdThemeID,
+        isDark: Bool
+    ) -> some View {
+        let p = theme.palette
         let comparison = appState.simulationComparison
-        let simSubject = comparison?.simulated.subjects.first(where: { $0.code == appState.simSubjectCode })
+        let simSub = comparison?.simulated.subjects.first(where: { $0.code == appState.simSubjectCode })
         let subDelta = comparison?.subjectDeltas[appState.simSubjectCode]?.doubleValue ?? 0
         let genDelta = comparison?.generalAverageDelta?.doubleValue ?? 0
 
-        return VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text("SIMULER UNE NOTE")
-                    .font(theme.uiFont(size: 12, weight: .semibold))
-                    .foregroundStyle(p.muted)
-                Spacer()
-                if isLocked {
-                    Text("PRO")
-                        .font(theme.uiFont(size: 10, weight: .bold))
-                        .foregroundStyle(p.accent)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(Capsule().fill(p.accentSoft))
-                }
-            }
-
-            HStack(spacing: 10) {
-                resultTile(
-                    title: simSubject?.name ?? "Matière",
-                    value: simSubject?.average?.doubleValue,
+        return VStack(alignment: .leading, spacing: 6) {
+            if isHave {
+                avgDeltaBlock(
+                    label: "Moy. \(subjectLabel)",
+                    value: simSub?.average?.doubleValue,
                     delta: subDelta,
-                    highlighted: true,
                     theme: theme
                 )
-                resultTile(
-                    title: "Générale",
+                Divider().overlay(p.cardBorder.opacity(0.75))
+                avgDeltaBlock(
+                    label: "Moy. générale",
                     value: comparison?.simulated.generalAverage?.doubleValue,
                     delta: genDelta,
-                    highlighted: false,
                     theme: theme
                 )
-            }
-
-            VStack(spacing: 12) {
-                HStack {
-                    Text("Matière")
-                        .font(theme.uiFont(size: 15, weight: .regular))
-                        .foregroundStyle(p.text)
-                    Spacer()
-                    Picker("Matière", selection: $appState.simSubjectCode) {
-                        ForEach(subjects, id: \.code) { s in
-                            Text(s.name).tag(s.code)
+            } else {
+                let isSubj = appState.goalScope == .subject
+                goalSliderBlock(
+                    label: "Moy. \(subjectLabel)",
+                    value: isSubj ? appState.goalTarget : (selectedSubject?.average?.doubleValue ?? appState.goalTarget),
+                    isActive: isSubj,
+                    theme: theme,
+                    onSelect: {
+                        appState.goalScope = .subject
+                        if let avg = selectedSubject?.average?.doubleValue {
+                            appState.goalTarget = min(20, max(0, (avg * 10.0).rounded() / 10.0))
                         }
                     }
-                    .tint(p.accent)
-                }
-
-                HStack {
-                    Text("Barème")
-                        .font(theme.uiFont(size: 15, weight: .regular))
-                        .foregroundStyle(p.text)
-                    Spacer()
-                    Picker("Barème", selection: Binding(
-                        get: { appState.simOutOf },
-                        set: { scale in
-                            let scaled = (appState.simValue / appState.simOutOf) * scale
-                            let snapped = (scaled * 2.0).rounded() / 2.0
-                            appState.simValue = min(scale, max(0, snapped))
-                            appState.simOutOf = scale
+                )
+                Divider().overlay(p.cardBorder.opacity(0.75))
+                goalSliderBlock(
+                    label: "Moy. générale",
+                    value: !isSubj ? appState.goalTarget : (appState.currentSummary?.generalAverage?.doubleValue ?? appState.goalTarget),
+                    isActive: !isSubj,
+                    theme: theme,
+                    onSelect: {
+                        appState.goalScope = .general
+                        if let avg = appState.currentSummary?.generalAverage?.doubleValue {
+                            appState.goalTarget = min(20, max(0, (avg * 10.0).rounded() / 10.0))
                         }
-                    )) {
-                        Text("/ 5").tag(5.0)
-                        Text("/ 10").tag(10.0)
-                        Text("/ 20").tag(20.0)
                     }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .frame(width: 165)
-                }
-
-                VStack(spacing: 4) {
-                    HStack {
-                        Text("Note imaginée")
-                            .font(theme.uiFont(size: 15, weight: .regular))
-                            .foregroundStyle(p.text)
-                        Spacer()
-                        Text("\(NumberFormatters.french(appState.simValue))/\(Int(appState.simOutOf))")
-                            .font(theme.numberFont(size: 15, weight: .bold))
-                            .foregroundStyle(p.text)
-                    }
-                    Slider(value: $appState.simValue, in: 0...appState.simOutOf, step: 0.5)
-                        .tint(p.accent)
-                }
-
-                VStack(spacing: 4) {
-                    HStack {
-                        Text("Coefficient")
-                            .font(theme.uiFont(size: 15, weight: .regular))
-                            .foregroundStyle(p.text)
-                        Spacer()
-                        Text(NumberFormatters.coef(appState.simCoefficient))
-                            .font(theme.numberFont(size: 15, weight: .bold))
-                            .foregroundStyle(p.text)
-                    }
-                    Slider(
-                        value: coefficientIndexBinding(for: $appState.simCoefficient),
-                        in: 0...Double(Self.coefficientSteps.count - 1),
-                        step: 1
-                    )
-                        .tint(p.accent)
-                }
+                )
             }
         }
-        .padding(14)
-        .notEdCard(theme: theme)
-        .opacity(isLocked ? 0.65 : 1)
-        .allowsHitTesting(!isLocked)
-    }
-
-    private func goalCard(theme: NotEdThemeID, isLocked: Bool) -> some View {
-        let p = theme.palette
-        let subjects = appState.currentSummary?.subjects ?? []
-        let result = appState.goalResult
-        let selectedSubjectName = subjects.first(where: { $0.code == appState.goalSubjectCode })?.name ?? "Matière"
-
-        return VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text("CALCULATEUR D'OBJECTIF")
-                    .font(theme.uiFont(size: 12, weight: .semibold))
-                    .foregroundStyle(p.muted)
-                Spacer()
-                if isLocked {
-                    Text("PRO")
-                        .font(theme.uiFont(size: 10, weight: .bold))
-                        .foregroundStyle(p.accent)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(Capsule().fill(p.accentSoft))
-                }
-            }
-
-            Picker("Portée", selection: $appState.goalScope) {
-                ForEach(GoalScope.allCases, id: \.self) { scope in
-                    Text(scope.rawValue).tag(scope)
-                }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-
-            VStack(spacing: 4) {
-                Text(appState.goalScope == .subject
-                     ? "Objectif \(NumberFormatters.french2(appState.goalTarget)) en \(selectedSubjectName)"
-                     : "Objectif \(NumberFormatters.french2(appState.goalTarget)) de générale via \(selectedSubjectName)")
-                    .font(theme.uiFont(size: 12, weight: .regular))
-                    .foregroundStyle(p.muted)
-                Text(result?.message ?? "—")
-                    .font(theme.numberFont(size: 17, weight: .bold))
-                    .foregroundStyle(
-                        (result?.isAchievable ?? true)
-                            ? p.text
-                            : (p.isHighlighter ? Color(red: 0.784, green: 0.100, blue: 0.100) : p.accent)
-                    )
-                    .multilineTextAlignment(.center)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(14)
-            .background(RoundedRectangle(cornerRadius: 14).fill(p.accentSoft))
-
-            VStack(spacing: 12) {
-                HStack {
-                    Text(appState.goalScope == .subject ? "Matière" : "Matière à booster")
-                        .font(theme.uiFont(size: 15, weight: .regular))
-                        .foregroundStyle(p.text)
-                    Spacer()
-                    Picker("Matière", selection: $appState.goalSubjectCode) {
-                        ForEach(subjects, id: \.code) { s in
-                            Text(s.name).tag(s.code)
-                        }
-                    }
-                    .tint(p.accent)
-                }
-
-                VStack(spacing: 4) {
-                    HStack {
-                        Text("Moyenne cible")
-                            .font(theme.uiFont(size: 15, weight: .regular))
-                            .foregroundStyle(p.text)
-                        Spacer()
-                        Text(NumberFormatters.french2(appState.goalTarget))
-                            .font(theme.numberFont(size: 15, weight: .bold))
-                            .foregroundStyle(p.text)
-                    }
-                    Slider(value: $appState.goalTarget, in: 8...20, step: 0.25)
-                        .tint(p.accent)
-                }
-
-                VStack(spacing: 4) {
-                    HStack {
-                        Text("Coefficient du devoir")
-                            .font(theme.uiFont(size: 15, weight: .regular))
-                            .foregroundStyle(p.text)
-                        Spacer()
-                        Text(NumberFormatters.coef(appState.goalCoefficient))
-                            .font(theme.numberFont(size: 15, weight: .bold))
-                            .foregroundStyle(p.text)
-                    }
-                    Slider(
-                        value: coefficientIndexBinding(for: $appState.goalCoefficient),
-                        in: 0...Double(Self.coefficientSteps.count - 1),
-                        step: 1
-                    )
-                        .tint(p.accent)
-                }
-            }
-        }
-        .padding(14)
-        .notEdCard(theme: theme)
-        .opacity(isLocked ? 0.65 : 1)
-        .allowsHitTesting(!isLocked)
-    }
-
-    private func coefficientIndexBinding(for binding: Binding<Double>) -> Binding<Double> {
-        Binding<Double>(
-            get: {
-                let current = binding.wrappedValue
-                let closestIndex = Self.coefficientSteps.enumerated().min(by: {
-                    abs($0.element - current) < abs($1.element - current)
-                })?.offset ?? 0
-                return Double(closestIndex)
-            },
-            set: { newIndex in
-                let idx = min(max(Int(newIndex.rounded()), 0), Self.coefficientSteps.count - 1)
-                binding.wrappedValue = Self.coefficientSteps[idx]
-            }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 9)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: p.cornerRadius, style: .continuous)
+                .fill(!isHave ? p.accentSoft.opacity(isDark ? 0.45 : 0.55) : p.cardFill)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: p.cornerRadius, style: .continuous)
+                .stroke(!isHave ? p.accent.opacity(0.75) : p.cardBorder, lineWidth: !isHave ? 1.5 : 1)
         )
     }
 
-    private func resultTile(title: String, value: Double?, delta: Double, highlighted: Bool, theme: NotEdThemeID) -> some View {
+    private func avgDeltaBlock(label: String, value: Double?, delta: Double, theme: NotEdThemeID) -> some View {
         let p = theme.palette
-        let positiveColor = Color(red: 0.086, green: 0.639, blue: 0.290)
-        let negativeColor = p.isHighlighter ? Color(red: 0.784, green: 0.100, blue: 0.100) : p.accent
-        return VStack(alignment: .leading, spacing: 3) {
-            Text(title)
-                .font(theme.uiFont(size: 12, weight: .regular))
+        let deltaColor: Color = delta > 0.004 ? Self.simGreen : (delta < -0.004 ? Self.simRed : p.muted)
+        return VStack(alignment: .leading, spacing: 2) {
+            Text(label)
+                .font(theme.uiFont(size: 11, weight: .semibold))
                 .foregroundStyle(p.muted)
                 .lineLimit(1)
-            Text(value.map { NumberFormatters.french2($0) } ?? "—")
-                .font(theme.numberFont(size: 22, weight: .bold))
-                .foregroundStyle(p.text)
-            Text("\(delta >= 0 ? "+" : "")\(NumberFormatters.french2(delta)) pt")
-                .font(theme.numberFont(size: 12, weight: .bold))
-                .foregroundStyle(delta >= 0 ? positiveColor : negativeColor)
+            HStack(alignment: .lastTextBaseline) {
+                Text(value.map { NumberFormatters.french2($0) } ?? "—")
+                    .font(theme.numberFont(size: 18, weight: .bold))
+                    .foregroundStyle(p.text)
+                Spacer()
+                Text(NumberFormatters.signedGap(delta))
+                    .font(theme.numberFont(size: 11.5, weight: .bold))
+                    .foregroundStyle(deltaColor)
+            }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .background(
-            RoundedRectangle(cornerRadius: 14)
-                .fill(highlighted ? p.accentSoft : p.barTrack.opacity(0.6))
-        )
+    }
+
+    private func goalSliderBlock(
+        label: String,
+        value: Double,
+        isActive: Bool,
+        theme: NotEdThemeID,
+        onSelect: @escaping () -> Void
+    ) -> some View {
+        let p = theme.palette
+        return VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                Text("\(isActive ? "●" : "○") \(label)")
+                    .font(theme.uiFont(size: 11, weight: .semibold))
+                    .foregroundStyle(isActive ? p.accent : p.muted)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                Text(NumberFormatters.french(value, maxDecimals: 1))
+                    .font(theme.numberFont(size: 15.5, weight: .bold))
+                    .foregroundStyle(p.text)
+            }
+            .contentShape(Rectangle())
+            .onTapGesture(perform: onSelect)
+
+            if isActive {
+                Slider(value: $appState.goalTarget, in: 0...20, step: 0.1)
+                    .tint(p.accent)
+            }
+        }
+        .opacity(isActive ? 1.0 : 0.65)
+    }
+
+    @ViewBuilder
+    private func summaryBanner(subjectLabel: String, isHave: Bool, theme: NotEdThemeID) -> some View {
+        let p = theme.palette
+        if isHave, let comparison = appState.simulationComparison {
+            let subAvg = comparison.simulated.subjects.first(where: { $0.code == appState.simSubjectCode })?.average?.doubleValue
+            let genDelta = comparison.generalAverageDelta?.doubleValue ?? 0
+            let deltaColor: Color = genDelta > 0.004 ? Self.simGreen : (genDelta < -0.004 ? Self.simRed : p.muted)
+
+            HStack(spacing: 8) {
+                Text("Avec \(NumberFormatters.french(appState.simValue, maxDecimals: 1))/\(Int(appState.simOutOf)) (coef \(NumberFormatters.coef(selectedCoef))), \(subjectLabel) passe à \(subAvg.map { NumberFormatters.french2($0) } ?? "—").")
+                    .font(theme.uiFont(size: 12, weight: .medium))
+                    .foregroundStyle(p.text)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text("\(NumberFormatters.signedGap(genDelta)) gén.")
+                    .font(theme.numberFont(size: 12, weight: .bold))
+                    .foregroundStyle(deltaColor)
+                    .fixedSize()
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .notEdCard(theme: theme)
+        } else if !isHave, let res = computedGoalResult() {
+            let color: Color = (res.isAlreadyGuaranteed || res.isAchievable) ? Self.simGreen : Self.simRed
+            Text(res.message)
+                .font(theme.uiFont(size: 12, weight: .semibold))
+                .foregroundStyle(color)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .notEdCard(theme: theme)
+        }
+    }
+
+    private func computedGoalResult() -> TargetGradeResult? {
+        guard let summary = appState.currentSummary else { return nil }
+        switch appState.goalScope {
+        case .subject:
+            guard let subject = summary.subjects.first(where: { $0.code == appState.goalSubjectCode }) else { return nil }
+            return TargetGradeCalculator.shared.calculateRequiredGrade(
+                subject: subject,
+                targetAverageOn20: appState.goalTarget,
+                nextCoefficient: selectedCoef,
+                outOf: appState.simOutOf
+            )
+        case .general:
+            return TargetGradeCalculator.shared.calculateRequiredGradeForGeneralAverage(
+                periodSummary: summary,
+                subjectCode: appState.goalSubjectCode,
+                targetGeneralAverageOn20: appState.goalTarget,
+                nextCoefficient: selectedCoef,
+                outOf: appState.simOutOf
+            )
+        }
     }
 }

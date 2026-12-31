@@ -159,12 +159,10 @@ struct EdtView: View {
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))
             }
-
-            EdtSyncToastView(appState: appState, theme: theme)
-                .padding(.top, 6)
-                .zIndex(30)
         }
         .onChange(of: selectedDayIso) { _, newIso in
+            appState.flushEdtDaySeen(excluding: newIso)
+            appState.queueEdtDaySeen(newIso)
             guard !isSyncingWeekAndDay else { return }
             guard let target = weeks.first(where: { w in
                 w.dayDates.contains { EdtDateHelper.isoString(from: $0) == newIso }
@@ -208,6 +206,7 @@ struct EdtView: View {
             Task { await loadWeek(activeWeek, showToast: false) }
         }
         .task {
+            appState.queueEdtDaySeen(selectedDayIso)
             if appState.timetableByWeek[activeWeek.mondayIso] == nil {
                 await loadWeek(activeWeek, showToast: false)
             }
@@ -309,74 +308,94 @@ struct EdtView: View {
                 let isSelected = iso == selectedDayIso
                 let isToday = iso == todayIso
                 let slotsForDay = weekSlots.filter { $0.startDate.hasPrefix(iso) }
-                let hasChange = slotsForDay.contains {
+                let hasUnseenChange = appState.isEdtDayHasUnseenChange(iso)
+                let hasChange = hasUnseenChange || slotsForDay.contains {
                     $0.isCancelled || $0.isModified || (appState.timetableDiffsBySlotId[$0.id]?.hasAnyDiff == true)
                 }
                 let hasEval = EdtDateHelper.dayHasEvaluation(iso: iso, homeworkPayload: appState.homeworkPayload)
+
+                let evalColor: Color = p.isHighlighter && isSelected
+                    ? Color.highlighterEvalInk
+                    : (isSelected ? Color(red: 0.996, green: 0.792, blue: 0.792) : Color(red: 0.863, green: 0.149, blue: 0.149))
+                let changeColor: Color = p.isHighlighter && isSelected
+                    ? Color.highlighterEvalInk
+                    : (isSelected ? Color(red: 0.992, green: 0.902, blue: 0.541) : Color.orange)
 
                 Button {
                     withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
                         selectedDayIso = iso
                     }
                 } label: {
-                    VStack(spacing: 2) {
-                        Text(EdtDateHelper.shortWeekday(day))
-                            .font(theme.uiFont(size: 10, weight: isSelected && p.isHighlighter ? .bold : .semibold))
-                            .foregroundStyle(
-                                p.isHighlighter
-                                    ? (isSelected ? p.accent.highlighterActiveForeground.opacity(0.88) : p.accent.highlighterPastelForeground)
-                                    : (isSelected ? .white.opacity(0.88) : p.muted)
-                            )
-
-                        Text(EdtDateHelper.dayNumber(day))
-                            .font(theme.numberFont(size: 13.5, weight: .bold))
-                            .foregroundStyle(
-                                p.isHighlighter
-                                    ? (isSelected ? p.accent.highlighterActiveForeground : p.text)
-                                    : (isSelected ? .white : p.text)
-                            )
-
-                        HStack(spacing: 3) {
-                            if hasEval {
-                                Circle()
-                                    .fill(isSelected ? (p.isHighlighter ? Color.highlighterEvalInk : Color(red: 0.99, green: 0.90, blue: 0.54)) : Color.orange)
-                                    .frame(width: 5, height: 5)
-                            }
-                            if hasChange {
-                                Circle()
-                                    .fill(isSelected ? (p.isHighlighter ? Color.highlighterEvalInk : Color.white) : p.accent)
-                                    .frame(width: 5, height: 5)
-                            }
-                        }
-                        .frame(height: 5)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
-                    .background {
-                        if p.isHighlighter {
-                            HighlighterPillBackground(
-                                color: p.accent,
-                                isActive: isSelected,
-                                isDark: theme.preferredColorScheme == .dark,
-                                rotation: isSelected ? -1.1 : -0.6,
-                                underlineThickness: 2.8
-                            )
-                        } else {
-                            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                .fill(isSelected ? p.accent : p.cardFill)
-                        }
-                    }
-                    .overlay {
-                        if !p.isHighlighter {
-                            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                .stroke(
-                                    isSelected ? p.accent : (isToday ? p.accent.opacity(0.75) : p.cardBorder),
-                                    lineWidth: isToday && !isSelected ? 1.4 : 0.9
+                    ZStack(alignment: .topTrailing) {
+                        VStack(spacing: 2) {
+                            Text(EdtDateHelper.shortWeekday(day))
+                                .font(theme.uiFont(size: 10, weight: isSelected && p.isHighlighter ? .bold : .semibold))
+                                .foregroundStyle(
+                                    p.isHighlighter
+                                        ? (isSelected ? p.accent.highlighterActiveForeground.opacity(0.88) : p.accent.highlighterPastelForeground)
+                                        : (isSelected ? .white.opacity(0.88) : p.muted)
                                 )
-                        } else if isToday && !isSelected {
-                            HighlighterStroke()
-                                .stroke(p.accent.highlighterDarkened(factor: 0.58).opacity(0.75), lineWidth: 1.2)
-                                .rotationEffect(.degrees(-0.6))
+
+                            Text(EdtDateHelper.dayNumber(day))
+                                .font(theme.numberFont(size: 13.5, weight: .bold))
+                                .foregroundStyle(
+                                    p.isHighlighter
+                                        ? (isSelected ? p.accent.highlighterActiveForeground : p.text)
+                                        : (isSelected ? .white : p.text)
+                                )
+
+                            HStack(spacing: 4) {
+                                if hasEval {
+                                    Image(systemName: "graduationcap.fill")
+                                        .font(.system(size: 11, weight: .bold))
+                                        .foregroundStyle(evalColor)
+                                }
+                                if hasChange {
+                                    Image(systemName: "calendar.badge.exclamationmark")
+                                        .font(.system(size: 11, weight: .bold))
+                                        .foregroundStyle(changeColor)
+                                }
+                            }
+                            .frame(height: 14)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 5)
+                        .background {
+                            if p.isHighlighter {
+                                HighlighterPillBackground(
+                                    color: p.accent,
+                                    isActive: isSelected,
+                                    isDark: theme.preferredColorScheme == .dark,
+                                    rotation: isSelected ? -1.1 : -0.6,
+                                    underlineThickness: 2.8
+                                )
+                            } else {
+                                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                    .fill(isSelected ? p.accent : p.cardFill)
+                            }
+                        }
+                        .overlay {
+                            if !p.isHighlighter {
+                                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                    .stroke(
+                                        isSelected ? p.accent : (isToday ? p.accent.opacity(0.75) : p.cardBorder),
+                                        lineWidth: isToday && !isSelected ? 1.4 : 0.9
+                                    )
+                            } else if isToday && !isSelected {
+                                HighlighterStroke()
+                                    .stroke(p.accent.highlighterDarkened(factor: 0.58).opacity(0.75), lineWidth: 1.2)
+                                    .rotationEffect(.degrees(-0.6))
+                            }
+                        }
+
+                        if hasUnseenChange {
+                            Text("New")
+                                .font(theme.uiFont(size: 8.5, weight: .bold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1.5)
+                                .background(Capsule().fill(Color.orange))
+                                .offset(x: 4, y: -6)
                         }
                     }
                     .scaleEffect(p.isHighlighter && isSelected ? 1.03 : 1.0)
@@ -389,7 +408,12 @@ struct EdtView: View {
     // MARK: - Actions
 
     private func loadWeek(_ week: EdtWeekOption, showToast: Bool) async {
-        await appState.refreshTimetable(mondayIso: week.mondayIso, sundayIso: week.sundayIso, showToast: showToast)
+        await appState.refreshTimetable(
+            mondayIso: week.mondayIso,
+            sundayIso: week.sundayIso,
+            showToast: showToast,
+            silentIfCached: !showToast
+        )
     }
 
     private func loadWeek(offset: Int, showToast: Bool) async {
@@ -641,10 +665,11 @@ private struct EdtCourseRow: View {
                         } else {
                             if homeworkInfo.hasEval {
                                 badge(
-                                    "! Éval.",
+                                    "Éval.",
                                     bg: p.isHighlighter ? Color.highlighterEvalYellow.opacity(0.95) : p.accent.opacity(isDark ? 0.25 : 0.13),
                                     fg: p.isHighlighter ? Color.highlighterEvalInk : p.accent,
-                                    border: p.isHighlighter ? .clear : p.accent.opacity(0.45)
+                                    border: p.isHighlighter ? .clear : p.accent.opacity(0.45),
+                                    systemImage: "graduationcap.fill"
                                 )
                             } else if homeworkInfo.hasHomework {
                                 badge("Devoir", bg: Color(red: 0.118, green: 0.227, blue: 0.541).opacity(isDark ? 0.25 : 0.10), fg: Color(red: 0.118, green: 0.227, blue: 0.541))
@@ -689,29 +714,35 @@ private struct EdtCourseRow: View {
         .opacity(slot.isCancelled ? 0.62 : 1.0)
     }
 
-    private func badge(_ text: String, bg: Color, fg: Color, border: Color = .clear) -> some View {
+    private func badge(_ text: String, bg: Color, fg: Color, border: Color = .clear, systemImage: String? = nil) -> some View {
         let isHl = theme.palette.isHighlighter
-        return Text(text)
-            .font(theme.uiFont(size: 9.5, weight: .bold))
-            .foregroundStyle(fg)
-            .padding(.horizontal, isHl ? 6.5 : 5.5)
-            .padding(.vertical, isHl ? 2 : 1.5)
-            .background {
-                if isHl {
-                    HighlighterStroke()
-                        .fill(bg)
-                        .rotationEffect(.degrees(-1.0))
-                } else {
-                    Capsule().fill(bg)
-                }
+        return HStack(spacing: 3) {
+            if let systemImage {
+                Image(systemName: systemImage)
+                    .font(.system(size: 9.5, weight: .bold))
             }
-            .overlay {
-                if !isHl {
-                    Capsule().stroke(border, lineWidth: 0.8)
-                }
+            Text(text)
+                .font(theme.uiFont(size: 9.5, weight: .bold))
+                .lineLimit(1)
+        }
+        .foregroundStyle(fg)
+        .padding(.horizontal, isHl ? 6.5 : 5.5)
+        .padding(.vertical, isHl ? 2 : 1.5)
+        .background {
+            if isHl {
+                HighlighterStroke()
+                    .fill(bg)
+                    .rotationEffect(.degrees(-1.0))
+            } else {
+                Capsule().fill(bg)
             }
-            .lineLimit(1)
-            .fixedSize()
+        }
+        .overlay {
+            if !isHl {
+                Capsule().stroke(border, lineWidth: 0.8)
+            }
+        }
+        .fixedSize()
     }
 }
 

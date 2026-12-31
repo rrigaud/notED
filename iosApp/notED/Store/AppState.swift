@@ -39,7 +39,7 @@ struct TimetableSlotSnapshot: Codable, Equatable {
     let isCancelled: Bool
 }
 
-struct TimetableSlotDiff: Equatable {
+struct TimetableSlotDiff: Codable, Equatable {
     let previousRoom: String?
     let previousTeacher: String?
     let newlyCancelled: Bool
@@ -47,6 +47,17 @@ struct TimetableSlotDiff: Equatable {
     var hasAnyDiff: Bool {
         previousRoom != nil || previousTeacher != nil || newlyCancelled
     }
+}
+
+struct InlineSyncFeedback: Equatable {
+    enum Kind: Equatable {
+        case sending
+        case savedRemote
+        case savedLocalOnly
+        case refreshed(String)
+        case refreshFailed
+    }
+    let kind: Kind
 }
 
 struct MessageFolderSelection: Hashable, Identifiable {
@@ -66,11 +77,13 @@ struct MessageFolderSelection: Hashable, Identifiable {
 
 enum AppTab: Hashable {
     case home
-    case notes
+    case edt
     case homework
     case messages
-    case simulator
+    case notes
 }
+
+let notesGeneralDetailKey = "__MOY_GEN__"
 
 struct PeriodOption: Identifiable, Equatable {
     let code: String
@@ -87,10 +100,14 @@ final class AppState: ObservableObject {
     @Published var activeTab: AppTab = .home {
         didSet {
             guard oldValue != activeTab else { return }
+            if oldValue == .homework && activeTab != .homework {
+                markAllCurrentHomeworkSeen()
+            }
+            if oldValue == .edt && activeTab != .edt {
+                flushEdtDaySeen()
+            }
             if activeTab == .notes {
                 markAllCurrentGradesSeen()
-            } else if activeTab == .homework {
-                markAllCurrentHomeworkSeen()
             }
         }
     }
@@ -99,6 +116,9 @@ final class AppState: ObservableObject {
     @Published var errorMessage: String?
     @Published var notesSyncFeedback: NotesSyncFeedback?
     private var notesFeedbackTask: Task<Void, Never>?
+
+    // Overlay global d'aperçu zoomé flouté d'une évaluation (Accueil + Notes)
+    @Published var zoomedGrade: ComputedGrade?
 
     // Navigation directe depuis Accueil -> Notes (sur une matière/note ou mode MOY)
     @Published var pendingNotesSubjectCode: String?
@@ -110,11 +130,58 @@ final class AppState: ObservableObject {
     @Published var homePeriodSummary: PeriodSummary?
     @Published var homeRecentGrades: [ComputedGrade] = []
 
-    func openNotesGeneral() {
+    var homeInlineSyncFeedback: InlineSyncFeedback? {
+        if let hw = homeworkSyncFeedback {
+            switch hw {
+            case .sending: return InlineSyncFeedback(kind: .sending)
+            case .savedRemote: return InlineSyncFeedback(kind: .savedRemote)
+            case .savedLocalOnly: return InlineSyncFeedback(kind: .savedLocalOnly)
+            case .refreshed(let t): return InlineSyncFeedback(kind: .refreshed(t))
+            case .refreshFailed: return InlineSyncFeedback(kind: .refreshFailed)
+            }
+        }
+        if let n = notesSyncFeedback {
+            switch n {
+            case .refreshed(let t): return InlineSyncFeedback(kind: .refreshed(t))
+            case .refreshFailed: return InlineSyncFeedback(kind: .refreshFailed)
+            }
+        }
+        if let m = messagesSyncFeedback {
+            switch m {
+            case .refreshed(let t): return InlineSyncFeedback(kind: .refreshed(t))
+            case .refreshFailed: return InlineSyncFeedback(kind: .refreshFailed)
+            }
+        }
+        return nil
+    }
+
+    var edtInlineSyncFeedback: InlineSyncFeedback? {
+        guard let t = timetableSyncFeedback else { return nil }
+        switch t {
+        case .refreshed(let time): return InlineSyncFeedback(kind: .refreshed(time))
+        case .refreshFailed: return InlineSyncFeedback(kind: .refreshFailed)
+        }
+    }
+
+    func openNotesOverviewCurrentPeriod() {
         if !currentPeriodCodeForHome.isEmpty {
             selectedPeriodCode = currentPeriodCodeForHome
         }
+        pendingNotesSubjectCode = nil
+        pendingNotesGradeId = nil
         pendingResetNotesToGeneral = true
+        activeTab = .notes
+    }
+
+    func openNotesGeneral() {
+        openNotesOverviewCurrentPeriod()
+    }
+
+    func openAllNotesAnnual() {
+        selectedPeriodCode = AverageCalculator.shared.ANNUAL_PERIOD_CODE
+        pendingResetNotesToGeneral = false
+        pendingNotesSubjectCode = notesGeneralDetailKey
+        pendingNotesGradeId = ""
         activeTab = .notes
     }
 
@@ -161,18 +228,27 @@ final class AppState: ObservableObject {
     @Published var locallyReadMessageIds: Set<Int64> = []
     private var locallyReadUnreadIds: Set<Int64> = []
 
-    // Emploi du temps (cache hebdomadaire + détection locale des changements)
+    // Emploi du temps (cache hebdomadaire + détection locale des changements + badges non vus)
     @Published var timetableByWeek: [String: [TimetableSlot]] = [:]
     @Published var timetableDiffsBySlotId: [String: TimetableSlotDiff] = [:]
     @Published var loadingTimetableWeeks: Set<String> = []
     @Published var timetableError: String?
     @Published var timetableSyncFeedback: TimetableSyncFeedback?
+    @Published private(set) var unseenEdtChangeKeys: Set<String> = []
     private var timetableFeedbackTask: Task<Void, Never>?
+    private var bgEdtPrefetchTask: Task<Void, Never>?
     private var timetableBaseline: [String: TimetableSlotSnapshot] = [:]
+    private var seenEdtChangeKeys: Set<String> = []
+    private var pendingSeenEdtDates: Set<String> = []
 
-    // Badges « nouveautés » calculés localement (aucun faux positif au premier lancement)
+    // Badges « nouveautés » calculés localement (aucun faux positif au premier lancement réel)
     @Published private(set) var unseenGradesCount: Int = 0
     @Published private(set) var unseenHomeworkCount: Int = 0
+    @Published private(set) var seenHomeworkIds: Set<String> = []
+
+    var unseenEdtChangesCount: Int {
+        unseenEdtChangeKeys.count
+    }
 
     var unreadMessagesCount: Int {
         max(0, unreadMessagesServerCount - locallyReadUnreadIds.count)
@@ -364,6 +440,8 @@ final class AppState: ObservableObject {
 
         if let student = selectedStudent {
             loadHomeworkDoneOverrides(for: student.id)
+            loadSeenState(for: student.id)
+            loadCachedTimetableWeeks(for: student.id)
             if let cached = repository.loadCachedNotes(studentId: student.id) {
                 applyNotesEntry(cached)
             }
@@ -375,8 +453,12 @@ final class AppState: ObservableObject {
             await self?.refreshNotes()
         }
         Task { [weak self] in
+            await self?.refreshHomework()
+        }
+        Task { [weak self] in
             await self?.refreshMessages(folder: .inbox)
         }
+        scheduleBackgroundEdtLoad()
     }
 
     // MARK: - Connexion & QCM
@@ -422,12 +504,18 @@ final class AppState: ObservableObject {
             selectedStudent = auth.students.first
             if let student = selectedStudent {
                 loadHomeworkDoneOverrides(for: student.id)
+                loadSeenState(for: student.id)
+                loadCachedTimetableWeeks(for: student.id)
             }
             isAuthenticated = true
             await refreshNotes()
             Task { [weak self] in
+                await self?.refreshHomework()
+            }
+            Task { [weak self] in
                 await self?.refreshMessages(folder: .inbox)
             }
+            scheduleBackgroundEdtLoad()
         case .requiresDoubleAuth(let challengeState):
             activeChallenge = challengeState.challenge
         case .failure(let failure):
@@ -446,13 +534,35 @@ final class AppState: ObservableObject {
         let entry = repository.loadDemoNotes(nowEpochMillis: Int64(Date().timeIntervalSince1970 * 1000))
         applyNotesEntry(entry)
         let todayIso = Self.isoTodayString
-        homeworkPayload = repository.loadDemoHomework(todayIso: todayIso)
+        let demoHw = repository.loadDemoHomework(todayIso: todayIso)
+        homeworkPayload = demoHw
         homeworkError = nil
         homeworkLastSyncedAt = Date()
         localHomeworkDoneOverrides = [:]
         syncedHomeworkDone = [:]
-        timetableByWeek = [:]
+        // En mode démo, laisse 2 devoirs non vus pour visualiser le badge menu + pastille « New ».
+        let allDemoHwIds = demoHw.days.flatMap { $0.entries }.filter { $0.hasHomework }.map(\.id)
+        seenHomeworkIds = Set(allDemoHwIds.dropFirst(2))
+        unseenHomeworkCount = min(2, allDemoHwIds.count)
+
+        // Précharge la semaine courante + les 2 suivantes pour montrer les badges « EDT » non vus.
+        var demoWeeks: [String: [TimetableSlot]] = [:]
+        let cal = Calendar(identifier: .iso8601)
+        let startOfToday = cal.startOfDay(for: Date())
+        let weekday = cal.component(.weekday, from: startOfToday)
+        let thisMon = cal.date(byAdding: .day, value: -((weekday + 5) % 7), to: startOfToday) ?? startOfToday
+        for offset in -1...2 {
+            guard let mon = cal.date(byAdding: .weekOfYear, value: offset, to: thisMon),
+                  let fri = cal.date(byAdding: .day, value: 4, to: mon) else { continue }
+            let monIso = Self.isoDateFormatter.string(from: mon)
+            let friIso = Self.isoDateFormatter.string(from: fri)
+            demoWeeks[monIso] = repository.loadDemoTimetable(mondayIso: monIso, fridayIso: friIso).slots
+        }
+        timetableByWeek = demoWeeks
         timetableDiffsBySlotId = [:]
+        seenEdtChangeKeys = []
+        pendingSeenEdtDates = []
+        recomputeUnseenEdtChangeKeys()
         timetableError = nil
         timetableSyncFeedback = nil
         let demoMail = repository.loadDemoMessages(folderType: "received", folderId: 0, todayIso: todayIso)
@@ -490,23 +600,38 @@ final class AppState: ObservableObject {
         unseenGradesCount = 0
         unseenHomeworkCount = 0
         selectedMessageFolder = .inbox
+        bgEdtPrefetchTask?.cancel()
+        bgEdtPrefetchTask = nil
         timetableByWeek = [:]
         timetableDiffsBySlotId = [:]
         loadingTimetableWeeks = []
         timetableError = nil
         timetableSyncFeedback = nil
         timetableBaseline = [:]
+        seenEdtChangeKeys = []
+        pendingSeenEdtDates = []
+        unseenEdtChangeKeys = []
+        seenHomeworkIds = []
+        zoomedGrade = nil
         messageDetailsCache = [:]
         locallyReadMessageIds = []
         messagesError = nil
         messagesLastSyncedAt = nil
         messagesSyncFeedback = nil
         loadHomeworkDoneOverrides(for: student.id)
+        loadSeenState(for: student.id)
+        seenEdtChangeKeys = []
+        pendingSeenEdtDates = []
+        unseenEdtChangeKeys = []
         if isDemoMode {
             let entry = repository.loadDemoNotes(nowEpochMillis: Int64(Date().timeIntervalSince1970 * 1000))
             applyNotesEntry(entry)
             let todayIso = Self.isoTodayString
-            homeworkPayload = repository.loadDemoHomework(todayIso: todayIso)
+            let demoHw = repository.loadDemoHomework(todayIso: todayIso)
+            homeworkPayload = demoHw
+            let allDemoHwIds = demoHw.days.flatMap { $0.entries }.filter { $0.hasHomework }.map(\.id)
+            seenHomeworkIds = Set(allDemoHwIds.dropFirst(2))
+            unseenHomeworkCount = min(2, allDemoHwIds.count)
             let demoMail = repository.loadDemoMessages(folderType: "received", folderId: 0, todayIso: todayIso)
             messagesPayload = demoMail
             homeRecentMessages = Array(demoMail.messages.prefix(3))
@@ -514,11 +639,13 @@ final class AppState: ObservableObject {
             recordMessageFolderCounts(from: demoMail)
         } else {
             repository.saveSelectedStudentId(studentId: student.id)
+            loadCachedTimetableWeeks(for: student.id)
             if let cached = repository.loadCachedNotes(studentId: student.id) {
                 applyNotesEntry(cached)
             }
             Task { await refreshNotes() }
             Task { await refreshHomework() }
+            scheduleBackgroundEdtLoad()
         }
     }
 
@@ -694,6 +821,7 @@ final class AppState: ObservableObject {
     func toggleHomeworkDone(_ entry: HomeworkEntry) {
         let newValue = !isHomeworkDone(entry)
         localHomeworkDoneOverrides[entry.id] = newValue
+        markHomeworkItemSeen(entry.id)
         if let studentId = selectedStudent?.id {
             saveHomeworkDoneOverrides(for: studentId)
             if isDemoMode {
@@ -997,14 +1125,56 @@ final class AppState: ObservableObject {
         }
     }
 
-    private func markMessageReadLocally(_ message: MailMessage) {
+    func markMessageReadLocally(_ message: MailMessage) {
         locallyReadMessageIds.insert(message.id)
         if !message.isRead && message.folderType == "received" {
             locallyReadUnreadIds.insert(message.id)
         }
+        // Met à jour directement `messagesPayload` et `homeRecentMessages` pour un rendu lu instantané partout.
+        func asRead(_ item: MailMessage) -> MailMessage {
+            guard item.id == message.id, !item.isRead else { return item }
+            return MailMessage(
+                id: item.id,
+                subject: item.subject,
+                date: item.date,
+                isRead: true,
+                isAnswered: item.isAnswered,
+                isTransferred: item.isTransferred,
+                senderName: item.senderName,
+                senderRole: item.senderRole,
+                senderFunction: item.senderFunction,
+                senderId: item.senderId,
+                folderType: item.folderType,
+                folderId: item.folderId,
+                contentText: item.contentText,
+                attachments: item.attachments
+            )
+        }
+        if let payload = messagesPayload {
+            let updatedList = payload.messages.map(asRead)
+            messagesPayload = MessagesPayload(
+                folderType: payload.folderType,
+                folderId: payload.folderId,
+                messages: updatedList,
+                folders: payload.folders,
+                unreadCount: Int32(updatedList.filter { !$0.isRead && !locallyReadMessageIds.contains($0.id) }.count),
+                receivedCount: payload.receivedCount,
+                sentCount: payload.sentCount,
+                draftCount: payload.draftCount,
+                archivedCount: payload.archivedCount,
+                rawDetailKeys: payload.rawDetailKeys
+            )
+            if payload.folderType == "received" && payload.folderId == 0 {
+                homeRecentMessages = Array(updatedList.prefix(3))
+            } else {
+                homeRecentMessages = homeRecentMessages.map(asRead)
+            }
+        } else {
+            homeRecentMessages = homeRecentMessages.map(asRead)
+        }
     }
 
-    // MARK: - Badges nouveautés (Notes & Devoirs)
+    // MARK: - Badges nouveautés (Devoirs & EDT)
 
     private func seenGradeIdsKey(for studentId: Int64) -> String {
         "noted.seenGradeIds.\(studentId)"
@@ -1012,6 +1182,38 @@ final class AppState: ObservableObject {
 
     private func seenHomeworkIdsKey(for studentId: Int64) -> String {
         "noted.seenHomeworkIds.\(studentId)"
+    }
+
+    private func seenEdtChangeKeysKey(for studentId: Int64) -> String {
+        "noted.seenEdtChangeKeys.\(studentId)"
+    }
+
+    private func loadSeenState(for studentId: Int64) {
+        if let hw = UserDefaults.standard.stringArray(forKey: seenHomeworkIdsKey(for: studentId)) {
+            seenHomeworkIds = Set(hw)
+        } else {
+            seenHomeworkIds = []
+        }
+        if let edt = UserDefaults.standard.stringArray(forKey: seenEdtChangeKeysKey(for: studentId)) {
+            seenEdtChangeKeys = Set(edt)
+        } else {
+            seenEdtChangeKeys = []
+        }
+        pendingSeenEdtDates = []
+    }
+
+    func isHomeworkNew(_ entry: HomeworkEntry) -> Bool {
+        entry.hasHomework && !seenHomeworkIds.contains(entry.id)
+    }
+
+    private func markHomeworkItemSeen(_ id: String) {
+        guard seenHomeworkIds.insert(id).inserted else { return }
+        if let student = selectedStudent, !isDemoMode {
+            UserDefaults.standard.set(Array(seenHomeworkIds), forKey: seenHomeworkIdsKey(for: student.id))
+        }
+        if let payload = homeworkPayload {
+            unseenHomeworkCount = currentHomeworkIds(from: payload).subtracting(seenHomeworkIds).count
+        }
     }
 
     private func currentGradeIds(from payload: NotesPayloadDto) -> Set<String> {
@@ -1070,29 +1272,26 @@ final class AppState: ObservableObject {
         let allIds = currentHomeworkIds(from: payload)
         let key = seenHomeworkIdsKey(for: student.id)
         guard let stored = UserDefaults.standard.stringArray(forKey: key) else {
-            // 1er lancement pour cet élève : on initialise sans faux positif.
+            // 1er lancement réel : on initialise sans faux positif.
+            seenHomeworkIds = allIds
             UserDefaults.standard.set(Array(allIds), forKey: key)
             unseenHomeworkCount = 0
             return
         }
-        let seen = Set(stored)
-        if activeTab == .homework {
-            UserDefaults.standard.set(Array(seen.union(allIds)), forKey: key)
-            unseenHomeworkCount = 0
-        } else {
-            unseenHomeworkCount = allIds.subtracting(seen).count
-        }
+        seenHomeworkIds = Set(stored)
+        unseenHomeworkCount = allIds.subtracting(seenHomeworkIds).count
     }
 
     func markAllCurrentHomeworkSeen() {
-        guard let student = selectedStudent, !isDemoMode, let payload = homeworkPayload else {
+        guard let payload = homeworkPayload else {
             unseenHomeworkCount = 0
             return
         }
-        let key = seenHomeworkIdsKey(for: student.id)
-        let seen = Set(UserDefaults.standard.stringArray(forKey: key) ?? [])
-        let merged = seen.union(currentHomeworkIds(from: payload))
-        UserDefaults.standard.set(Array(merged), forKey: key)
+        let allIds = currentHomeworkIds(from: payload)
+        seenHomeworkIds.formUnion(allIds)
+        if let student = selectedStudent, !isDemoMode {
+            UserDefaults.standard.set(Array(seenHomeworkIds), forKey: seenHomeworkIdsKey(for: student.id))
+        }
         unseenHomeworkCount = 0
     }
 
@@ -1167,32 +1366,245 @@ final class AppState: ObservableObject {
         }
     }
 
-    // MARK: - Emploi du temps (EDT)
+    // MARK: - Emploi du temps (EDT + préchargement silencieux 4 semaines + badges non vus)
 
     private func timetableBaselineKey(for studentId: Int64) -> String {
         "noted.edtBaseline.\(studentId)"
     }
 
+    private func timetableDiffsKey(for studentId: Int64) -> String {
+        "noted.edtDiffs.\(studentId)"
+    }
+
+    private func timetableWeekCacheKey(for studentId: Int64, mondayIso: String) -> String {
+        "noted.edtWeek.\(studentId).\(mondayIso)"
+    }
+
     private func loadTimetableBaselineIfNeeded(for studentId: Int64) {
-        guard timetableBaseline.isEmpty,
-              let data = UserDefaults.standard.data(forKey: timetableBaselineKey(for: studentId)),
-              let decoded = try? JSONDecoder().decode([String: TimetableSlotSnapshot].self, from: data) else {
-            return
+        if timetableBaseline.isEmpty,
+           let data = UserDefaults.standard.data(forKey: timetableBaselineKey(for: studentId)),
+           let decoded = try? JSONDecoder().decode([String: TimetableSlotSnapshot].self, from: data) {
+            timetableBaseline = decoded
         }
-        timetableBaseline = decoded
+        if timetableDiffsBySlotId.isEmpty,
+           let data = UserDefaults.standard.data(forKey: timetableDiffsKey(for: studentId)),
+           let decoded = try? JSONDecoder().decode([String: TimetableSlotDiff].self, from: data) {
+            timetableDiffsBySlotId = decoded
+        }
     }
 
     private func persistTimetableBaseline(for studentId: Int64) {
         if let data = try? JSONEncoder().encode(timetableBaseline) {
             UserDefaults.standard.set(data, forKey: timetableBaselineKey(for: studentId))
         }
+        if let data = try? JSONEncoder().encode(timetableDiffsBySlotId) {
+            UserDefaults.standard.set(data, forKey: timetableDiffsKey(for: studentId))
+        }
     }
 
-    func refreshTimetable(mondayIso: String, sundayIso: String, showToast: Bool = false) async {
+    private func saveCachedTimetableWeek(studentId: Int64, mondayIso: String, slots: [TimetableSlot]) {
+        struct CachedSlot: Codable {
+            let id: String
+            let subjectCode: String
+            let subjectName: String
+            let teacherName: String
+            let room: String
+            let startDate: String
+            let endDate: String
+            let isCancelled: Bool
+            let isModified: Bool
+            let isExempt: Bool
+            let typeCours: String
+            let colorHex: String
+            let text: String
+        }
+        let encoded = slots.map {
+            CachedSlot(
+                id: $0.id, subjectCode: $0.subjectCode, subjectName: $0.subjectName,
+                teacherName: $0.teacherName, room: $0.room, startDate: $0.startDate,
+                endDate: $0.endDate, isCancelled: $0.isCancelled, isModified: $0.isModified,
+                isExempt: $0.isExempt, typeCours: $0.typeCours, colorHex: $0.colorHex, text: $0.text
+            )
+        }
+        if let data = try? JSONEncoder().encode(encoded) {
+            UserDefaults.standard.set(data, forKey: timetableWeekCacheKey(for: studentId, mondayIso: mondayIso))
+        }
+    }
+
+    private func loadCachedTimetableWeeks(for studentId: Int64) {
+        loadTimetableBaselineIfNeeded(for: studentId)
+        struct CachedSlot: Codable {
+            let id: String
+            let subjectCode: String
+            let subjectName: String
+            let teacherName: String
+            let room: String
+            let startDate: String
+            let endDate: String
+            let isCancelled: Bool
+            let isModified: Bool
+            let isExempt: Bool
+            let typeCours: String
+            let colorHex: String
+            let text: String
+        }
+        var cal = Calendar(identifier: .iso8601)
+        cal.firstWeekday = 2
+        let start = cal.startOfDay(for: Date())
+        let wd = cal.component(.weekday, from: start)
+        let thisMon = cal.date(byAdding: .day, value: -((wd + 5) % 7), to: start) ?? start
+
+        var loaded: [String: [TimetableSlot]] = [:]
+        for offset in 0...4 {
+            guard let mon = cal.date(byAdding: .weekOfYear, value: offset, to: thisMon) else { continue }
+            let monIso = Self.isoDateFormatter.string(from: mon)
+            if let data = UserDefaults.standard.data(forKey: timetableWeekCacheKey(for: studentId, mondayIso: monIso)),
+               let decoded = try? JSONDecoder().decode([CachedSlot].self, from: data) {
+                loaded[monIso] = decoded.map {
+                    TimetableSlot(
+                        id: $0.id, subjectCode: $0.subjectCode, subjectName: $0.subjectName,
+                        teacherName: $0.teacherName, room: $0.room, startDate: $0.startDate,
+                        endDate: $0.endDate, isCancelled: $0.isCancelled, isModified: $0.isModified,
+                        isExempt: $0.isExempt, typeCours: $0.typeCours, colorHex: $0.colorHex, text: $0.text
+                    )
+                }
+            }
+        }
+        if !loaded.isEmpty {
+            timetableByWeek = loaded
+            recomputeUnseenEdtChangeKeys()
+        }
+    }
+
+    private func edtChangeKey(for slot: TimetableSlot) -> String {
+        let day = String(slot.startDate.prefix(10))
+        return "\(day)|\(slot.id)"
+    }
+
+    private func recomputeUnseenEdtChangeKeys() {
+        let todayIso = Self.isoTodayString
+        var keys: Set<String> = []
+        for slots in timetableByWeek.values {
+            for slot in slots {
+                let day = String(slot.startDate.prefix(10))
+                guard day.count == 10, day >= todayIso else { continue }
+                let hasChange = slot.isCancelled || slot.isModified || (timetableDiffsBySlotId[slot.id]?.hasAnyDiff == true)
+                guard hasChange else { continue }
+                let key = edtChangeKey(for: slot)
+                if !seenEdtChangeKeys.contains(key) {
+                    keys.insert(key)
+                }
+            }
+        }
+        unseenEdtChangeKeys = keys
+    }
+
+    func isEdtDayHasUnseenChange(_ dateIso: String) -> Bool {
+        let prefix = "\(String(dateIso.prefix(10)))|"
+        return unseenEdtChangeKeys.contains { $0.hasPrefix(prefix) }
+    }
+
+    func queueEdtDaySeen(_ dateIso: String) {
+        pendingSeenEdtDates.insert(String(dateIso.prefix(10)))
+    }
+
+    func flushEdtDaySeen(excluding excludedDateIso: String? = nil) {
+        let toFlush = pendingSeenEdtDates.filter { excludedDateIso == nil || $0 != excludedDateIso }
+        guard !toFlush.isEmpty else { return }
+        pendingSeenEdtDates.subtract(toFlush)
+
+        var didAdd = false
+        for key in unseenEdtChangeKeys {
+            let day = String(key.prefix(10))
+            if toFlush.contains(day) && seenEdtChangeKeys.insert(key).inserted {
+                didAdd = true
+            }
+        }
+        if didAdd {
+            if let student = selectedStudent, !isDemoMode {
+                UserDefaults.standard.set(Array(seenEdtChangeKeys), forKey: seenEdtChangeKeysKey(for: student.id))
+            }
+            recomputeUnseenEdtChangeKeys()
+        }
+    }
+
+    func scheduleBackgroundEdtLoad() {
+        guard let student = selectedStudent, !isDemoMode else { return }
+        bgEdtPrefetchTask?.cancel()
+        bgEdtPrefetchTask = Task { [weak self] in
+            guard let self else { return }
+            var cal = Calendar(identifier: .iso8601)
+            cal.firstWeekday = 2
+            let today = cal.startOfDay(for: Date())
+            let wd = cal.component(.weekday, from: today)
+            let thisMon = cal.date(byAdding: .day, value: -((wd + 5) % 7), to: today) ?? today
+            let thisFri = cal.date(byAdding: .day, value: 4, to: thisMon) ?? thisMon
+            await self.refreshTimetable(
+                mondayIso: Self.isoDateFormatter.string(from: thisMon),
+                sundayIso: Self.isoDateFormatter.string(from: thisFri),
+                showToast: false,
+                silentIfCached: true
+            )
+            // Laisse les requêtes prioritaires (Notes, Devoirs, Messages) respirer puis charge 4 semaines en 1 seul appel silencieux.
+            try? await Task.sleep(nanoseconds: 650_000_000)
+            guard !Task.isCancelled, self.selectedStudent?.id == student.id else { return }
+            await self.prefetchUpcomingWeeksSilently(studentId: student.id, fromMonday: thisMon, weeksCount: 4)
+        }
+    }
+
+    private func prefetchUpcomingWeeksSilently(studentId: Int64, fromMonday: Date, weeksCount: Int) async {
+        var cal = Calendar(identifier: .iso8601)
+        cal.firstWeekday = 2
+        guard let startMon = cal.date(byAdding: .weekOfYear, value: 1, to: fromMonday),
+              let endFri = cal.date(byAdding: .day, value: (weeksCount - 1) * 7 + 4, to: startMon) else {
+            return
+        }
+        let rangeStart = Self.isoDateFormatter.string(from: startMon)
+        let rangeEnd = Self.isoDateFormatter.string(from: endFri)
+        guard let outcome = try? await Task.detached(priority: .utility, operation: { [repository] in
+            try await repository.refreshTimetableWithAutoReLogin(
+                studentId: studentId,
+                dateDebut: rangeStart,
+                dateFin: rangeEnd
+            )
+        }).value else { return }
+        guard case .success(let ok) = onEnum(of: outcome),
+              selectedStudent?.id == studentId else { return }
+
+        loadTimetableBaselineIfNeeded(for: studentId)
+        computeTimetableDiffs(for: ok.payload.slots, studentId: studentId)
+
+        var byWeek: [String: [TimetableSlot]] = [:]
+        for slot in ok.payload.slots {
+            let dayStr = String(slot.startDate.prefix(10))
+            guard let date = Self.isoDateFormatter.date(from: dayStr) else { continue }
+            let wd = cal.component(.weekday, from: date)
+            let mon = cal.date(byAdding: .day, value: -((wd + 5) % 7), to: date) ?? date
+            let monIso = Self.isoDateFormatter.string(from: mon)
+            byWeek[monIso, default: []].append(slot)
+        }
+
+        for i in 0..<weeksCount {
+            guard let mon = cal.date(byAdding: .weekOfYear, value: i, to: startMon) else { continue }
+            let monIso = Self.isoDateFormatter.string(from: mon)
+            let weekSlots = (byWeek[monIso] ?? []).sorted { $0.startDate < $1.startDate }
+            timetableByWeek[monIso] = weekSlots
+            saveCachedTimetableWeek(studentId: studentId, mondayIso: monIso, slots: weekSlots)
+        }
+        recomputeUnseenEdtChangeKeys()
+    }
+
+    func refreshTimetable(
+        mondayIso: String,
+        sundayIso: String,
+        showToast: Bool = false,
+        silentIfCached: Bool = false
+    ) async {
         guard let student = selectedStudent else { return }
         if isDemoMode {
             let demo = repository.loadDemoTimetable(mondayIso: mondayIso, fridayIso: sundayIso)
             timetableByWeek[mondayIso] = demo.slots
+            recomputeUnseenEdtChangeKeys()
             timetableError = nil
             if showToast {
                 showTimetableFeedback(.refreshed(Self.syncTimeFormatter.string(from: Date())))
@@ -1203,8 +1615,15 @@ final class AppState: ObservableObject {
 
         loadTimetableBaselineIfNeeded(for: student.id)
         let hadWeek = timetableByWeek[mondayIso] != nil
-        loadingTimetableWeeks.insert(mondayIso)
-        defer { loadingTimetableWeeks.remove(mondayIso) }
+        let showSpinner = showToast || !(silentIfCached && hadWeek)
+        if showSpinner {
+            loadingTimetableWeeks.insert(mondayIso)
+        }
+        defer {
+            if showSpinner {
+                loadingTimetableWeeks.remove(mondayIso)
+            }
+        }
 
         do {
             let outcome = try await Task { [repository] in
@@ -1221,7 +1640,9 @@ final class AppState: ObservableObject {
                 let slots = ok.payload.slots
                 computeTimetableDiffs(for: slots, studentId: student.id)
                 timetableByWeek[mondayIso] = slots
-                if hadWeek || showToast {
+                saveCachedTimetableWeek(studentId: student.id, mondayIso: mondayIso, slots: slots)
+                recomputeUnseenEdtChangeKeys()
+                if showToast {
                     showTimetableFeedback(.refreshed(Self.syncTimeFormatter.string(from: Date())))
                 }
             case .requiresDoubleAuth(let challengeState):
@@ -1234,8 +1655,8 @@ final class AppState: ObservableObject {
                     logout(clearError: false)
                     errorMessage = fail.message
                 } else {
-                    timetableError = fail.message
-                    if hadWeek || showToast {
+                    if showSpinner { timetableError = fail.message }
+                    if showToast {
                         showTimetableFeedback(.refreshFailed)
                     }
                 }
@@ -1253,15 +1674,17 @@ final class AppState: ObservableObject {
             #if DEBUG
             print("[notED] refreshTimetable error: \(error.localizedDescription)")
             #endif
-            timetableError = "Erreur de chargement : \(error.localizedDescription)"
-            if hadWeek || showToast {
+            if showSpinner {
+                timetableError = "Erreur de chargement : \(error.localizedDescription)"
+            }
+            if showToast {
                 showTimetableFeedback(.refreshFailed)
             }
         }
     }
 
     private func computeTimetableDiffs(for slots: [TimetableSlot], studentId: Int64) {
-        var didChangeBaseline = false
+        var didChange = false
         for slot in slots {
             let current = TimetableSlotSnapshot(
                 room: slot.room,
@@ -1278,13 +1701,15 @@ final class AppState: ObservableObject {
                         previousTeacher: teacherDiff,
                         newlyCancelled: newlyCancelled
                     )
+                    timetableBaseline[slot.id] = current
+                    didChange = true
                 }
             } else {
                 timetableBaseline[slot.id] = current
-                didChangeBaseline = true
+                didChange = true
             }
         }
-        if didChangeBaseline {
+        if didChange {
             persistTimetableBaseline(for: studentId)
         }
     }
@@ -1410,12 +1835,19 @@ final class AppState: ObservableObject {
         unseenGradesCount = 0
         unseenHomeworkCount = 0
         selectedMessageFolder = .inbox
+        bgEdtPrefetchTask?.cancel()
+        bgEdtPrefetchTask = nil
         timetableByWeek = [:]
         timetableDiffsBySlotId = [:]
         loadingTimetableWeeks = []
         timetableError = nil
         timetableSyncFeedback = nil
         timetableBaseline = [:]
+        seenEdtChangeKeys = []
+        pendingSeenEdtDates = []
+        unseenEdtChangeKeys = []
+        seenHomeworkIds = []
+        zoomedGrade = nil
         messageDetailsCache = [:]
         locallyReadMessageIds = []
         messagesError = nil

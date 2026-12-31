@@ -436,14 +436,14 @@ struct EvolutionChartView: View {
                 .sensoryFeedback(.selection, trigger: hapticTick)
                 .frame(height: height)
 
-                if !gradePoints.isEmpty {
-                    HStack(spacing: 12) {
-                        HStack(spacing: 4) {
-                            Rectangle()
-                                .fill(p.accent)
-                                .frame(width: 12, height: 2.3)
-                            Text("Moyenne")
-                        }
+                HStack(spacing: 12) {
+                    HStack(spacing: 4) {
+                        Rectangle()
+                            .fill(p.accent)
+                            .frame(width: 12, height: 2.3)
+                        Text("Moyenne")
+                    }
+                    if !gradePoints.isEmpty {
                         HStack(spacing: 4) {
                             Circle()
                                 .fill(p.cardFill)
@@ -451,17 +451,17 @@ struct EvolutionChartView: View {
                                 .frame(width: 8, height: 8)
                             Text("Notes obtenues (\(gradePoints.count))")
                         }
-                        HStack(spacing: 4) {
-                            HStack(spacing: 2) {
-                                Rectangle().fill(p.classStroke.opacity(0.65)).frame(width: 4, height: 1.4)
-                                Rectangle().fill(p.classStroke.opacity(0.65)).frame(width: 4, height: 1.4)
-                            }
-                            Text("Classe")
-                        }
                     }
-                    .font(.system(size: 10))
-                    .foregroundStyle(p.muted)
+                    HStack(spacing: 4) {
+                        HStack(spacing: 2) {
+                            Rectangle().fill(p.classStroke.opacity(0.65)).frame(width: 4, height: 1.4)
+                            Rectangle().fill(p.classStroke.opacity(0.65)).frame(width: 4, height: 1.4)
+                        }
+                        Text("Classe")
+                    }
                 }
+                .font(.system(size: 10))
+                .foregroundStyle(p.muted)
             }
         }
     }

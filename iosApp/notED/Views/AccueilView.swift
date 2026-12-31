@@ -1,12 +1,6 @@
 import SwiftUI
 import NotEdShared
 
-private enum AccueilMode: String, CaseIterable, Identifiable {
-    case dashboard = "Accueil"
-    case edt = "EDT"
-    var id: String { rawValue }
-}
-
 private enum AccueilHomeworkBucket: Identifiable {
     case singleDay(date: String, entries: [HomeworkEntry])
     case future(entries: [HomeworkEntry])
@@ -19,24 +13,21 @@ private enum AccueilHomeworkBucket: Identifiable {
     }
 }
 
-/// Page d'accueil façon tableau de bord (widgets isolés & indépendants) :
-/// - Encart Devoirs (E1) : prochain cours mis en avant + 4 dates suivantes + pointillés + Suite (sans scroll horizontal)
-/// - Encart Notes : MOY-GEN + bouton agrandir + 5 dernières notes compactes
+/// Page d'accueil façon tableau de bord (UX v3) :
+/// - En-tête : logo `notED` + pilule de synchro compacte centrée + menu élève
+/// - 1. Devoirs restants (Variante E1, badges éval. conservés même si coché, sans libellé « Suite »)
+/// - 2. Messages (3 derniers messages compacts, statut lu instantané)
+/// - 3. Moyenne et notes (période courante) : MOY-GEN + liste adaptative sans coupure + « Voir plus… » et « Et si… »
 struct AccueilView: View {
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var storeKit: StoreKitManager
     @Environment(\.colorScheme) private var colorScheme
 
-    @State private var accueilMode: AccueilMode = .dashboard
     @State private var expandedBucket: AccueilHomeworkBucket?
-    @State private var isSummaryExpanded = false
     @State private var isSimulatorPresented = false
     @State private var openedMessage: MailMessage?
     @State private var openedMessageDetail: MessageDetail?
     @State private var isLoadingMessageDetail = false
-    @State private var previewFile: PreviewableFile?
-    @State private var isDownloadingAttachment = false
-    @State private var selectedDocumentName: String?
     @State private var availableWidth: CGFloat = 390
     @State private var hapticTick = 0
 
@@ -77,18 +68,7 @@ struct AccueilView: View {
     var body: some View {
         let theme = appState.activeTheme
         let isDark = (theme.preferredColorScheme ?? colorScheme) == .dark
-
         let upcomingDays = groupedUpcomingDays()
-
-        let modePicker = AnyView(
-            Picker("Vue Accueil", selection: $accueilMode) {
-                ForEach(AccueilMode.allCases) { item in
-                    Text(item.rawValue).tag(item)
-                }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-        )
 
         NavigationStack {
             ZStack {
@@ -96,45 +76,49 @@ struct AccueilView: View {
                     SharedHeaderView(
                         appState: appState,
                         showPeriodBar: false,
-                        customSegmentPicker: modePicker
+                        inlineSyncFeedback: appState.homeInlineSyncFeedback
                     )
 
-                    ZStack {
+                    GeometryReader { geo in
                         ScrollView {
                             Group {
                                 if isWide {
-                                    VStack(spacing: 14) {
-                                        HStack(alignment: .top, spacing: 14) {
+                                    HStack(alignment: .top, spacing: 14) {
+                                        VStack(spacing: 12) {
                                             homeworkWidgetCard(
                                                 upcomingDays: upcomingDays,
                                                 theme: theme,
                                                 isDark: isDark
                                             )
-                                            .frame(maxWidth: .infinity)
-
-                                            summaryWidgetCard(theme: theme, isDark: isDark)
-                                                .frame(maxWidth: .infinity)
+                                            messagesWidgetCard(theme: theme, isDark: isDark)
                                         }
+                                        .frame(maxWidth: .infinity)
 
-                                        messagesWidgetCard(theme: theme, isDark: isDark)
+                                        summaryWidgetCard(theme: theme, isDark: isDark, expandToFill: true)
+                                            .frame(maxWidth: .infinity, minHeight: max(320, geo.size.height - 24))
                                     }
+                                    .padding(.horizontal, 16)
+                                    .padding(.top, 4)
+                                    .padding(.bottom, 20)
                                 } else {
-                                    VStack(spacing: 14) {
+                                    VStack(spacing: 10) {
                                         homeworkWidgetCard(
                                             upcomingDays: upcomingDays,
                                             theme: theme,
                                             isDark: isDark
                                         )
 
-                                        summaryWidgetCard(theme: theme, isDark: isDark)
-
                                         messagesWidgetCard(theme: theme, isDark: isDark)
+
+                                        summaryWidgetCard(theme: theme, isDark: isDark, expandToFill: true)
+                                            .frame(maxHeight: .infinity)
                                     }
+                                    .frame(minHeight: geo.size.height - 16)
+                                    .padding(.horizontal, 16)
+                                    .padding(.top, 4)
+                                    .padding(.bottom, 12)
                                 }
                             }
-                            .padding(.horizontal, 16)
-                            .padding(.top, 6)
-                            .padding(.bottom, 120)
                         }
                         .refreshable {
                             async let notesRefresh: Void = appState.refreshNotes()
@@ -142,95 +126,12 @@ struct AccueilView: View {
                             async let msgRefresh: Void = appState.refreshMessages(folder: .inbox)
                             _ = await (notesRefresh, hwRefresh, msgRefresh)
                         }
-                        .opacity(accueilMode == .dashboard ? 1 : 0)
-                        .allowsHitTesting(accueilMode == .dashboard)
-                        .accessibilityHidden(accueilMode != .dashboard)
-                        .zIndex(accueilMode == .dashboard ? 1 : 0)
-
-                        EdtView(appState: appState, theme: theme, isDark: isDark)
-                            .opacity(accueilMode == .edt ? 1 : 0)
-                            .allowsHitTesting(accueilMode == .edt)
-                            .accessibilityHidden(accueilMode != .edt)
-                            .zIndex(accueilMode == .edt ? 1 : 0)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 .background {
                     ThemeBackgroundView(theme: theme)
                 }
-
-                // Overlay flouté affichant les devoirs du jour sélectionné (ou de la suite cumulée)
-                if let bucket = expandedBucket {
-                    let info = overlayInfo(for: bucket)
-                    homeworkOverlay(
-                        title: info.title,
-                        entries: info.entries,
-                        theme: theme,
-                        isDark: isDark
-                    )
-                }
-
-                // Overlay flouté : MOY-GEN + Radar + moyennes de toutes les matières
-                if isSummaryExpanded, let summary = appState.homePeriodSummary {
-                    SummaryOverviewOverlayView(
-                        summary: summary,
-                        appState: appState,
-                        theme: theme,
-                        isDark: isDark,
-                        onClose: {
-                            withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) {
-                                isSummaryExpanded = false
-                            }
-                        },
-                        onSelectSubject: { code in
-                            isSummaryExpanded = false
-                            appState.openSubjectInNotes(subjectCode: code)
-                        }
-                    )
-                }
-
-                // Overlay flouté : détail d'un message (même style que la page Messages)
-                if let message = openedMessage {
-                    MessageDetailOverlayView(
-                        message: message,
-                        detail: openedMessageDetail,
-                        isLoadingDetail: isLoadingMessageDetail,
-                        appState: appState,
-                        theme: theme,
-                        isDark: isDark,
-                        onClose: {
-                            withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
-                                openedMessage = nil
-                            }
-                        },
-                        onTapAttachment: { doc in
-                            openAttachment(fileId: doc.id, fileType: doc.type.isEmpty ? "PIECE_JOINTE" : doc.type, fileName: doc.libelle)
-                        }
-                    )
-                }
-
-                // Toast discret en haut au centre (synchro des coches depuis l'overlay)
-                VStack {
-                    HomeworkSyncToastView(appState: appState, theme: theme)
-                        .padding(.top, 8)
-                    if isDownloadingAttachment {
-                        HStack(spacing: 8) {
-                            ProgressView().controlSize(.mini)
-                            Text("Téléchargement…")
-                                .font(theme.uiFont(size: 12, weight: .semibold))
-                                .foregroundStyle(theme.palette.text)
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .background(.ultraThinMaterial, in: Capsule())
-                        .overlay(Capsule().stroke(theme.palette.cardBorder, lineWidth: 0.8))
-                        .shadow(color: .black.opacity(0.14), radius: 10, y: 4)
-                        .padding(.top, 6)
-                    }
-                    Spacer()
-                }
-                .zIndex(30)
-                .allowsHitTesting(false)
             }
             .onGeometryChange(for: CGFloat.self) { proxy in
                 proxy.size.width
@@ -239,22 +140,47 @@ struct AccueilView: View {
                     availableWidth = newWidth
                 }
             }
-            .alert(
-                "Document sur EcoleDirecte",
-                isPresented: Binding(
-                    get: { selectedDocumentName != nil },
-                    set: { if !$0 { selectedDocumentName = nil } }
+            .sheet(item: $expandedBucket) { bucket in
+                let info = overlayInfo(for: bucket)
+                HomeworkDaySheetView(
+                    title: info.title,
+                    entries: info.entries,
+                    appState: appState,
+                    theme: theme,
+                    isDark: isDark,
+                    formattedFullDay: { formattedFullDay($0) },
+                    onToggleDone: { entry in
+                        hapticTick += 1
+                        withAnimation(.snappy(duration: 0.22)) {
+                            appState.toggleHomeworkDone(entry)
+                        }
+                    },
+                    onClose: {
+                        expandedBucket = nil
+                    }
                 )
-            ) {
-                Button("Compris", role: .cancel) {
-                    selectedDocumentName = nil
-                }
-            } message: {
-                Text("Pour consulter ou télécharger \(selectedDocumentName ?? "ce document"), ouvre l’application officielle EcoleDirecte.")
+                .preferredColorScheme(theme.preferredColorScheme)
+                .modifier(OptionalThemeFontModifier(font: theme.uiBaseFont))
             }
-            .sheet(item: $previewFile) { item in
-                QuickLookPreviewSheet(url: item.url)
-                    .ignoresSafeArea()
+            .sheet(isPresented: Binding(
+                get: { openedMessage != nil },
+                set: { if !$0 { openedMessage = nil } }
+            )) {
+                if let message = openedMessage {
+                    MessageDetailSheetView(
+                        message: message,
+                        detail: openedMessageDetail,
+                        isLoadingDetail: isLoadingMessageDetail,
+                        appState: appState,
+                        theme: theme,
+                        isDark: isDark,
+                        onClose: {
+                            openedMessage = nil
+                        }
+                    )
+                    .preferredColorScheme(theme.preferredColorScheme)
+                    .modifier(OptionalThemeFontModifier(font: theme.uiBaseFont))
+                }
             }
             .sheet(isPresented: $isSimulatorPresented) {
                 SimulatorView()
@@ -551,8 +477,8 @@ struct AccueilView: View {
         .buttonStyle(.plain)
     }
 
-    /// Cercle « Suite » posé directement dans le prolongement des pointillés (sans tige ni cadre),
-    /// centré exactement sur Y = 45.5 pt pour que les pointillés touchent son bord gauche.
+    /// Cercle de la suite posé directement dans le prolongement des pointillés (sans libellé « Suite »),
+    /// avec le badge d'évaluation au-dessus comme les autres jours, centré sur Y = 45.5 pt.
     private func futureInlineCircleColumn(
         entries: [HomeworkEntry],
         hasLeftLine: Bool,
@@ -569,12 +495,30 @@ struct AccueilView: View {
             VStack(spacing: 0) {
                 VStack(spacing: 0) {
                     Spacer(minLength: 0)
-                    Text("Suite")
-                        .font(theme.uiFont(size: 9.5, weight: .semibold))
-                        .foregroundStyle(p.muted)
-                        .lineLimit(1)
-                        .padding(.leading, hasLeftLine ? 8 : 4)
-                        .padding(.bottom, 3)
+                    if evalCount > 0 {
+                        Text("\(evalCount) éval.")
+                            .font(theme.uiFont(size: 8.5, weight: .bold))
+                            .foregroundStyle(p.isHighlighter ? Color.highlighterEvalInk : p.accent)
+                            .padding(.horizontal, p.isHighlighter ? 5.5 : 4.5)
+                            .padding(.vertical, 1)
+                            .background {
+                                if p.isHighlighter {
+                                    HighlighterStroke()
+                                        .fill(Color.highlighterEvalYellow.opacity(0.95))
+                                        .rotationEffect(.degrees(-1.2))
+                                } else {
+                                    Capsule().fill(p.accent.opacity(isDark ? 0.24 : 0.12))
+                                }
+                            }
+                            .overlay {
+                                if !p.isHighlighter {
+                                    Capsule().stroke(p.accent.opacity(0.45), lineWidth: 0.8)
+                                }
+                            }
+                            .lineLimit(1)
+                            .padding(.leading, hasLeftLine ? 6 : 4)
+                            .padding(.bottom, 3)
+                    }
                 }
                 .frame(height: 29.5)
 
@@ -584,7 +528,7 @@ struct AccueilView: View {
                         dashed: true,
                         hidden: false
                     )
-                    .frame(width: hasLeftLine ? 8 : 4, height: 2)
+                    .frame(width: hasLeftLine ? 6 : 4, height: 2)
 
                     if isEmpty {
                         ZStack {
@@ -604,31 +548,6 @@ struct AccueilView: View {
                             theme: theme
                         )
                     }
-                }
-
-                if evalCount > 0 {
-                    Text("\(evalCount) éval.")
-                        .font(theme.uiFont(size: 8.5, weight: .bold))
-                        .foregroundStyle(p.isHighlighter ? Color.highlighterEvalInk : p.accent)
-                        .padding(.horizontal, p.isHighlighter ? 5.5 : 4.5)
-                        .padding(.vertical, 1)
-                        .background {
-                            if p.isHighlighter {
-                                HighlighterStroke()
-                                    .fill(Color.highlighterEvalYellow.opacity(0.95))
-                                    .rotationEffect(.degrees(-1.2))
-                            } else {
-                                Capsule().fill(p.accent.opacity(isDark ? 0.24 : 0.12))
-                            }
-                        }
-                        .overlay {
-                            if !p.isHighlighter {
-                                Capsule().stroke(p.accent.opacity(0.45), lineWidth: 0.8)
-                            }
-                        }
-                        .lineLimit(1)
-                        .padding(.top, 5)
-                        .padding(.leading, hasLeftLine ? 8 : 4)
                 }
             }
             .fixedSize(horizontal: true, vertical: false)
@@ -673,9 +592,7 @@ struct AccueilView: View {
         let progress: Double = total == 0 ? 1.0 : Double(done) / Double(total)
         let evalCount = pendingEvaluationCount(in: entries)
         let evalColor: Color = p.isHighlighter ? p.text : p.accent
-        let ringColor: Color = remaining == 0
-            ? Self.doneGreen
-            : (p.isHighlighter ? p.text : (evalCount > 0 ? p.accent : Self.doneGreen))
+        let ringColor: Color = Self.doneGreen
 
         return ZStack {
             Circle()
@@ -704,29 +621,32 @@ struct AccueilView: View {
     }
 
     private func pendingEvaluationCount(in entries: [HomeworkEntry]) -> Int {
+        // Conserve le badge d'évaluation même si les révisions sont cochées « Fait ».
         entries.filter { entry in
-            !appState.isHomeworkDone(entry)
-                && (entry.isEvaluation || !EvaluationKeywordDetector.shared.findMatches(text: entry.homeworkText).isEmpty)
+            entry.isEvaluation || !EvaluationKeywordDetector.shared.findMatches(text: entry.homeworkText).isEmpty
         }.count
     }
 
-    // MARK: - Widget Notes (MOY-GEN + bouton agrandir + 5 dernières notes compactes)
+    // MARK: - Widget Notes (MOY-GEN + liste adaptative sans coupure + « Voir plus… » et « ± Et si… »)
 
     @ViewBuilder
-    private func summaryWidgetCard(theme: NotEdThemeID, isDark: Bool) -> some View {
+    private func summaryWidgetCard(theme: NotEdThemeID, isDark: Bool, expandToFill: Bool = false) -> some View {
         let p = theme.palette
-        if let summary = appState.homePeriodSummary {
-            let recentGrades = Array(appState.homeRecentGrades.prefix(3))
+        let periodShort = appState.homePeriodSummary?.shortLabel ?? ""
+        let headerTitle = periodShort.isEmpty ? "Moyenne et notes" : "Moyenne et notes (\(periodShort))"
 
-            VStack(alignment: .leading, spacing: 9) {
-                // En-tête classique sans badge débordant
+        if let summary = appState.homePeriodSummary {
+            let allRecentGrades = appState.homeRecentGrades
+
+            VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .center, spacing: 6) {
                     Image(systemName: "chart.bar.fill")
                         .font(.system(size: 13.5, weight: .semibold))
                         .foregroundStyle(p.text)
-                    Text("Moyenne et notes")
+                    Text(headerTitle)
                         .font(theme.uiFont(size: 14, weight: .bold))
                         .foregroundStyle(p.text)
+                        .lineLimit(1)
                     Spacer(minLength: 6)
                     Text("Cliquez sur les barres")
                         .font(theme.uiFont(size: 11, weight: .medium))
@@ -736,11 +656,9 @@ struct AccueilView: View {
 
                 Divider().overlay(p.cardBorder.opacity(0.65))
 
-                // Ligne 1 : MOY-GEN pleine largeur (ouvre radar & matières au clic)
+                // Ligne 1 : MOY-GEN pleine largeur (ouvre la vue d'ensemble Notes sur la période courante)
                 Button {
-                    withAnimation(.spring(response: 0.32, dampingFraction: 0.84)) {
-                        isSummaryExpanded = true
-                    }
+                    appState.openNotesOverviewCurrentPeriod()
                 } label: {
                     if let genAvg = summary.generalAverage?.doubleValue {
                         CompactWeatherGradeBar(
@@ -788,152 +706,192 @@ struct AccueilView: View {
                 }
                 .buttonStyle(.plain)
                 .contentShape(Rectangle())
-                .accessibilityLabel("Voir le radar et toutes les matières")
+                .accessibilityLabel("Voir la page Notes")
 
-                    // Séparateur avec titre « Dernières notes »
-                    if !recentGrades.isEmpty {
-                        HStack(spacing: 8) {
-                            Text("Dernières notes")
-                                .font(theme.uiFont(size: 12, weight: .bold))
-                                .foregroundStyle(p.muted)
-                                .fixedSize()
-
-                            Rectangle()
-                                .fill(p.cardBorder)
-                                .frame(height: 1)
-                        }
-
-                        VStack(spacing: 8) {
-                            ForEach(recentGrades, id: \.id) { grade in
-                                let icon = appState.subjectIcon(forCode: grade.subjectCode, name: grade.subjectName)
-                                let subjectColor = appState.subjectColor(forCode: grade.subjectCode, name: grade.subjectName).color
-                                let barColor = appState.barAccentOverride(forSubjectCode: grade.subjectCode, name: grade.subjectName) ?? subjectColor
-                                let rawCode = grade.subjectCode.trimmingCharacters(in: .whitespacesAndNewlines)
-                                let pillLabel = rawCode.isEmpty ? grade.subjectName : rawCode
-                                let rawVal = grade.fastRawValue
-                                let outOf = grade.outOf > 0 ? grade.outOf : 20
-                                let clsRaw = grade.classAverageOn20.map { ($0.doubleValue / 20.0) * outOf }
-                                let minRaw = grade.classMinOn20.map { ($0.doubleValue / 20.0) * outOf }
-                                let maxRaw = grade.classMaxOn20.map { ($0.doubleValue / 20.0) * outOf }
-
-                                Button {
-                                    appState.openGradeInNotes(subjectCode: grade.subjectCode, gradeId: grade.id)
-                                } label: {
-                                    HStack(alignment: .center, spacing: 8) {
-                                        Text(NumberFormatters.shortDate(grade.date))
-                                            .font(theme.uiFont(size: 11.5))
-                                            .foregroundStyle(p.muted)
-                                            .frame(width: 44, alignment: .leading)
-                                            .lineLimit(1)
-
-                                        CompactWeatherGradeBar(
-                                            value: rawVal,
-                                            outOf: outOf,
-                                            classAverage: clsRaw,
-                                            classMin: minRaw,
-                                            classMax: maxRaw,
-                                            barColor: barColor,
-                                            theme: theme,
-                                            isDark: isDark,
-                                            isAverage: false,
-                                            isHero: false,
-                                            showClassLabels: false
-                                        ) {
-                                            SubjectPillBadge(
-                                                label: pillLabel,
-                                                icon: icon,
-                                                color: subjectColor,
-                                                pillMode: .iconAndText,
-                                                theme: theme,
-                                                isSelected: false,
-                                                isDark: isDark,
-                                                compact: true
-                                            )
-                                        }
-                                    }
-                                    .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                    }
-
-                    HStack {
-                        Spacer()
-                        Button {
-                            isSimulatorPresented = true
-                        } label: {
-                            HStack(spacing: 5) {
-                                Image(systemName: "plus.forwardslash.minus")
-                                    .font(.system(size: 12, weight: .semibold))
-                                Text("Et si…")
-                                    .font(theme.uiFont(size: 13, weight: .bold))
-                                    .lineLimit(1)
-                            }
-                        }
-                        .tint(.primary)
-                        .modifier(AccueilGlassButtonModifier())
-                    }
+                // Séparateur pleine largeur « Dernières notes »
+                HStack(spacing: 8) {
+                    Text("Dernières notes")
+                        .font(theme.uiFont(size: 11.5, weight: .bold))
+                        .foregroundStyle(p.muted)
+                        .fixedSize()
+                    Rectangle()
+                        .fill(p.cardBorder)
+                        .frame(height: 1)
                 }
-                .padding(13)
-                .notEdCard(theme: theme)
-                .modifier(WidgetRefreshOverlay(
-                    isLoading: appState.isLoading,
-                    loadingLabel: "Mise à jour des notes…",
-                    errorMessage: appState.errorMessage,
-                    cornerRadius: p.cornerRadius,
-                    theme: theme,
-                    onRetry: { Task { await appState.refreshNotes() } }
-                ))
-            } else {
-                VStack(alignment: .leading, spacing: 9) {
-                    HStack(alignment: .center, spacing: 6) {
-                        Image(systemName: "chart.bar.fill")
-                            .font(.system(size: 13.5, weight: .semibold))
-                            .foregroundStyle(p.text)
-                        Text("Moyenne et notes")
-                            .font(theme.uiFont(size: 14, weight: .bold))
-                            .foregroundStyle(p.text)
-                        Spacer(minLength: 6)
-                        Text("Cliquez sur les barres")
-                            .font(theme.uiFont(size: 11, weight: .medium))
-                            .foregroundStyle(p.muted)
-                            .lineLimit(1)
-                    }
-                    Divider().overlay(p.cardBorder.opacity(0.65))
 
-                    if appState.isLoading {
-                        HStack(spacing: 10) {
-                            ProgressView()
-                            Text("Téléchargement des notes…")
-                                .font(theme.uiFont(size: 13))
-                                .foregroundStyle(p.muted)
+                // Liste adaptative : affiche exactement le nombre de barres entières qui rentrent dans l'espace libre
+                Group {
+                    if expandToFill {
+                        GeometryReader { listGeo in
+                            let rowH: CGFloat = 34
+                            let gapH: CGFloat = 4
+                            let fitCount = max(0, Int((listGeo.size.height + gapH) / (rowH + gapH)))
+                            let visibleGrades = Array(allRecentGrades.prefix(fitCount))
+                            recentGradesStack(visibleGrades, rowH: rowH, gapH: gapH, theme: theme, isDark: isDark)
                         }
-                        .frame(maxWidth: .infinity, minHeight: 120)
+                        .frame(maxWidth: .infinity, minHeight: 110, maxHeight: .infinity)
                     } else {
-                        VStack(spacing: 8) {
-                            Text(appState.errorMessage ?? "Notes indisponibles pour le moment.")
-                                .font(theme.uiFont(size: 12))
-                                .foregroundStyle(p.muted)
-                                .multilineTextAlignment(.center)
-                            Button {
-                                Task { await appState.refreshNotes() }
-                            } label: {
-                                Text("Réessayer")
-                                    .font(theme.uiFont(size: 12, weight: .semibold))
-                                    .foregroundStyle(p.accent)
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 5)
-                                    .background(Capsule().fill(p.accentSoft))
-                            }
-                            .buttonStyle(.plain)
-                        }
-                        .frame(maxWidth: .infinity, minHeight: 120)
+                        recentGradesStack(Array(allRecentGrades.prefix(3)), rowH: 34, gapH: 4, theme: theme, isDark: isDark)
                     }
                 }
-                .padding(13)
-                .notEdCard(theme: theme)
+
+                // Boutons « Voir plus… » et « ± Et si… » en bas à droite
+                HStack(spacing: 8) {
+                    Spacer()
+                    Button {
+                        appState.openAllNotesAnnual()
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "arrow.up.left.and.arrow.down.right")
+                                .font(.system(size: 11, weight: .semibold))
+                            Text("Voir plus…")
+                                .font(theme.uiFont(size: 11.5, weight: .semibold))
+                                .lineLimit(1)
+                        }
+                    }
+                    .tint(.primary)
+                    .modifier(AccueilGlassButtonModifier())
+
+                    Button {
+                        isSimulatorPresented = true
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "plus.forwardslash.minus")
+                                .font(.system(size: 11, weight: .semibold))
+                            Text("Et si…")
+                                .font(theme.uiFont(size: 11.5, weight: .semibold))
+                                .lineLimit(1)
+                        }
+                    }
+                    .tint(.primary)
+                    .modifier(AccueilGlassButtonModifier())
+                }
             }
+            .padding(12)
+            .notEdCard(theme: theme)
+            .modifier(WidgetRefreshOverlay(
+                isLoading: appState.isLoading,
+                loadingLabel: "Mise à jour des notes…",
+                errorMessage: appState.errorMessage,
+                cornerRadius: p.cornerRadius,
+                theme: theme,
+                onRetry: { Task { await appState.refreshNotes() } }
+            ))
+        } else {
+            VStack(alignment: .leading, spacing: 9) {
+                HStack(alignment: .center, spacing: 6) {
+                    Image(systemName: "chart.bar.fill")
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundStyle(p.text)
+                    Text(headerTitle)
+                        .font(theme.uiFont(size: 14, weight: .bold))
+                        .foregroundStyle(p.text)
+                    Spacer(minLength: 6)
+                    Text("Cliquez sur les barres")
+                        .font(theme.uiFont(size: 11, weight: .medium))
+                        .foregroundStyle(p.muted)
+                        .lineLimit(1)
+                }
+                Divider().overlay(p.cardBorder.opacity(0.65))
+
+                if appState.isLoading {
+                    HStack(spacing: 10) {
+                        ProgressView()
+                        Text("Téléchargement des notes…")
+                            .font(theme.uiFont(size: 13))
+                            .foregroundStyle(p.muted)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 120)
+                } else {
+                    VStack(spacing: 8) {
+                        Text(appState.errorMessage ?? "Notes indisponibles pour le moment.")
+                            .font(theme.uiFont(size: 12))
+                            .foregroundStyle(p.muted)
+                            .multilineTextAlignment(.center)
+                        Button {
+                            Task { await appState.refreshNotes() }
+                        } label: {
+                            Text("Réessayer")
+                                .font(theme.uiFont(size: 12, weight: .semibold))
+                                .foregroundStyle(p.accent)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 5)
+                                .background(Capsule().fill(p.accentSoft))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 120)
+                }
+            }
+            .padding(12)
+            .notEdCard(theme: theme)
+        }
+    }
+
+    private func recentGradesStack(
+        _ grades: [ComputedGrade],
+        rowH: CGFloat,
+        gapH: CGFloat,
+        theme: NotEdThemeID,
+        isDark: Bool
+    ) -> some View {
+        let p = theme.palette
+        return VStack(spacing: gapH) {
+            ForEach(grades, id: \.id) { grade in
+                let icon = appState.subjectIcon(forCode: grade.subjectCode, name: grade.subjectName)
+                let subjectColor = appState.subjectColor(forCode: grade.subjectCode, name: grade.subjectName).color
+                let barColor = appState.barAccentOverride(forSubjectCode: grade.subjectCode, name: grade.subjectName) ?? subjectColor
+                let rawCode = grade.subjectCode.trimmingCharacters(in: .whitespacesAndNewlines)
+                let pillLabel = rawCode.isEmpty ? grade.subjectName : rawCode
+                let rawVal = grade.fastRawValue
+                let outOf = grade.outOf > 0 ? grade.outOf : 20
+                let clsRaw = grade.classAverageOn20.map { ($0.doubleValue / 20.0) * outOf }
+                let minRaw = grade.classMinOn20.map { ($0.doubleValue / 20.0) * outOf }
+                let maxRaw = grade.classMaxOn20.map { ($0.doubleValue / 20.0) * outOf }
+
+                Button {
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                        appState.zoomedGrade = grade
+                    }
+                } label: {
+                    HStack(alignment: .center, spacing: 8) {
+                        Text(NumberFormatters.shortDate(grade.date))
+                            .font(theme.uiFont(size: 11.5))
+                            .foregroundStyle(p.muted)
+                            .frame(width: 44, alignment: .leading)
+                            .lineLimit(1)
+
+                        CompactWeatherGradeBar(
+                            value: rawVal,
+                            outOf: outOf,
+                            classAverage: clsRaw,
+                            classMin: minRaw,
+                            classMax: maxRaw,
+                            barColor: barColor,
+                            theme: theme,
+                            isDark: isDark,
+                            isAverage: false,
+                            isHero: false,
+                            showClassLabels: false
+                        ) {
+                            SubjectPillBadge(
+                                label: pillLabel,
+                                icon: icon,
+                                color: subjectColor,
+                                pillMode: .iconAndText,
+                                theme: theme,
+                                isSelected: false,
+                                isDark: isDark,
+                                compact: true
+                            )
+                        }
+                    }
+                    .frame(height: rowH)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
     }
 
     // MARK: - Widget Messages (3 derniers messages reçus en compact)
@@ -1047,11 +1005,10 @@ struct AccueilView: View {
     }
 
     private func openMessage(_ message: MailMessage) {
+        appState.markMessageReadLocally(message)
         openedMessageDetail = appState.messageDetailsCache[message.id]
         isLoadingMessageDetail = openedMessageDetail == nil && message.contentText.isEmpty
-        withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) {
-            openedMessage = message
-        }
+        openedMessage = message
         Task {
             let detail = await appState.loadMessageDetail(for: message)
             await MainActor.run {
@@ -1061,139 +1018,6 @@ struct AccueilView: View {
                 }
             }
         }
-    }
-
-    private func openAttachment(fileId: Int64, fileType: String, fileName: String) {
-        guard !isDownloadingAttachment else { return }
-        let rawName = fileName.trimmingCharacters(in: .whitespacesAndNewlines)
-        isDownloadingAttachment = true
-        Task {
-            let url = await appState.downloadAttachmentToTempFile(
-                fileId: fileId,
-                fileType: fileType,
-                fileName: rawName
-            )
-            await MainActor.run {
-                isDownloadingAttachment = false
-                if let url {
-                    previewFile = PreviewableFile(url: url)
-                } else {
-                    selectedDocumentName = rawName.isEmpty ? "ce document" : "« \(rawName) »"
-                }
-            }
-        }
-    }
-
-    // MARK: - Overlay flouté Devoirs
-
-    private func homeworkOverlay(
-        title: String,
-        entries: [HomeworkEntry],
-        theme: NotEdThemeID,
-        isDark: Bool
-    ) -> some View {
-        let p = theme.palette
-        let grouped = Dictionary(grouping: entries, by: \.date)
-        let sortedDates = grouped.keys.sorted()
-
-        return ZStack {
-            Rectangle()
-                .fill(.ultraThinMaterial)
-                .overlay(Color.black.opacity(isDark ? 0.30 : 0.16))
-                .ignoresSafeArea()
-                .onTapGesture {
-                    withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
-                        expandedBucket = nil
-                    }
-                }
-
-            VStack(spacing: 0) {
-                HStack {
-                    Text(title)
-                        .font(theme.uiFont(size: 16, weight: .bold))
-                        .foregroundStyle(p.text)
-                    Spacer()
-                    Button {
-                        withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
-                            expandedBucket = nil
-                        }
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 22))
-                            .foregroundStyle(p.muted.opacity(0.8))
-                    }
-                    .buttonStyle(.plain)
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-
-                Divider().overlay(p.cardBorder)
-
-                if sortedDates.isEmpty {
-                    VStack(spacing: 8) {
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.system(size: 32))
-                            .foregroundStyle(Self.doneGreen)
-                        Text("Aucun devoir pour cette période.")
-                            .font(theme.uiFont(size: 14))
-                            .foregroundStyle(p.muted)
-                    }
-                    .padding(32)
-                } else {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 14) {
-                            ForEach(sortedDates, id: \.self) { date in
-                                VStack(alignment: .leading, spacing: 8) {
-                                    if sortedDates.count > 1 {
-                                        Text(formattedFullDay(date))
-                                            .font(theme.uiFont(size: 14, weight: .bold))
-                                            .foregroundStyle(p.muted)
-                                            .padding(.horizontal, 2)
-                                    }
-
-                                    ForEach(grouped[date] ?? [], id: \.id) { entry in
-                                        HomeworkEntryCard(
-                                            entry: entry,
-                                            mode: .homework,
-                                            isDone: appState.isHomeworkDone(entry),
-                                            theme: theme,
-                                            subjectIcon: appState.subjectIcon(forCode: entry.subjectCode, name: entry.subjectName),
-                                            subjectColor: appState.subjectColor(forCode: entry.subjectCode, name: entry.subjectName).color,
-                                            isDark: isDark,
-                                            onToggleDone: {
-                                                hapticTick += 1
-                                                withAnimation(.snappy(duration: 0.22)) {
-                                                    appState.toggleHomeworkDone(entry)
-                                                }
-                                            },
-                                            onTapDocument: { doc in
-                                                let name = doc.libelle.trimmingCharacters(in: .whitespacesAndNewlines)
-                                                selectedDocumentName = name.isEmpty ? "ce document" : "« \(name) »"
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                        .padding(14)
-                    }
-                    .frame(maxHeight: 460)
-                }
-            }
-            .background(
-                RoundedRectangle(cornerRadius: p.cornerRadius + 4, style: .continuous)
-                    .fill(p.cardFill)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: p.cornerRadius + 4, style: .continuous)
-                    .stroke(p.cardBorder, lineWidth: 1)
-            )
-            .shadow(color: .black.opacity(isDark ? 0.35 : 0.20), radius: 24, y: 10)
-            .padding(.horizontal, 16)
-            .transition(.scale(scale: 0.85).combined(with: .opacity))
-        }
-        .transition(.opacity)
-        .zIndex(10)
     }
 
     // MARK: - Groupement temporel par journée (prochain cours + 4 dates suivantes + Suite)
@@ -1453,5 +1277,143 @@ private struct WidgetRefreshOverlay: ViewModifier {
             }
             .animation(.easeInOut(duration: 0.2), value: isLoading)
             .animation(.easeInOut(duration: 0.2), value: errorMessage)
+    }
+}
+
+/// Bottom sheet native iOS pour le détail d'un jour de devoirs (hauteur ajustée au contenu + palier `.large`).
+private struct HomeworkDaySheetView: View {
+    private static let doneGreen = Color(red: 0.086, green: 0.639, blue: 0.290)
+
+    let title: String
+    let entries: [HomeworkEntry]
+    @ObservedObject var appState: AppState
+    let theme: NotEdThemeID
+    let isDark: Bool
+    let formattedFullDay: (String) -> String
+    let onToggleDone: (HomeworkEntry) -> Void
+    let onClose: () -> Void
+
+    @State private var measuredHeaderHeight: CGFloat = 56
+    @State private var measuredContentHeight: CGFloat = 0
+    @State private var selectedDocumentName: String?
+
+    private var fittedDetentHeight: CGFloat {
+        let fallbackBody: CGFloat = entries.isEmpty ? 150 : CGFloat(min(entries.count, 3)) * 136 + 28
+        let bodyHeight = measuredContentHeight > 0 ? measuredContentHeight : fallbackBody
+        let total = measuredHeaderHeight + 1 + bodyHeight
+        return min(540, max(220, total))
+    }
+
+    var body: some View {
+        let p = theme.palette
+        let grouped = Dictionary(grouping: entries, by: \.date)
+        let sortedDates = grouped.keys.sorted()
+
+        VStack(spacing: 0) {
+            HStack {
+                Text(title)
+                    .font(theme.uiFont(size: 16.5, weight: .bold))
+                    .foregroundStyle(p.text)
+                Spacer()
+                Button(action: onClose) {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 22))
+                        .foregroundStyle(p.muted.opacity(0.8))
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 18)
+            .padding(.bottom, 12)
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                proxy.size.height
+            } action: { newHeight in
+                if abs(newHeight - measuredHeaderHeight) > 2 {
+                    measuredHeaderHeight = newHeight
+                }
+            }
+
+            Divider().overlay(p.cardBorder)
+
+            if sortedDates.isEmpty {
+                VStack(spacing: 8) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 32))
+                        .foregroundStyle(Self.doneGreen)
+                    Text("Aucun devoir pour cette période.")
+                        .font(theme.uiFont(size: 14))
+                        .foregroundStyle(p.muted)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 36)
+                .onGeometryChange(for: CGFloat.self) { proxy in
+                    proxy.size.height
+                } action: { newHeight in
+                    if abs(newHeight - measuredContentHeight) > 4 {
+                        measuredContentHeight = newHeight
+                    }
+                }
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        ForEach(sortedDates, id: \.self) { date in
+                            VStack(alignment: .leading, spacing: 8) {
+                                if sortedDates.count > 1 {
+                                    Text(formattedFullDay(date))
+                                        .font(theme.uiFont(size: 14, weight: .bold))
+                                        .foregroundStyle(p.muted)
+                                        .padding(.horizontal, 2)
+                                }
+
+                                ForEach(grouped[date] ?? [], id: \.id) { entry in
+                                    HomeworkEntryCard(
+                                        entry: entry,
+                                        mode: .homework,
+                                        isDone: appState.isHomeworkDone(entry),
+                                        theme: theme,
+                                        subjectIcon: appState.subjectIcon(forCode: entry.subjectCode, name: entry.subjectName),
+                                        subjectColor: appState.subjectColor(forCode: entry.subjectCode, name: entry.subjectName).color,
+                                        isDark: isDark,
+                                        onToggleDone: {
+                                            onToggleDone(entry)
+                                        },
+                                        onTapDocument: { doc in
+                                            let name = doc.libelle.trimmingCharacters(in: .whitespacesAndNewlines)
+                                            selectedDocumentName = name.isEmpty ? "ce document" : "« \(name) »"
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    .padding(14)
+                    .onGeometryChange(for: CGFloat.self) { proxy in
+                        proxy.size.height
+                    } action: { newHeight in
+                        if abs(newHeight - measuredContentHeight) > 6 {
+                            measuredContentHeight = newHeight
+                        }
+                    }
+                }
+            }
+        }
+        .background(p.cardFill)
+        .presentationDetents([.height(fittedDetentHeight), .large])
+        .presentationDragIndicator(.visible)
+        .presentationCornerRadius(24)
+        .presentationBackground(p.cardFill)
+        .alert(
+            "Document sur EcoleDirecte",
+            isPresented: Binding(
+                get: { selectedDocumentName != nil },
+                set: { if !$0 { selectedDocumentName = nil } }
+            )
+        ) {
+            Button("Compris", role: .cancel) {
+                selectedDocumentName = nil
+            }
+        } message: {
+            Text("Pour consulter ou télécharger \(selectedDocumentName ?? "ce document"), ouvre l’application officielle EcoleDirecte.")
+        }
     }
 }

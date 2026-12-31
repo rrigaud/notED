@@ -1,8 +1,14 @@
 import SwiftUI
+import NotEdShared
 
 struct RootView: View {
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var storeKit: StoreKitManager
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var isCurrentDark: Bool {
+        (appState.activeTheme.preferredColorScheme ?? colorScheme) == .dark
+    }
 
     var body: some View {
         ZStack {
@@ -53,35 +59,85 @@ struct RootView: View {
 
     private var mainInterface: some View {
         let p = appState.activeTheme.palette
-        return TabView(selection: $appState.activeTab) {
-            AccueilView()
-                .tabItem {
-                    Label("Accueil", systemImage: "square.grid.2x2.fill")
+        let tabBinding = Binding<AppTab>(
+            get: { appState.activeTab },
+            set: { newTab in
+                if newTab == .notes {
+                    appState.openNotesOverviewCurrentPeriod()
+                } else {
+                    appState.activeTab = newTab
                 }
-                .tag(AppTab.home)
+            }
+        )
+        return ZStack {
+            TabView(selection: tabBinding) {
+                AccueilView()
+                    .tabItem {
+                        Label("Accueil", systemImage: "square.grid.2x2.fill")
+                    }
+                    .tag(AppTab.home)
 
-            DevoirsView()
-                .tabItem {
-                    Label("Devoirs", systemImage: "text.book.closed.fill")
+                NavigationStack {
+                    VStack(spacing: 0) {
+                        SharedHeaderView(
+                            appState: appState,
+                            showPeriodBar: false,
+                            inlineSyncFeedback: appState.edtInlineSyncFeedback
+                        )
+                        EdtView(
+                            appState: appState,
+                            theme: appState.activeTheme,
+                            isDark: isCurrentDark
+                        )
+                    }
+                    .background {
+                        ThemeBackgroundView(theme: appState.activeTheme)
+                    }
+                    .toolbar(.hidden, for: .navigationBar)
                 }
-                .badge(appState.unseenHomeworkCount)
-                .tag(AppTab.homework)
+                .tabItem {
+                    Label("EDT", systemImage: "calendar")
+                }
+                .badge(appState.unseenEdtChangesCount)
+                .tag(AppTab.edt)
 
-            NotesView()
-                .tabItem {
-                    Label("Notes", systemImage: "chart.bar.fill")
-                }
-                .badge(appState.unseenGradesCount)
-                .tag(AppTab.notes)
+                DevoirsView()
+                    .tabItem {
+                        Label("Devoirs", systemImage: "text.book.closed.fill")
+                    }
+                    .badge(appState.unseenHomeworkCount)
+                    .tag(AppTab.homework)
 
-            MessagesView()
-                .tabItem {
-                    Label("Messages", systemImage: "envelope.fill")
-                }
-                .badge(appState.unreadMessagesCount)
-                .tag(AppTab.messages)
+                MessagesView()
+                    .tabItem {
+                        Label("Messages", systemImage: "envelope.fill")
+                    }
+                    .badge(appState.unreadMessagesCount)
+                    .tag(AppTab.messages)
+
+                NotesView()
+                    .tabItem {
+                        Label("Notes", systemImage: "chart.bar.fill")
+                    }
+                    .tag(AppTab.notes)
+            }
+            .tint(p.accent)
+
+            // Aperçu zoomé centré avec flou temps réel derrière (détail d'une évaluation depuis Accueil ou Notes)
+            if let grade = appState.zoomedGrade {
+                GradeZoomOverlayView(
+                    grade: grade,
+                    appState: appState,
+                    theme: appState.activeTheme,
+                    isDark: isCurrentDark,
+                    onClose: {
+                        withAnimation(.spring(response: 0.24, dampingFraction: 0.88)) {
+                            appState.zoomedGrade = nil
+                        }
+                    }
+                )
+            }
         }
-        .tint(p.accent)
         .sheet(isPresented: $appState.isSettingsPresented) {
             SettingsView(isModal: true)
                 .environmentObject(appState)
@@ -118,7 +174,7 @@ struct RootView: View {
                 .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
-        .sheet(isPresented: Binding(
+            .sheet(isPresented: Binding(
             get: { appState.activeChallenge != nil },
             set: { if !$0 { appState.cancelDoubleAuth() } }
         )) {
@@ -130,6 +186,55 @@ struct RootView: View {
                 .presentationDragIndicator(.visible)
             }
         }
+    }
+}
+
+/// Overlay zoomé centré avec flou temps réel derrière (exactement comme Android UX v3) :
+/// - Ligne 1 : titre de l'évaluation + pastille `Coef. X` tout à droite
+/// - Ligne 2 : date devant la barre + progressbar compacte + `min / moy / max` dessous
+private struct GradeZoomOverlayView: View {
+    let grade: ComputedGrade
+    @ObservedObject var appState: AppState
+    let theme: NotEdThemeID
+    let isDark: Bool
+    let onClose: () -> Void
+
+    var body: some View {
+        let p = theme.palette
+        let subjectColor = appState.subjectColor(forCode: grade.subjectCode, name: grade.subjectName).color
+        let subjectIcon = appState.subjectIcon(forCode: grade.subjectCode, name: grade.subjectName)
+
+        ZStack {
+            Rectangle()
+                .fill(.ultraThinMaterial)
+                .overlay(Color.black.opacity(isDark ? 0.36 : 0.16))
+                .ignoresSafeArea()
+                .onTapGesture(perform: onClose)
+
+            CompactGradeSheetRow(
+                grade: grade,
+                theme: theme,
+                subjectIcon: subjectIcon,
+                subjectColor: subjectColor,
+                pillMode: .iconAndText,
+                barAccentOverride: subjectColor,
+                isSelected: true,
+                isDark: isDark
+            )
+            .background(p.cardFill)
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(subjectColor.opacity(0.40), lineWidth: 1)
+            )
+            .shadow(color: .black.opacity(isDark ? 0.35 : 0.22), radius: 22, y: 8)
+            .padding(.horizontal, 16)
+            .frame(maxWidth: 520)
+            .onTapGesture(perform: onClose)
+            .transition(.scale(scale: 0.88).combined(with: .opacity))
+        }
+        .transition(.opacity)
+        .zIndex(80)
     }
 }
 
