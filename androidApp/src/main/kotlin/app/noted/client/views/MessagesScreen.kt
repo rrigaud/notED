@@ -238,14 +238,19 @@ fun MessagesScreenContent(
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
+                        val readIds = state.locallyReadMessageIds
                         items(filteredMessages, key = { it.id }) { msg ->
+                            val isRead = msg.isRead || msg.id in readIds
                             MessageCard(
                                 message = msg,
-                                isRead = vm.isMessageRead(msg),
+                                isRead = isRead,
                                 resolved = vm.resolveSubject(msg.senderName),
                                 vm = vm,
                                 themeId = themeId,
-                                onClick = { openedMessage = msg },
+                                onClick = {
+                                    vm.markMessageReadLocally(msg)
+                                    openedMessage = msg
+                                },
                             )
                         }
                         item { Spacer(modifier = Modifier.height(104.dp)) }
@@ -364,7 +369,7 @@ private fun MessageCard(
                     text = message.subject.ifBlank { "(Sans objet)" },
                     style = themeId.uiStyle(
                         size = 14.sp,
-                        weight = if (isUnread) FontWeight.Bold else FontWeight.Medium,
+                        weight = if (isUnread) FontWeight.Bold else FontWeight.Normal,
                         color = p.text,
                     ),
                     modifier = Modifier

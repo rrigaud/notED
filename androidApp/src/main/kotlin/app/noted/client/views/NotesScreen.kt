@@ -918,33 +918,24 @@ internal fun CompactGradeSheetRow(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Row(
+                Text(
+                    text = grade.title.ifBlank { "Évaluation" },
+                    style = themeId.uiStyle(size = 13.sp, weight = FontWeight.Bold, color = p.text),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(
-                        text = grade.title.ifBlank { "Évaluation" },
-                        style = themeId.uiStyle(size = 13.sp, weight = FontWeight.Bold, color = p.text),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    Text(
-                        text = NumberFormatters.coef(grade.coefficient),
-                        style = themeId.uiStyle(size = 10.sp, weight = FontWeight.SemiBold, color = p.muted),
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(p.barTrack)
-                            .padding(horizontal = 6.dp, vertical = 2.dp),
-                    )
-                }
+                )
                 if (isNonCounted && !showsNoBar) {
                     NonCountedBadge(themeId = themeId)
                 }
                 Text(
-                    text = NumberFormatters.shortDate(grade.date),
-                    style = themeId.uiStyle(size = 11.5.sp, color = p.muted),
+                    text = "Coef. ${NumberFormatters.coef(grade.coefficient)}",
+                    style = themeId.uiStyle(size = 10.5.sp, weight = FontWeight.SemiBold, color = p.muted),
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(p.barTrack)
+                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                    maxLines = 1,
                 )
             }
         }
@@ -955,6 +946,12 @@ internal fun CompactGradeSheetRow(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                Text(
+                    text = NumberFormatters.shortDate(grade.date),
+                    style = themeId.uiStyle(size = 11.5.sp, weight = FontWeight.Medium, color = p.muted),
+                    modifier = Modifier.width(42.dp),
+                    maxLines = 1,
+                )
                 SubjectPillBadge(
                     label = pillLabel,
                     icon = subjectIcon,
@@ -986,26 +983,42 @@ internal fun CompactGradeSheetRow(
             val minRaw = grade.classMinOn20?.let { (it / 20.0) * outOf }
             val maxRaw = grade.classMaxOn20?.let { (it / 20.0) * outOf }
 
-            CompactWeatherGradeBar(
-                value = rawVal,
-                outOf = outOf,
-                classAverage = clsRaw,
-                classMin = minRaw,
-                classMax = maxRaw,
-                barColor = subjectColor,
-                themeId = themeId,
-                isAverage = false,
-                isHero = false,
-                showClassLabels = isSelected,
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                SubjectPillBadge(
-                    label = pillLabel,
-                    icon = subjectIcon,
-                    color = subjectColor,
-                    pillMode = SubjectPillDisplayMode.ICON_AND_TEXT,
-                    themeId = themeId,
-                    compact = true,
+                Text(
+                    text = NumberFormatters.shortDate(grade.date),
+                    style = themeId.uiStyle(size = 11.5.sp, weight = FontWeight.Medium, color = p.muted),
+                    modifier = Modifier
+                        .width(42.dp)
+                        .padding(top = 6.dp),
+                    maxLines = 1,
                 )
+                Box(modifier = Modifier.weight(1f)) {
+                    CompactWeatherGradeBar(
+                        value = rawVal,
+                        outOf = outOf,
+                        classAverage = clsRaw,
+                        classMin = minRaw,
+                        classMax = maxRaw,
+                        barColor = subjectColor,
+                        themeId = themeId,
+                        isAverage = false,
+                        isHero = false,
+                        showClassLabels = isSelected,
+                    ) {
+                        SubjectPillBadge(
+                            label = pillLabel,
+                            icon = subjectIcon,
+                            color = subjectColor,
+                            pillMode = SubjectPillDisplayMode.ICON_AND_TEXT,
+                            themeId = themeId,
+                            compact = true,
+                        )
+                    }
+                }
             }
         }
     }

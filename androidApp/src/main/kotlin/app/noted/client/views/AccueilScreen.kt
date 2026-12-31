@@ -669,7 +669,7 @@ private fun SummaryAndGradesWidget(
                 )
                 Spacer(modifier = Modifier.weight(1f))
                 Text(
-                    text = "Cliquez sur les évaluations",
+                    text = "Cliquez sur les barres",
                     style = themeId.uiStyle(size = 11.sp, weight = FontWeight.Medium, color = p.muted),
                 )
             }

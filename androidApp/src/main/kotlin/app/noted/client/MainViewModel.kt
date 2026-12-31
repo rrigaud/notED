@@ -1236,7 +1236,21 @@ class MainViewModel : ViewModel() {
         msg.isRead || msg.id in _uiState.value.locallyReadMessageIds
 
     fun markMessageReadLocally(msg: MailMessage) {
-        _uiState.update { it.copy(locallyReadMessageIds = it.locallyReadMessageIds + msg.id) }
+        _uiState.update { state ->
+            val updatedMessages = state.messagesPayload?.let { payload ->
+                val list = payload.messages.map { item ->
+                    if (item.id == msg.id && !item.isRead) item.copy(isRead = true) else item
+                }
+                payload.copy(
+                    messages = list,
+                    unreadCount = list.count { !it.isRead && it.id !in (state.locallyReadMessageIds + msg.id) },
+                )
+            }
+            state.copy(
+                locallyReadMessageIds = state.locallyReadMessageIds + msg.id,
+                messagesPayload = updatedMessages ?: state.messagesPayload,
+            )
+        }
     }
 
     suspend fun loadMessageDetail(msg: MailMessage): MessageDetail? {

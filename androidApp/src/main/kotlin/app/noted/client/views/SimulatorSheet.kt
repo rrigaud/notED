@@ -106,7 +106,7 @@ fun SimulatorSheet(
 
     val selectedCoef = coefId.toDoubleOrNull() ?: 1.0
     val selectedSubject = subjects.firstOrNull { it.code == selectedSubjectCode }
-    val shortSubjectLabel = selectedSubject?.code?.ifBlank { selectedSubject.name.take(4) }?.uppercase() ?: "MAT."
+    val subjectLabel = selectedSubject?.name?.takeIf { it.isNotBlank() } ?: "Matière"
 
     val comparison = remember(payload, summary, selectedSubjectCode, simValue, outOf, selectedCoef) {
         if (payload == null || summary == null || selectedSubjectCode.isEmpty()) null
@@ -334,7 +334,7 @@ fun SimulatorSheet(
                         if (isHaveMode) {
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
-                                    text = "Note $shortSubjectLabel",
+                                    text = "Note $subjectLabel",
                                     style = themeId.uiStyle(size = 11.5.sp, weight = FontWeight.SemiBold, color = p.muted),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -367,8 +367,7 @@ fun SimulatorSheet(
                             val res = targetResult
                             val statusColor = when {
                                 res == null -> p.muted
-                                res.isAlreadyGuaranteed -> SimGreen
-                                res.isAchievable -> p.accent
+                                res.isAlreadyGuaranteed || res.isAchievable -> SimGreen
                                 else -> SimRed
                             }
                             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -466,7 +465,7 @@ fun SimulatorSheet(
                             val genDelta = comparison?.generalAverageDelta ?: 0.0
 
                             AvgDeltaBlock(
-                                label = "Moy. $shortSubjectLabel",
+                                label = "Moy. $subjectLabel",
                                 value = simSub?.average,
                                 delta = subDelta,
                                 themeId = themeId,
@@ -481,7 +480,7 @@ fun SimulatorSheet(
                         } else {
                             val isSubjTarget = targetScope == "subject"
                             GoalSliderBlock(
-                                label = "Moy. $shortSubjectLabel",
+                                label = "Moy. $subjectLabel",
                                 value = if (isSubjTarget) targetAvg else (selectedSubject?.average ?: targetAvg),
                                 isActive = isSubjTarget,
                                 themeId = themeId,
@@ -529,7 +528,7 @@ fun SimulatorSheet(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Text(
-                                text = "Avec ${NumberFormatters.french(simValue, 1)}/${NumberFormatters.french(outOf, 0)} (coef ${NumberFormatters.coef(selectedCoef)}), $shortSubjectLabel passe à ${simSubAvg?.let { NumberFormatters.french2(it) } ?: "—"}.",
+                                text = "Avec ${NumberFormatters.french(simValue, 1)}/${NumberFormatters.french(outOf, 0)} (coef ${NumberFormatters.coef(selectedCoef)}), $subjectLabel passe à ${simSubAvg?.let { NumberFormatters.french2(it) } ?: "—"}.",
                                 style = themeId.uiStyle(size = 12.sp, weight = FontWeight.Medium, color = p.text),
                                 modifier = Modifier.weight(1f),
                             )
@@ -542,8 +541,7 @@ fun SimulatorSheet(
                     }
                 } else if (!isHaveMode && targetResult != null) {
                     val color = when {
-                        targetResult.isAlreadyGuaranteed -> SimGreen
-                        targetResult.isAchievable -> p.accent
+                        targetResult.isAlreadyGuaranteed || targetResult.isAchievable -> SimGreen
                         else -> SimRed
                     }
                     NotEdCard(themeId = themeId, modifier = Modifier.fillMaxWidth()) {

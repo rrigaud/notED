@@ -877,13 +877,15 @@ fun EvolutionChart(
             }
         }
 
-        if (showLegend && gradeDots.isNotEmpty()) {
+        if (showLegend) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 LegendLine(p.accent, "Moyenne", p.muted)
-                LegendCircle(p.accent, "Notes obtenues (${gradeDots.size})", p.muted)
+                if (gradeDots.isNotEmpty()) {
+                    LegendCircle(p.accent, "Notes obtenues (${gradeDots.size})", p.muted)
+                }
                 LegendDashed(p.classStroke, "Classe", p.muted)
             }
         }

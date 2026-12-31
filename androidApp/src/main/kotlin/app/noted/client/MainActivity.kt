@@ -389,7 +389,13 @@ private fun AuthenticatedRootShell(state: MainUiState, vm: MainViewModel) {
                     }
                     NavigationBarItem(
                         selected = selected,
-                        onClick = { vm.selectTab(tab) },
+                        onClick = {
+                            if (tab == AppTab.NOTES) {
+                                state.currentPeriodCodeForHome?.let { vm.selectPeriod(it) }
+                                selectedNotesSubjectCode = null
+                            }
+                            vm.selectTab(tab)
+                        },
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = glassFg,
                             selectedTextColor = glassFg,
