@@ -133,6 +133,10 @@ private fun NotEdAppRoot(vm: MainViewModel = viewModel()) {
         controller.isAppearanceLightNavigationBars = !isDark
     }
 
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        vm.ensureBillingInitialized(context)
+    }
+
     NotEdTheme(themeId = state.activeTheme) {
         state.activeChallenge?.let { challenge ->
             DoubleAuthSheet(
@@ -373,6 +377,7 @@ private fun AuthenticatedRootShell(state: MainUiState, vm: MainViewModel) {
                                 title = "Emploi du temps",
                                 description = "Retrouve ton emploi du temps, la parité A / B et les badges « New » de changements de cours avec le Pack PRO.",
                                 themeId = themeId,
+                                priceLabel = state.billingDisplayPrice,
                                 onUnlock = vm::openPackProSettings,
                             )
                         }
@@ -399,6 +404,7 @@ private fun AuthenticatedRootShell(state: MainUiState, vm: MainViewModel) {
                                 title = "Messages",
                                 description = "Consulte tous les messages de l'établissement et des professeurs, filtrés par matière, avec le Pack PRO.",
                                 themeId = themeId,
+                                priceLabel = state.billingDisplayPrice,
                                 onUnlock = vm::openPackProSettings,
                             )
                         }
@@ -637,7 +643,7 @@ private fun AuthenticatedRootShell(state: MainUiState, vm: MainViewModel) {
                             style = themeId.uiStyle(size = 12.sp, color = p.muted),
                         )
                     }
-                    ProTierComparisonList(themeId = themeId)
+                    ProTierComparisonList(themeId = themeId, priceLabel = state.billingDisplayPrice)
                     Button(
                         onClick = vm::dismissWelcomeOverlay,
                         modifier = Modifier.fillMaxWidth(),
@@ -661,7 +667,7 @@ private fun AuthenticatedRootShell(state: MainUiState, vm: MainViewModel) {
             exit = fadeOut(animationSpec = tween(140)),
             modifier = Modifier.fillMaxSize(),
         ) {
-            val price = app.noted.shared.domain.entitlement.WelcomeBonusManager.DEFAULT_PRICE_LABEL
+            val price = state.billingDisplayPrice
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -722,7 +728,7 @@ private fun AuthenticatedRootShell(state: MainUiState, vm: MainViewModel) {
                             textAlign = TextAlign.Center,
                         )
                     }
-                    ProTierComparisonList(themeId = themeId)
+                    ProTierComparisonList(themeId = themeId, priceLabel = state.billingDisplayPrice)
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Button(
                             onClick = vm::dismissWelcomeExpiredOverlay,
@@ -815,7 +821,7 @@ private fun AuthenticatedRootShell(state: MainUiState, vm: MainViewModel) {
                             textAlign = TextAlign.Center,
                         )
                     }
-                    ProTierComparisonList(themeId = themeId)
+                    ProTierComparisonList(themeId = themeId, priceLabel = state.billingDisplayPrice)
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Button(
                             onClick = vm::dismissWelcomeReminder,
@@ -865,10 +871,13 @@ private fun AuthenticatedRootShell(state: MainUiState, vm: MainViewModel) {
 }
 
 @Composable
-private fun ProTierComparisonList(themeId: app.noted.client.theme.NotEdThemeId) {
+private fun ProTierComparisonList(
+    themeId: app.noted.client.theme.NotEdThemeId,
+    priceLabel: String = app.noted.shared.domain.entitlement.WelcomeBonusManager.DEFAULT_PRICE_LABEL,
+) {
     val p = themeId.palette(isSystemInDarkTheme())
     val freeGreen = Color(0xFF16A34A)
-    val price = app.noted.shared.domain.entitlement.WelcomeBonusManager.DEFAULT_PRICE_LABEL
+    val price = priceLabel
 
     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("GRATUIT À VIE", style = themeId.uiStyle(size = 10.5.sp, weight = FontWeight.Bold, color = freeGreen))

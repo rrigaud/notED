@@ -192,12 +192,19 @@ fun SimulatorSheet(
                                 shape = CircleShape,
                                 colors = ButtonDefaults.filledTonalButtonColors(containerColor = p.accent, contentColor = p.onAccent),
                             ) {
-                                Text("Débloquer · ${app.noted.shared.domain.entitlement.WelcomeBonusManager.DEFAULT_PRICE_LABEL}", style = themeId.uiStyle(size = 12.sp, weight = FontWeight.Bold, color = p.onAccent))
+                                Text("Débloquer · ${state.billingDisplayPrice}", style = themeId.uiStyle(size = 12.sp, weight = FontWeight.Bold, color = p.onAccent))
                             }
                         }
                     }
                 }
                 // 1. Encart Matière, Barème, Coefficient (boutons segmentés, défaut 1)
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .alpha(if (isLocked) 0.55f else 1f),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
                 NotEdCard(themeId = themeId, modifier = Modifier.fillMaxWidth()) {
                     Column(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -576,6 +583,19 @@ fun SimulatorSheet(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
+                        )
+                    }
+                }
+                    }
+                    if (isLocked) {
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .clickable(
+                                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = onOpenPackPro,
+                                ),
                         )
                     }
                 }

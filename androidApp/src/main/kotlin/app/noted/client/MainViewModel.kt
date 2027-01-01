@@ -1,5 +1,6 @@
 package app.noted.client
 
+import android.app.Activity
 import android.content.Context
 import android.os.Build
 import androidx.lifecycle.ViewModel
@@ -100,6 +101,11 @@ data class MainUiState(
     val showWelcomeExpiredOverlay: Boolean = false,
     val welcomeReminderDaysRemaining: Int? = null,
     val isPurchasedPro: Boolean = false,
+    val billingDisplayPrice: String = WelcomeBonusManager.DEFAULT_PRICE_LABEL,
+    val isBillingPurchasing: Boolean = false,
+    val isBillingRestoring: Boolean = false,
+    val isBillingPending: Boolean = false,
+    val billingStatusMessage: String? = null,
     val proAccess: ProAccessSnapshot = ProAccessSnapshot(ProAccessState.WELCOME_ACTIVE, 30, null),
     val isAuthenticated: Boolean = false,
     val isDemoMode: Boolean = false,
@@ -157,6 +163,9 @@ class MainViewModel : ViewModel() {
     private val offlineDataCache = OfflineDataCache(prefs)
     private val timetableSnapshotStore = TimetableSnapshotStore(prefs)
     private val welcomeBonusManager = WelcomeBonusManager(createPlatformSecureSettings("app.noted.client.pro"))
+    private var playBillingManager: PlayBillingManager? = null
+    private var billingCollectJob: Job? = null
+    private var debugSimulatedPurchase = false
     private val timetableDiffsByWeek = mutableMapOf<String, List<TimetableChange>>()
     private val seenEdtChangeKeys = mutableSetOf<String>()
     private val pendingSeenEdtDates = mutableSetOf<String>()
@@ -282,7 +291,7 @@ class MainViewModel : ViewModel() {
         openPackProSettings()
     }
 
-    private fun refreshProAccess(isDemo: Boolean = _uiState.value.isDemoMode, isPurchased: Boolean = _uiState.value.isPurchasedPro) {
+    private fun refreshProAccess(isDemo: Boolean = _uiState.value.isDemoMode, isPurchased: Boolean = effectiveIsPurchased()) {
         val snap = welcomeBonusManager.evaluate(System.currentTimeMillis(), isPurchasedPro = isPurchased, isDemoMode = isDemo)
         _uiState.update { state ->
             val nextTheme = if (!snap.isUnlocked && state.activeTheme.isPro) {
@@ -293,6 +302,74 @@ class MainViewModel : ViewModel() {
             }
             state.copy(proAccess = snap, isPurchasedPro = isPurchased, activeTheme = nextTheme)
         }
+    }
+
+    private fun effectiveIsPurchased(): Boolean {
+        val realPurchased = playBillingManager?.state?.value?.isPurchased == true
+        return realPurchased || (BuildConfig.DEBUG && debugSimulatedPurchase)
+    }
+
+    fun ensureBillingInitialized(context: Context) {
+        if (playBillingManager != null) {
+            playBillingManager?.refreshPurchases()
+            return
+        }
+        val manager = PlayBillingManager(context.applicationContext)
+        playBillingManager = manager
+        billingCollectJob = viewModelScope.launch {
+            manager.state.collect { billing ->
+                val purchased = billing.isPurchased || (BuildConfig.DEBUG && debugSimulatedPurchase)
+                _uiState.update { state ->
+                    val snap = welcomeBonusManager.evaluate(
+                        System.currentTimeMillis(),
+                        isPurchasedPro = purchased,
+                        isDemoMode = state.isDemoMode,
+                    )
+                    val nextTheme = if (!snap.isUnlocked && state.activeTheme.isPro) {
+                        prefs.putString(KEY_THEME, NotEdThemeId.PAPER.rawValue)
+                        NotEdThemeId.PAPER
+                    } else {
+                        state.activeTheme
+                    }
+                    state.copy(
+                        isPurchasedPro = purchased,
+                        proAccess = snap,
+                        activeTheme = nextTheme,
+                        billingDisplayPrice = billing.displayPrice,
+                        isBillingPurchasing = billing.isPurchasing,
+                        isBillingRestoring = billing.isRestoring,
+                        isBillingPending = billing.isPending,
+                        billingStatusMessage = billing.statusMessage,
+                    )
+                }
+            }
+        }
+    }
+
+    fun refreshBillingPurchases() {
+        playBillingManager?.refreshPurchases()
+    }
+
+    fun purchasePro(activity: Activity) {
+        val manager = playBillingManager ?: run {
+            ensureBillingInitialized(activity)
+            playBillingManager
+        }
+        manager?.purchasePro(activity)
+    }
+
+    fun restorePurchases() {
+        playBillingManager?.restorePurchases()
+    }
+
+    fun clearBillingStatusMessage() {
+        playBillingManager?.clearStatusMessage()
+    }
+
+    override fun onCleared() {
+        billingCollectJob?.cancel()
+        playBillingManager?.close()
+        super.onCleared()
     }
 
     fun debugSimulateWelcomeEnded() {
@@ -325,8 +402,9 @@ class MainViewModel : ViewModel() {
 
     fun debugResetWelcomeToDayZero() {
         if (!BuildConfig.DEBUG) return
+        debugSimulatedPurchase = false
         welcomeBonusManager.debugResetToDayZero(System.currentTimeMillis())
-        refreshProAccess(isPurchased = false)
+        refreshProAccess()
         _uiState.update { state ->
             state.copy(
                 isSettingsOpen = false,
@@ -339,7 +417,8 @@ class MainViewModel : ViewModel() {
 
     fun debugSetSimulatedPurchase(purchased: Boolean) {
         if (!BuildConfig.DEBUG) return
-        refreshProAccess(isPurchased = purchased)
+        debugSimulatedPurchase = purchased
+        refreshProAccess()
     }
 
     fun setShowNonSignificant(show: Boolean) {
@@ -1605,6 +1684,11 @@ class MainViewModel : ViewModel() {
                 subjectColorOverrides = it.subjectColorOverrides,
                 hiddenPeriodCodes = it.hiddenPeriodCodes,
                 isPurchasedPro = it.isPurchasedPro,
+                billingDisplayPrice = it.billingDisplayPrice,
+                isBillingPurchasing = it.isBillingPurchasing,
+                isBillingRestoring = it.isBillingRestoring,
+                isBillingPending = it.isBillingPending,
+                billingStatusMessage = it.billingStatusMessage,
                 proAccess = welcomeBonusManager.evaluate(System.currentTimeMillis(), isPurchasedPro = it.isPurchasedPro, isDemoMode = false),
             )
         }

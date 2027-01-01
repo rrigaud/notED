@@ -216,7 +216,7 @@ fun AccueilDashboardContent(
                                 }
                                 HorizontalDivider(color = p.cardBorder.copy(alpha = 0.65f))
                                 Text(
-                                    text = "Bonus de bienvenue de 30 jours terminé · Débloque les Messages, l'EDT et les thèmes créatifs (${app.noted.shared.domain.entitlement.WelcomeBonusManager.DEFAULT_PRICE_LABEL}).",
+                                    text = "Bonus de bienvenue de 30 jours terminé · Débloque les Messages, l'EDT et les thèmes créatifs (${state.billingDisplayPrice}).",
                                     style = themeId.uiStyle(size = 12.sp, color = p.muted),
                                 )
                             }

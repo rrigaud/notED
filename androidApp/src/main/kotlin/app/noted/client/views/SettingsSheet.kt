@@ -239,7 +239,7 @@ private fun RootSettingsPage(
     }
 
     val proAccess = state.proAccess
-    val proPrice = app.noted.shared.domain.entitlement.WelcomeBonusManager.DEFAULT_PRICE_LABEL
+    val proPrice = state.billingDisplayPrice
     val proSubtitle = when (proAccess.state) {
         app.noted.shared.domain.entitlement.ProAccessState.PURCHASED -> "Actif · Débloqué à vie"
         app.noted.shared.domain.entitlement.ProAccessState.DEMO -> "Mode Démo · Tout débloqué"
@@ -332,9 +332,12 @@ private fun DisplaySettingsPage(state: MainUiState, vm: MainViewModel) {
 
 @Composable
 private fun ProSettingsPage(state: MainUiState, vm: MainViewModel, themeId: NotEdThemeId) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val activity = remember(context) { context.findActivity() }
     val p = themeId.palette(isSystemInDarkTheme())
     val access = state.proAccess
-    val price = app.noted.shared.domain.entitlement.WelcomeBonusManager.DEFAULT_PRICE_LABEL
+    val isPurchased = state.isPurchasedPro
+    val price = state.billingDisplayPrice
     val headline = when (access.state) {
         app.noted.shared.domain.entitlement.ProAccessState.PURCHASED -> "★ Pack PRO actif"
         app.noted.shared.domain.entitlement.ProAccessState.DEMO -> "★ Pack PRO (Mode Démo)"
@@ -356,7 +359,7 @@ private fun ProSettingsPage(state: MainUiState, vm: MainViewModel, themeId: NotE
         app.noted.shared.domain.entitlement.ProAccessState.WELCOME_ACTIVE ->
             "Profite gratuitement de toute l'app pendant 30 jours à compter de ta première vraie connexion. Ensuite, tu pourras débloquer le Pack PRO à vie."
         app.noted.shared.domain.entitlement.ProAccessState.EXPIRED ->
-            "Ta période de bienvenue offerte de 30 jours est terminée. Tes Notes et Devoirs restent gratuits à vie — le paiement Google Play sera activé très bientôt."
+            "Ta période de bienvenue offerte de 30 jours est terminée. Tes Notes et Devoirs restent gratuits à vie — débloque le Pack PRO en un paiement unique."
     }
 
     NotEdCard(
@@ -395,6 +398,49 @@ private fun ProSettingsPage(state: MainUiState, vm: MainViewModel, themeId: NotE
             ProBullet("Notes, moyennes, courbes d'évolution & radar", themeId)
             ProBullet("Devoirs, contenus de séance & badges « New »", themeId)
             ProBullet("Thèmes notED, Natif (Android) & iOS (Clair / Sombre)", themeId)
+
+            if (!isPurchased) {
+                HorizontalDivider(color = p.cardBorder)
+                Button(
+                    onClick = { activity?.let(vm::purchasePro) },
+                    enabled = !state.isBillingPurchasing && activity != null,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.onAccent),
+                ) {
+                    if (state.isBillingPurchasing) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = p.onAccent)
+                    } else {
+                        Text(
+                            text = if (state.isBillingPending) "Paiement en attente…" else "Débloquer à vie · $price",
+                            style = themeId.uiStyle(size = 14.sp, weight = FontWeight.Bold, color = p.onAccent),
+                            modifier = Modifier.padding(vertical = 3.dp),
+                        )
+                    }
+                }
+                OutlinedButton(
+                    onClick = vm::restorePurchases,
+                    enabled = !state.isBillingRestoring && !state.isBillingPurchasing,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = CircleShape,
+                ) {
+                    if (state.isBillingRestoring) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = p.text)
+                    } else {
+                        Text(
+                            text = "Restaurer mes achats",
+                            style = themeId.uiStyle(size = 13.5.sp, weight = FontWeight.SemiBold, color = p.text),
+                        )
+                    }
+                }
+            }
+
+            state.billingStatusMessage?.let { msg ->
+                Text(
+                    text = msg,
+                    style = themeId.uiStyle(size = 12.5.sp, weight = FontWeight.Medium, color = p.accent),
+                )
+            }
         }
     }
 
@@ -1039,4 +1085,10 @@ private fun BugReportPage(vm: MainViewModel, themeId: NotEdThemeId) {
             }
         }
     }
+}
+
+private tailrec fun android.content.Context.findActivity(): android.app.Activity? = when (this) {
+    is android.app.Activity -> this
+    is android.content.ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
