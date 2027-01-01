@@ -284,7 +284,7 @@ final class AppState: ObservableObject {
             recomputePeriodSummary()
         }
     }
-    @Published var showNonSignificant = false {
+    @Published var showNonSignificant = true {
         didSet {
             UserDefaults.standard.set(showNonSignificant, forKey: showNonSignificantDefaultsKey)
             recomputeFilteredGrades()
@@ -368,6 +368,7 @@ final class AppState: ObservableObject {
     @Published var exportedAnonymizedJson: String?
 
     private let repository: NotEdRepository
+    private let offlineDataCache: OfflineDataCache
     private let themeDefaultsKey = "noted.selectedTheme"
     private let showNonSignificantDefaultsKey = "noted.showNonSignificant"
     private let subjectPillModeDefaultsKey = "noted.subjectPillMode"
@@ -383,6 +384,7 @@ final class AppState: ObservableObject {
         let secureStorage = SecureStorage(settings: secureSettings, json: NotEdConfig.shared.json)
         let cacheSettings = SecureStorage_iosKt.createPlatformSecureSettings(serviceName: "\(NotEdConfig.shared.BUNDLE_ID).cache")
         let offlineCache = OfflineNotesCache(settings: cacheSettings, json: NotEdConfig.shared.json)
+        self.offlineDataCache = OfflineDataCache(settings: cacheSettings, json: NotEdConfig.shared.json)
         let api = EcoleDirecteApi(
             httpClient: HttpClientFactory_iosKt.createPlatformHttpClient(),
             json: NotEdConfig.shared.json,
@@ -396,7 +398,11 @@ final class AppState: ObservableObject {
             self.activeTheme = parsed
             self.savedThemeBeforePreview = parsed
         }
-        self.showNonSignificant = UserDefaults.standard.bool(forKey: showNonSignificantDefaultsKey)
+        if let storedShowNonSig = UserDefaults.standard.object(forKey: showNonSignificantDefaultsKey) as? Bool {
+            self.showNonSignificant = storedShowNonSig
+        } else {
+            self.showNonSignificant = true
+        }
         if let storedMode = UserDefaults.standard.string(forKey: subjectPillModeDefaultsKey),
            let parsedMode = SubjectPillDisplayMode(rawValue: storedMode) {
             self.subjectPillMode = parsedMode
@@ -444,6 +450,19 @@ final class AppState: ObservableObject {
             loadCachedTimetableWeeks(for: student.id)
             if let cached = repository.loadCachedNotes(studentId: student.id) {
                 applyNotesEntry(cached)
+            }
+            if let cachedHw = offlineDataCache.loadHomework(studentId: student.id) {
+                homeworkPayload = cachedHw
+                let remaining = cachedHw.days.flatMap { $0.entries }.filter { $0.hasHomework && !seenHomeworkIds.contains($0.id) }
+                unseenHomeworkCount = remaining.count
+            }
+            if let cachedMsg = offlineDataCache.loadMessages(studentId: student.id) {
+                messagesPayload = cachedMsg
+                homeRecentMessages = Array(cachedMsg.messages.prefix(3))
+                if !cachedMsg.folders.isEmpty {
+                    knownMessageFolders = cachedMsg.folders
+                }
+                recordMessageFolderCounts(from: cachedMsg)
             }
         }
 
@@ -530,12 +549,21 @@ final class AppState: ObservableObject {
         accountName = "Famille Démo"
         accountType = "1"
         students = DemoProfileProvider.shared.demoSiblings
-        selectedStudent = DemoProfileProvider.shared.demoStudent
-        let entry = repository.loadDemoNotes(nowEpochMillis: Int64(Date().timeIntervalSince1970 * 1000))
+        let primary = DemoProfileProvider.shared.demoStudent
+        applyDemoStudent(primary)
+        isAuthenticated = true
+        activeTab = .home
+    }
+
+    private func applyDemoStudent(_ student: StudentSummary) {
+        selectedStudent = student
+        hasAutoSelectedPeriod = false
+        let entry = repository.loadDemoNotesForStudent(studentId: student.id, nowEpochMillis: Int64(Date().timeIntervalSince1970 * 1000))
         applyNotesEntry(entry)
         let todayIso = Self.isoTodayString
-        let demoHw = repository.loadDemoHomework(todayIso: todayIso)
+        let demoHw = repository.loadDemoHomeworkForStudent(studentId: student.id, todayIso: todayIso)
         homeworkPayload = demoHw
+        pastContentDays = []
         homeworkError = nil
         homeworkLastSyncedAt = Date()
         localHomeworkDoneOverrides = [:]
@@ -556,7 +584,7 @@ final class AppState: ObservableObject {
                   let fri = cal.date(byAdding: .day, value: 4, to: mon) else { continue }
             let monIso = Self.isoDateFormatter.string(from: mon)
             let friIso = Self.isoDateFormatter.string(from: fri)
-            demoWeeks[monIso] = repository.loadDemoTimetable(mondayIso: monIso, fridayIso: friIso).slots
+            demoWeeks[monIso] = repository.loadDemoTimetableForStudent(studentId: student.id, mondayIso: monIso, fridayIso: friIso).slots
         }
         timetableByWeek = demoWeeks
         timetableDiffsBySlotId = [:]
@@ -565,7 +593,7 @@ final class AppState: ObservableObject {
         recomputeUnseenEdtChangeKeys()
         timetableError = nil
         timetableSyncFeedback = nil
-        let demoMail = repository.loadDemoMessages(folderType: "received", folderId: 0, todayIso: todayIso)
+        let demoMail = repository.loadDemoMessagesForStudent(studentId: student.id, folderType: "received", folderId: 0, todayIso: todayIso)
         messagesPayload = demoMail
         knownMessageFolders = demoMail.folders
         homeRecentMessages = Array(demoMail.messages.prefix(3))
@@ -575,12 +603,15 @@ final class AppState: ObservableObject {
         locallyReadMessageIds = []
         messagesError = nil
         messagesLastSyncedAt = Date()
-        isAuthenticated = true
-        activeTab = .home
+        zoomedGrade = nil
     }
 
     func selectStudent(_ student: StudentSummary) {
         guard student.id != selectedStudent?.id else { return }
+        if isDemoMode {
+            applyDemoStudent(student)
+            return
+        }
         selectedStudent = student
         hasAutoSelectedPeriod = false
         homeworkPayload = nil
@@ -608,7 +639,6 @@ final class AppState: ObservableObject {
         timetableError = nil
         timetableSyncFeedback = nil
         timetableBaseline = [:]
-        seenEdtChangeKeys = []
         pendingSeenEdtDates = []
         unseenEdtChangeKeys = []
         seenHomeworkIds = []
@@ -620,33 +650,29 @@ final class AppState: ObservableObject {
         messagesSyncFeedback = nil
         loadHomeworkDoneOverrides(for: student.id)
         loadSeenState(for: student.id)
-        seenEdtChangeKeys = []
-        pendingSeenEdtDates = []
-        unseenEdtChangeKeys = []
-        if isDemoMode {
-            let entry = repository.loadDemoNotes(nowEpochMillis: Int64(Date().timeIntervalSince1970 * 1000))
-            applyNotesEntry(entry)
-            let todayIso = Self.isoTodayString
-            let demoHw = repository.loadDemoHomework(todayIso: todayIso)
-            homeworkPayload = demoHw
-            let allDemoHwIds = demoHw.days.flatMap { $0.entries }.filter { $0.hasHomework }.map(\.id)
-            seenHomeworkIds = Set(allDemoHwIds.dropFirst(2))
-            unseenHomeworkCount = min(2, allDemoHwIds.count)
-            let demoMail = repository.loadDemoMessages(folderType: "received", folderId: 0, todayIso: todayIso)
-            messagesPayload = demoMail
-            homeRecentMessages = Array(demoMail.messages.prefix(3))
-            knownMessageFolders = demoMail.folders
-            recordMessageFolderCounts(from: demoMail)
-        } else {
-            repository.saveSelectedStudentId(studentId: student.id)
-            loadCachedTimetableWeeks(for: student.id)
-            if let cached = repository.loadCachedNotes(studentId: student.id) {
-                applyNotesEntry(cached)
-            }
-            Task { await refreshNotes() }
-            Task { await refreshHomework() }
-            scheduleBackgroundEdtLoad()
+        repository.saveSelectedStudentId(studentId: student.id)
+        loadCachedTimetableWeeks(for: student.id)
+        recomputeUnseenEdtChangeKeys()
+        if let cached = repository.loadCachedNotes(studentId: student.id) {
+            applyNotesEntry(cached)
         }
+        if let cachedHw = offlineDataCache.loadHomework(studentId: student.id) {
+            homeworkPayload = cachedHw
+            let remaining = cachedHw.days.flatMap { $0.entries }.filter { $0.hasHomework && !seenHomeworkIds.contains($0.id) }
+            unseenHomeworkCount = remaining.count
+        }
+        if let cachedMsg = offlineDataCache.loadMessages(studentId: student.id) {
+            messagesPayload = cachedMsg
+            homeRecentMessages = Array(cachedMsg.messages.prefix(3))
+            if !cachedMsg.folders.isEmpty {
+                knownMessageFolders = cachedMsg.folders
+            }
+            recordMessageFolderCounts(from: cachedMsg)
+        }
+        Task { await refreshNotes() }
+        Task { await refreshHomework() }
+        Task { await refreshMessages(folder: .inbox) }
+        scheduleBackgroundEdtLoad()
     }
 
     private static var isoTodayString: String {
@@ -663,7 +689,7 @@ final class AppState: ObservableObject {
     func refreshHomework() async {
         guard let student = selectedStudent else { return }
         if isDemoMode {
-            homeworkPayload = repository.loadDemoHomework(todayIso: Self.isoTodayString)
+            homeworkPayload = repository.loadDemoHomeworkForStudent(studentId: student.id, todayIso: Self.isoTodayString)
             homeworkError = nil
             let now = Date()
             homeworkLastSyncedAt = now
@@ -690,6 +716,7 @@ final class AppState: ObservableObject {
             case .success(let ok):
                 homeworkError = nil
                 homeworkPayload = ok.payload
+                offlineDataCache.saveHomework(studentId: student.id, payload: ok.payload)
                 updateUnseenHomeworkBadge(with: ok.payload)
                 let now = Date()
                 homeworkLastSyncedAt = now
@@ -885,7 +912,7 @@ final class AppState: ObservableObject {
     func refreshNotes() async {
         guard let student = selectedStudent else { return }
         if isDemoMode {
-            let entry = repository.loadDemoNotes(nowEpochMillis: Int64(Date().timeIntervalSince1970 * 1000))
+            let entry = repository.loadDemoNotesForStudent(studentId: student.id, nowEpochMillis: Int64(Date().timeIntervalSince1970 * 1000))
             applyNotesEntry(entry)
             showNotesFeedback(.refreshed(Self.syncTimeFormatter.string(from: Date())))
             return
@@ -979,7 +1006,7 @@ final class AppState: ObservableObject {
         selectedMessageFolder = targetFolder
 
         if isDemoMode {
-            let demo = repository.loadDemoMessages(folderType: targetFolder.type, folderId: targetFolder.folderId, todayIso: Self.isoTodayString)
+            let demo = repository.loadDemoMessagesForStudent(studentId: student.id, folderType: targetFolder.type, folderId: targetFolder.folderId, todayIso: Self.isoTodayString)
             messagesPayload = demo
             if !demo.folders.isEmpty {
                 knownMessageFolders = demo.folders
@@ -1013,6 +1040,9 @@ final class AppState: ObservableObject {
             case .success(let ok):
                 messagesError = nil
                 messagesPayload = ok.payload
+                if targetFolder.type == "received" && targetFolder.folderId == 0 {
+                    offlineDataCache.saveMessages(studentId: student.id, payload: ok.payload)
+                }
                 if !ok.payload.folders.isEmpty {
                     knownMessageFolders = ok.payload.folders
                 }
@@ -1602,7 +1632,7 @@ final class AppState: ObservableObject {
     ) async {
         guard let student = selectedStudent else { return }
         if isDemoMode {
-            let demo = repository.loadDemoTimetable(mondayIso: mondayIso, fridayIso: sundayIso)
+            let demo = repository.loadDemoTimetableForStudent(studentId: student.id, mondayIso: mondayIso, fridayIso: sundayIso)
             timetableByWeek[mondayIso] = demo.slots
             recomputeUnseenEdtChangeKeys()
             timetableError = nil
@@ -2175,6 +2205,13 @@ final class AppState: ObservableObject {
 
     func setSubjectColor(code: String, colorId: String) {
         subjectColorOverrides[code] = colorId
+        UserDefaults.standard.set(subjectColorOverrides, forKey: subjectColorsDefaultsKey)
+    }
+
+    func resetSubjectStyle(code: String) {
+        subjectIconOverrides.removeValue(forKey: code)
+        subjectColorOverrides.removeValue(forKey: code)
+        UserDefaults.standard.set(subjectIconOverrides, forKey: subjectIconsDefaultsKey)
         UserDefaults.standard.set(subjectColorOverrides, forKey: subjectColorsDefaultsKey)
     }
 

@@ -954,6 +954,48 @@ object DemoProfileProvider {
         return TimetablePayload(dateDebut = mondayIso, dateFin = fridayIso, slots = slots)
     }
 
+    fun createNotesPayloadForStudent(studentId: Long, todayIso: String = DEFAULT_TODAY_ISO): NotesPayloadDto =
+        if (studentId == DemoLucasData.LUCAS_ID) DemoLucasData.createNotesPayload(todayIso) else createNotesPayload(todayIso)
+
+    fun createRawEnvelopeJsonForStudent(studentId: Long, todayIso: String = DEFAULT_TODAY_ISO): String {
+        val envelope = ApiEnvelope(
+            code = 200,
+            token = "",
+            message = "",
+            data = createNotesPayloadForStudent(studentId, todayIso),
+        )
+        return NotEdConfig.prettyJson.encodeToString(
+            ApiEnvelope.serializer(NotesPayloadDto.serializer()),
+            envelope,
+        )
+    }
+
+    fun createHomeworkPayloadForStudent(studentId: Long, todayIso: String = DEFAULT_TODAY_ISO): HomeworkPayload =
+        if (studentId == DemoLucasData.LUCAS_ID) DemoLucasData.createHomeworkPayload(todayIso) else createHomeworkPayload(todayIso)
+
+    fun createMessagesPayloadForStudent(
+        studentId: Long,
+        folderType: String = "received",
+        folderId: Long = 0L,
+        todayIso: String = DEFAULT_TODAY_ISO,
+    ): MessagesPayload =
+        if (studentId == DemoLucasData.LUCAS_ID) {
+            DemoLucasData.createMessagesPayload(folderType, folderId, todayIso)
+        } else {
+            createMessagesPayload(folderType, folderId, todayIso)
+        }
+
+    fun createTimetablePayloadForStudent(
+        studentId: Long,
+        mondayIso: String,
+        fridayIso: String,
+    ): TimetablePayload =
+        if (studentId == DemoLucasData.LUCAS_ID) {
+            DemoLucasData.createTimetablePayload(mondayIso, fridayIso)
+        } else {
+            createTimetablePayload(mondayIso, fridayIso)
+        }
+
     private fun roughWeekIndex(isoDate: String): Int {
         val parts = isoDate.split("-")
         if (parts.size != 3) return 0

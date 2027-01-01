@@ -107,7 +107,7 @@ class TimetableSnapshotStore(
         ): List<TimetableChange> {
             val result = linkedMapOf<String, TimetableChange>()
 
-            val sortedWeeks = (weekPayloads.keys + diffsByWeek.keys).toSortedSet()
+            val sortedWeeks = (weekPayloads.keys + diffsByWeek.keys).sorted()
             for (weekKey in sortedWeeks) {
                 val payload = weekPayloads[weekKey]
                 val diffs = diffsByWeek[weekKey].orEmpty()

@@ -85,9 +85,9 @@ enum NotEdThemeID: String, CaseIterable, Identifiable {
         switch self {
         case .paper: return "notED"
         case .highlighterGreen: return "Surligneur"
-        case .native: return "Natif (Auto)"
-        case .light: return "Natif (Clair)"
-        case .dark: return "Natif (Sombre)"
+        case .native: return "iOS (Auto)"
+        case .light: return "iOS (Clair)"
+        case .dark: return "iOS (Sombre)"
         case .shadow: return "Shadow"
         case .neonBlue: return "Néon Bleu"
         case .neon: return "Néon Rose"
@@ -277,11 +277,9 @@ struct OptionalThemeFontModifier: ViewModifier {
     let font: Font?
 
     func body(content: Content) -> some View {
-        if let font {
-            content.environment(\.font, font)
-        } else {
-            content
-        }
+        // Toujours la même structure de vue pour éviter que SwiftUI ne recrée
+        // le NavigationStack / la sous-page Thème lors d'un changement de police.
+        content.environment(\.font, font)
     }
 }
 

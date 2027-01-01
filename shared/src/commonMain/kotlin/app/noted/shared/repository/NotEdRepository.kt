@@ -228,23 +228,35 @@ class NotEdRepository(
     fun loadCachedNotes(studentId: Long): CachedNotesEntry? =
         offlineCache.load(studentId)
 
-    fun loadDemoNotes(nowEpochMillis: Long): CachedNotesEntry {
+    fun loadDemoNotes(nowEpochMillis: Long): CachedNotesEntry =
+        loadDemoNotesForStudent(studentId = DemoProfileProvider.demoStudent.id, nowEpochMillis = nowEpochMillis)
+
+    fun loadDemoNotesForStudent(studentId: Long, nowEpochMillis: Long): CachedNotesEntry {
         val todayIso = DemoProfileProvider.epochMillisToIso(nowEpochMillis)
         return CachedNotesEntry(
-            rawJson = DemoProfileProvider.createRawEnvelopeJson(todayIso = todayIso),
-            payload = DemoProfileProvider.createNotesPayload(todayIso = todayIso),
+            rawJson = DemoProfileProvider.createRawEnvelopeJsonForStudent(studentId = studentId, todayIso = todayIso),
+            payload = DemoProfileProvider.createNotesPayloadForStudent(studentId = studentId, todayIso = todayIso),
             syncedAtEpochMillis = nowEpochMillis,
         )
     }
 
     fun loadDemoHomework(todayIso: String): HomeworkPayload =
-        DemoProfileProvider.createHomeworkPayload(todayIso = todayIso)
+        loadDemoHomeworkForStudent(studentId = DemoProfileProvider.demoStudent.id, todayIso = todayIso)
+
+    fun loadDemoHomeworkForStudent(studentId: Long, todayIso: String): HomeworkPayload =
+        DemoProfileProvider.createHomeworkPayloadForStudent(studentId = studentId, todayIso = todayIso)
 
     fun loadDemoMessages(folderType: String = "received", folderId: Long = 0L, todayIso: String): MessagesPayload =
-        DemoProfileProvider.createMessagesPayload(folderType = folderType, folderId = folderId, todayIso = todayIso)
+        loadDemoMessagesForStudent(studentId = DemoProfileProvider.demoStudent.id, folderType = folderType, folderId = folderId, todayIso = todayIso)
+
+    fun loadDemoMessagesForStudent(studentId: Long, folderType: String = "received", folderId: Long = 0L, todayIso: String): MessagesPayload =
+        DemoProfileProvider.createMessagesPayloadForStudent(studentId = studentId, folderType = folderType, folderId = folderId, todayIso = todayIso)
 
     fun loadDemoTimetable(mondayIso: String, fridayIso: String): TimetablePayload =
-        DemoProfileProvider.createTimetablePayload(mondayIso = mondayIso, fridayIso = fridayIso)
+        loadDemoTimetableForStudent(studentId = DemoProfileProvider.demoStudent.id, mondayIso = mondayIso, fridayIso = fridayIso)
+
+    fun loadDemoTimetableForStudent(studentId: Long, mondayIso: String, fridayIso: String): TimetablePayload =
+        DemoProfileProvider.createTimetablePayloadForStudent(studentId = studentId, mondayIso = mondayIso, fridayIso = fridayIso)
 
     /**
      * Charge l'emploi du temps sur une plage de dates (`dateDebut` → `dateFin`)

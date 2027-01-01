@@ -636,7 +636,9 @@ struct AccueilView: View {
         let headerTitle = periodShort.isEmpty ? "Moyenne et notes" : "Moyenne et notes (\(periodShort))"
 
         if let summary = appState.homePeriodSummary {
-            let allRecentGrades = appState.homeRecentGrades
+            let allRecentGrades = appState.homeRecentGrades.filter {
+                appState.showNonSignificant || !$0.isHiddenNonCounted
+            }
 
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .center, spacing: 6) {

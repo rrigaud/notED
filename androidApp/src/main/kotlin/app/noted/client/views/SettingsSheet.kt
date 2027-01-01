@@ -72,13 +72,13 @@ import app.noted.client.theme.SubjectPillDisplayMode
 import app.noted.shared.model.ComputedSubject
 import kotlinx.coroutines.launch
 
-private enum class SettingsPage { ROOT, SUBJECTS, PERIODS, BUG_REPORT }
+private enum class SettingsPage { ROOT, DISPLAY, THEME, SUBJECTS, PERIODS, ADVANCED, BUG_REPORT, PRO }
 
 /**
- * Portage fidèle de `SettingsView.swift` :
+ * Paramètres unifiés avec `SettingsView.swift` :
  * - `AFFICHAGE` : Notes non comptées, Mode pastilles matières, Semaines A/B (`Numéro` / `A = Impair` / `A = Pair`)
- * - `THÈME` : 8 thèmes (`notED`, `Surligneur`, `Néon Bleu`, `Néon Rose`, `iOS (Clair)`, `iOS (Sombre)`, `Shadow`, `Natif (Android)`)
- * - Sous-pages : `Matières` (ordre ↑/↓ + éditeur icône/emoji/couleur), `Périodes`, et **Rapport d'incident anonymisé Google Form en 1 clic**
+ * - `PERSONNALISATION & AIDE` : Thème, Matières (ordre ↑/↓ + icône/emoji/couleur + réinitialisation),
+ *   Périodes (Afficher/cacher), Réglages avancés (compte, export JSON anonymisé, déconnexion), Signaler un problème
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -114,11 +114,18 @@ fun SettingsSheet(
                 Text(
                     text = when (page) {
                         SettingsPage.ROOT -> "Réglages"
+                        SettingsPage.DISPLAY -> "Affichage"
+                        SettingsPage.THEME -> "Thème"
                         SettingsPage.SUBJECTS -> "Matières"
-                        SettingsPage.PERIODS -> "Périodes"
+                        SettingsPage.PERIODS -> "Périodes (Afficher/cacher)"
+                        SettingsPage.ADVANCED -> "Réglages avancés"
                         SettingsPage.BUG_REPORT -> "Signaler un problème"
+                        SettingsPage.PRO -> "Pack PRO"
                     },
-                    style = themeId.uiStyle(size = 20.sp, weight = FontWeight.Bold, color = p.text),
+                    style = themeId.uiStyle(size = 19.sp, weight = FontWeight.Bold, color = p.text),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
                 )
                 if (page != SettingsPage.ROOT) {
                     Text(
@@ -135,19 +142,25 @@ fun SettingsSheet(
             when (page) {
                 SettingsPage.ROOT -> RootSettingsPage(
                     state = state,
-                    vm = vm,
+                    onOpenDisplay = { page = SettingsPage.DISPLAY },
+                    onOpenTheme = { page = SettingsPage.THEME },
                     onOpenSubjects = { page = SettingsPage.SUBJECTS },
                     onOpenPeriods = { page = SettingsPage.PERIODS },
+                    onOpenAdvanced = { page = SettingsPage.ADVANCED },
                     onOpenBugReport = { page = SettingsPage.BUG_REPORT },
-                    onLogout = onLogout,
+                    onOpenPro = { page = SettingsPage.PRO },
                 )
+                SettingsPage.DISPLAY -> DisplaySettingsPage(state = state, vm = vm)
+                SettingsPage.THEME -> ThemeSettingsPage(state = state, vm = vm)
                 SettingsPage.SUBJECTS -> SubjectsSettingsPage(
                     state = state,
                     vm = vm,
                     onEdit = { editingSubject = it },
                 )
                 SettingsPage.PERIODS -> PeriodsSettingsPage(state = state, vm = vm)
+                SettingsPage.ADVANCED -> AdvancedSettingsPage(state = state, vm = vm, onLogout = onLogout)
                 SettingsPage.BUG_REPORT -> BugReportPage(vm = vm, themeId = themeId)
+                SettingsPage.PRO -> ProSettingsPage(themeId = themeId)
             }
         }
     }
@@ -165,16 +178,94 @@ fun SettingsSheet(
 @Composable
 private fun RootSettingsPage(
     state: MainUiState,
-    vm: MainViewModel,
+    onOpenDisplay: () -> Unit,
+    onOpenTheme: () -> Unit,
     onOpenSubjects: () -> Unit,
     onOpenPeriods: () -> Unit,
+    onOpenAdvanced: () -> Unit,
     onOpenBugReport: () -> Unit,
-    onLogout: () -> Unit,
+    onOpenPro: () -> Unit,
 ) {
     val themeId = state.activeTheme
     val p = themeId.palette(isSystemInDarkTheme())
+    val visiblePeriodsLabel = remember(state.periods, state.hiddenPeriodCodes) {
+        val visible = state.periods.filter { it.codePeriode !in state.hiddenPeriodCodes }
+        val active = if (visible.isEmpty()) state.periods else visible
+        if (active.isEmpty()) "Afficher ou masquer T1/T2/T3" else active.joinToString(", ") { it.periode }
+    }
 
-    NotEdSectionTitle(title = "AFFICHAGE", themeId = themeId)
+    NotEdCard(themeId = themeId, modifier = Modifier.fillMaxWidth()) {
+        Column {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onOpenTheme)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Thème", style = themeId.uiStyle(size = 14.5.sp, weight = FontWeight.SemiBold, color = p.text))
+                    Text(themeId.displayName, style = themeId.uiStyle(size = 11.5.sp, color = p.muted))
+                }
+                Box(
+                    modifier = Modifier
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .background(Brush.linearGradient(themeId.swatchColors))
+                        .border(1.dp, Color.Black.copy(alpha = 0.14f), CircleShape),
+                )
+                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = p.muted)
+            }
+            HorizontalDivider(color = p.cardBorder)
+            SettingsLinkRow("Affichage", "Notes non comptées, pastilles, A/B", themeId, onOpenDisplay)
+            HorizontalDivider(color = p.cardBorder)
+            SettingsLinkRow("Matières", "Ordre, icônes et couleurs", themeId, onOpenSubjects)
+            HorizontalDivider(color = p.cardBorder)
+            SettingsLinkRow("Périodes", visiblePeriodsLabel, themeId, onOpenPeriods)
+            HorizontalDivider(color = p.cardBorder)
+            SettingsLinkRow("Réglages avancés", "Compte, export et déconnexion", themeId, onOpenAdvanced)
+            HorizontalDivider(color = p.cardBorder)
+            SettingsLinkRow("Signaler un problème", "Rapport technique anonymisé en 1 clic", themeId, onOpenBugReport)
+        }
+    }
+
+    NotEdCard(
+        themeId = themeId,
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.2.dp, p.accent.copy(alpha = 0.4f), RoundedCornerShape(p.cornerRadius)),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onOpenPro)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Pack PRO", style = themeId.uiStyle(size = 14.5.sp, weight = FontWeight.Bold, color = p.text))
+                Text("Thèmes & outils avancés", style = themeId.uiStyle(size = 11.5.sp, color = p.muted))
+            }
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(p.accentSoft)
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+            ) {
+                Text("Bientôt", style = themeId.uiStyle(size = 10.5.sp, weight = FontWeight.Bold, color = p.accent))
+            }
+            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = p.muted)
+        }
+    }
+}
+
+@Composable
+private fun DisplaySettingsPage(state: MainUiState, vm: MainViewModel) {
+    val themeId = state.activeTheme
+    val p = themeId.palette(isSystemInDarkTheme())
+
     NotEdCard(themeId = themeId, modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(
@@ -213,8 +304,43 @@ private fun RootSettingsPage(
             }
         }
     }
+}
 
-    NotEdSectionTitle(title = "THÈME", themeId = themeId)
+@Composable
+private fun ProSettingsPage(themeId: NotEdThemeId) {
+    val p = themeId.palette(isSystemInDarkTheme())
+    NotEdCard(
+        themeId = themeId,
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.2.dp, p.accent.copy(alpha = 0.4f), RoundedCornerShape(p.cornerRadius)),
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                Text("★ Pack PRO", style = themeId.uiStyle(size = 17.sp, weight = FontWeight.Bold, color = p.text))
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(p.accentSoft)
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                ) {
+                    Text("Bientôt", style = themeId.uiStyle(size = 11.sp, weight = FontWeight.Bold, color = p.accent))
+                }
+            }
+            Text(
+                text = "Le Pack PRO (thèmes créatifs, simulateur « Et si… » et outils avancés) arrivera sur Google Play lors de la publication.",
+                style = themeId.uiStyle(size = 13.5.sp, color = p.muted),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ThemeSettingsPage(state: MainUiState, vm: MainViewModel) {
+    val themeId = state.activeTheme
+    val p = themeId.palette(isSystemInDarkTheme())
+
+    NotEdSectionTitle(title = "CHOIX DU THÈME", themeId = themeId)
     NotEdThemeId.entries.chunked(2).forEach { pair ->
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             pair.forEach { candidate ->
@@ -259,24 +385,113 @@ private fun RootSettingsPage(
             if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
         }
     }
+}
 
-    NotEdSectionTitle(title = "PERSONNALISATION & AIDE", themeId = themeId)
-    NotEdCard(themeId = themeId, modifier = Modifier.fillMaxWidth()) {
-        Column {
-            SettingsLinkRow("Matières", "Ordre, icônes et couleurs", themeId, onOpenSubjects)
-            HorizontalDivider(color = p.cardBorder)
-            SettingsLinkRow("Périodes", "Afficher ou masquer T1/T2/T3", themeId, onOpenPeriods)
-            HorizontalDivider(color = p.cardBorder)
-            SettingsLinkRow("Signaler un problème", "Rapport technique anonymisé en 1 clic", themeId, onOpenBugReport)
+@Composable
+private fun AdvancedSettingsPage(
+    state: MainUiState,
+    vm: MainViewModel,
+    onLogout: () -> Unit,
+) {
+    val themeId = state.activeTheme
+    val p = themeId.palette(isSystemInDarkTheme())
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val isFamily = state.accountType == "1" || state.accountType == "2"
+    val displayAccountName = state.accountName.ifBlank { state.selectedStudent?.fullName.orEmpty().ifBlank { "—" } }
+    val syncTimeLabel = remember(state.lastSyncedAtMillis) {
+        state.lastSyncedAtMillis?.let { ms ->
+            java.text.SimpleDateFormat("HH:mm", java.util.Locale.FRANCE).format(java.util.Date(ms))
         }
     }
 
-    Spacer(modifier = Modifier.height(4.dp))
-    Button(
-        onClick = onLogout,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Text("Se déconnecter")
+    NotEdSectionTitle(title = "COMPTE & CONNEXION", themeId = themeId)
+    NotEdCard(themeId = themeId, modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("Compte connecté", style = themeId.uiStyle(size = 13.5.sp, color = p.text))
+                Spacer(modifier = Modifier.weight(1f))
+                Text(displayAccountName, style = themeId.uiStyle(size = 13.5.sp, weight = FontWeight.SemiBold, color = p.text), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(p.accentSoft)
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                ) {
+                    Text(
+                        text = if (isFamily) "Parent" else "Élève",
+                        style = themeId.uiStyle(size = 10.sp, weight = FontWeight.SemiBold, color = p.accent),
+                    )
+                }
+            }
+            if (isFamily && state.students.isNotEmpty()) {
+                HorizontalDivider(color = p.cardBorder)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(if (state.students.size > 1) "Élèves" else "Élève", style = themeId.uiStyle(size = 13.5.sp, color = p.text))
+                    Text(
+                        state.students.joinToString(", ") { it.fullName },
+                        style = themeId.uiStyle(size = 13.5.sp, weight = FontWeight.SemiBold, color = p.text),
+                    )
+                }
+            }
+            HorizontalDivider(color = p.cardBorder)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Identifiants & jetons QCM", style = themeId.uiStyle(size = 13.5.sp, color = p.text))
+                Text("Stockage chiffré", style = themeId.uiStyle(size = 13.5.sp, color = p.muted))
+            }
+            if (syncTimeLabel != null) {
+                HorizontalDivider(color = p.cardBorder)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Dernière synchro", style = themeId.uiStyle(size = 13.5.sp, color = p.text))
+                    Text(syncTimeLabel, style = themeId.uiStyle(size = 13.5.sp, color = p.muted))
+                }
+            }
+            HorizontalDivider(color = p.cardBorder)
+            Text(
+                text = "Se déconnecter",
+                style = themeId.uiStyle(size = 13.5.sp, weight = FontWeight.SemiBold, color = p.accent),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onLogout)
+                    .padding(vertical = 4.dp),
+            )
+        }
+    }
+
+    NotEdSectionTitle(title = "IMPORT / EXPORT", themeId = themeId)
+    NotEdCard(themeId = themeId, modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                text = "Exporter le JSON brut anonymisé",
+                style = themeId.uiStyle(size = 13.5.sp, weight = FontWeight.Medium, color = p.accent),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { vm.prepareAnonymizedExport() }
+                    .padding(vertical = 2.dp),
+            )
+            state.exportedAnonymizedJson?.let { json ->
+                OutlinedButton(
+                    onClick = {
+                        val sendIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                            type = "application/json"
+                            putExtra(android.content.Intent.EXTRA_TEXT, json)
+                            putExtra(android.content.Intent.EXTRA_SUBJECT, "notED - Export JSON anonymisé")
+                        }
+                        context.startActivity(android.content.Intent.createChooser(sendIntent, "Partager le JSON anonymisé"))
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = CircleShape,
+                ) {
+                    Text("Partager le JSON anonymisé", color = p.accent)
+                }
+            }
+        }
     }
 }
 
@@ -510,11 +725,15 @@ private fun SubjectStyleEditorSheet(
 private fun PeriodsSettingsPage(state: MainUiState, vm: MainViewModel) {
     val themeId = state.activeTheme
     val p = themeId.palette(isSystemInDarkTheme())
+    val visibleCount = remember(state.periods, state.hiddenPeriodCodes) {
+        state.periods.count { it.codePeriode !in state.hiddenPeriodCodes }
+    }
     NotEdCard(themeId = themeId, modifier = Modifier.fillMaxWidth()) {
         Column {
             state.periods.forEachIndexed { idx, period ->
                 if (idx > 0) HorizontalDivider(color = p.cardBorder)
                 val visible = period.codePeriode !in state.hiddenPeriodCodes
+                val isLastVisible = visible && visibleCount <= 1
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -525,6 +744,7 @@ private fun PeriodsSettingsPage(state: MainUiState, vm: MainViewModel) {
                     Text(period.periode, style = themeId.uiStyle(size = 14.5.sp, color = p.text))
                     Switch(
                         checked = visible,
+                        enabled = !isLastVisible,
                         onCheckedChange = { vm.togglePeriodVisibility(period.codePeriode) },
                         colors = SwitchDefaults.colors(checkedTrackColor = p.accent),
                     )

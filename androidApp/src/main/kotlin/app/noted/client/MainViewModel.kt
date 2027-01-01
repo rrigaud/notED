@@ -30,8 +30,10 @@ import app.noted.shared.model.TimetablePayload
 import app.noted.shared.repository.FetchHomeworkOutcome
 import app.noted.shared.repository.FetchMessagesOutcome
 import app.noted.shared.repository.FetchNotesOutcome
+import app.noted.shared.demo.DemoProfileProvider
 import app.noted.shared.repository.FetchTimetableOutcome
 import app.noted.shared.repository.NotEdRepository
+import app.noted.shared.storage.OfflineDataCache
 import app.noted.shared.storage.OfflineNotesCache
 import app.noted.shared.storage.SecureStorage
 import app.noted.shared.storage.TimetableChange
@@ -75,7 +77,7 @@ enum class EdtWeekParityMode(val rawValue: String, val label: String) {
 
     companion object {
         fun fromRaw(raw: String?): EdtWeekParityMode =
-            entries.firstOrNull { it.rawValue == raw } ?: A_ODD
+            entries.firstOrNull { it.rawValue == raw } ?: NUMBER
     }
 }
 
@@ -83,7 +85,7 @@ data class MainUiState(
     val activeTheme: NotEdThemeId = NotEdThemeId.PAPER,
     val showNonSignificant: Boolean = true,
     val subjectPillMode: SubjectPillDisplayMode = SubjectPillDisplayMode.ICON_AND_TEXT,
-    val edtWeekParityMode: EdtWeekParityMode = EdtWeekParityMode.A_ODD,
+    val edtWeekParityMode: EdtWeekParityMode = EdtWeekParityMode.NUMBER,
     val subjectOrder: List<String> = emptyList(),
     val subjectIconOverrides: Map<String, String> = emptyMap(),
     val subjectColorOverrides: Map<String, String> = emptyMap(),
@@ -108,9 +110,14 @@ data class MainUiState(
     val timetableSyncFeedback: SyncFeedback? = null,
     val errorMessage: String? = null,
     val activeChallenge: DoubleAuthChallenge? = null,
+    val accountName: String = "",
+    val accountType: String = "",
     val students: List<StudentSummary> = emptyList(),
     val selectedStudent: StudentSummary? = null,
     val notesPayload: NotesPayloadDto? = null,
+    val rawNotesJson: String? = null,
+    val lastSyncedAtMillis: Long? = null,
+    val exportedAnonymizedJson: String? = null,
     val periods: List<PeriodDto> = emptyList(),
     val selectedPeriodCode: String? = null,
     val periodSummary: PeriodSummary? = null,
@@ -138,6 +145,7 @@ class MainViewModel : ViewModel() {
     private val secureStorage = SecureStorage(createPlatformSecureSettings("app.noted.client"))
     private val prefs = Settings()
     private val offlineCache = OfflineNotesCache(prefs)
+    private val offlineDataCache = OfflineDataCache(prefs)
     private val timetableSnapshotStore = TimetableSnapshotStore(prefs)
     private val timetableDiffsByWeek = mutableMapOf<String, List<TimetableChange>>()
     private val seenEdtChangeKeys = mutableSetOf<String>()
@@ -242,11 +250,26 @@ class MainViewModel : ViewModel() {
 
     fun togglePeriodVisibility(code: String) {
         val current = _uiState.value.hiddenPeriodCodes
-        val next = if (code in current) current - code else current + code
+        val payload = _uiState.value.notesPayload
+        val next = if (code in current) {
+            current - code
+        } else {
+            // Empêche de masquer la dernière période visible.
+            val allCount = payload?.let { AverageCalculator.selectablePeriods(it).size } ?: Int.MAX_VALUE
+            val remaining = allCount - (current + code).size
+            if (remaining < 1) return
+            current + code
+        }
         saveStringList(KEY_HIDDEN_PERIODS, next.toList())
         _uiState.update { it.copy(hiddenPeriodCodes = next) }
-        val payload = _uiState.value.notesPayload ?: return
-        applyNotes(payload)
+        if (payload != null) applyNotes(payload)
+    }
+
+    fun prepareAnonymizedExport() {
+        val state = _uiState.value
+        val student = state.selectedStudent ?: return
+        val json = repository.exportAnonymizedNotesJson(student, state.rawNotesJson)
+        _uiState.update { it.copy(exportedAnonymizedJson = json) }
     }
 
     fun visiblePeriods(payload: NotesPayloadDto? = _uiState.value.notesPayload, hidden: Set<String> = _uiState.value.hiddenPeriodCodes): List<PeriodDto> {
@@ -273,9 +296,14 @@ class MainViewModel : ViewModel() {
 
     fun sortedSubjects(subjects: List<ComputedSubject> = _uiState.value.periodSummary?.subjects.orEmpty()): List<ComputedSubject> {
         val order = _uiState.value.subjectOrder
-        if (order.isEmpty()) return subjects
+        if (order.isEmpty()) {
+            return subjects.sortedWith(
+                compareByDescending<ComputedSubject> { it.coefficient }
+                    .thenBy { it.name.lowercase() },
+            )
+        }
         val indexByCode = order.withIndex().associate { it.value to it.index }
-        return subjects.sortedWith(compareBy({ indexByCode[it.code] ?: Int.MAX_VALUE }, { it.name }))
+        return subjects.sortedWith(compareBy({ indexByCode[it.code] ?: Int.MAX_VALUE }, { it.name.lowercase() }))
     }
 
     fun moveSubject(code: String, delta: Int) {
@@ -545,10 +573,24 @@ class MainViewModel : ViewModel() {
     }
 
     fun selectStudent(student: StudentSummary) {
-        if (!_uiState.value.isDemoMode) {
-            repository.saveSelectedStudentId(student.id)
+        if (student.id == _uiState.value.selectedStudent?.id) return
+        if (_uiState.value.isDemoMode) {
+            applyDemoStudent(student)
+            return
         }
+        repository.saveSelectedStudentId(student.id)
         inFlightTimetableWeeks.clear()
+        val cachedNotes = repository.loadCachedNotes(student.id)
+        val cachedHw = offlineDataCache.loadHomework(student.id)
+        val cachedMsg = offlineDataCache.loadMessages(student.id)
+        loadSeenState(student.id)
+        timetableDiffsByWeek.clear()
+        val (cachedWeeks, cachedChanges) = seedCachedTimetableWeeks(student.id)
+        val todayMonKey = LocalDate.now().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).format(isoFormatter)
+        val cachedContentDays = cachedHw?.days?.mapNotNull { day ->
+            val items = day.entries.filter { it.hasSessionContent }
+            if (items.isEmpty()) null else HomeworkDay(day.date, items)
+        }.orEmpty()
         _uiState.update {
             it.copy(
                 selectedStudent = student,
@@ -556,9 +598,22 @@ class MainViewModel : ViewModel() {
                 periodSummary = null,
                 currentPeriodCodeForHome = null,
                 homePeriodSummary = null,
-                homeworkPayload = null,
-                messagesPayload = null,
-                timetablePayload = null,
+                notesPayload = cachedNotes?.payload,
+                rawNotesJson = cachedNotes?.rawJson,
+                lastSyncedAtMillis = cachedNotes?.syncedAtEpochMillis?.takeIf { ts -> ts > 0L },
+                exportedAnonymizedJson = null,
+                homeworkPayload = cachedHw,
+                pastContentDays = cachedContentDays,
+                messagesPayload = cachedMsg,
+                selectedMessageFolderType = "received",
+                selectedMessageFolderId = 0L,
+                messageDetailsCache = emptyMap(),
+                locallyReadMessageIds = emptySet(),
+                timetablePayload = cachedWeeks[todayMonKey],
+                timetableByWeek = cachedWeeks,
+                upcomingTimetableChanges = cachedChanges,
+                unseenEdtChangeKeys = computeUnseenEdtKeys(cachedWeeks),
+                seenHomeworkIds = seenHomeworkIds.toSet(),
                 notesError = null,
                 homeworkError = null,
                 messagesError = null,
@@ -567,29 +622,10 @@ class MainViewModel : ViewModel() {
                 homeworkSyncFeedback = null,
                 messagesSyncFeedback = null,
                 timetableSyncFeedback = null,
-                pastContentDays = emptyList(),
-                timetableByWeek = emptyMap(),
-                upcomingTimetableChanges = emptyList(),
-                unseenEdtChangeKeys = emptySet(),
-                seenHomeworkIds = emptySet(),
                 pendingEdtDateIso = null,
             )
         }
-        loadSeenState(student.id)
-        timetableDiffsByWeek.clear()
-        val (cachedWeeks, cachedChanges) = seedCachedTimetableWeeks(student.id)
-        if (cachedWeeks.isNotEmpty() || cachedChanges.isNotEmpty()) {
-            val todayMonKey = LocalDate.now().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).format(isoFormatter)
-            _uiState.update {
-                it.copy(
-                    timetablePayload = cachedWeeks[todayMonKey],
-                    timetableByWeek = cachedWeeks,
-                    upcomingTimetableChanges = cachedChanges,
-                    unseenEdtChangeKeys = computeUnseenEdtKeys(cachedWeeks),
-                    seenHomeworkIds = seenHomeworkIds.toSet(),
-                )
-            }
-        }
+        if (cachedNotes != null) applyNotes(cachedNotes.payload)
         oldestContentCursor = LocalDate.now().minusDays(1)
         refreshAll()
     }
@@ -601,6 +637,12 @@ class MainViewModel : ViewModel() {
         val students = session.students
         val selected = students.firstOrNull { it.id == session.selectedStudentId } ?: students.firstOrNull() ?: return
         val cached = repository.loadCachedNotes(selected.id)
+        val cachedHw = offlineDataCache.loadHomework(selected.id)
+        val cachedMsg = offlineDataCache.loadMessages(selected.id)
+        val cachedContentDays = cachedHw?.days?.mapNotNull { day ->
+            val items = day.entries.filter { it.hasSessionContent }
+            if (items.isEmpty()) null else HomeworkDay(day.date, items)
+        }.orEmpty()
         loadSeenState(selected.id)
         val (cachedWeeks, cachedChanges) = seedCachedTimetableWeeks(selected.id)
         val todayMonKey = LocalDate.now().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).format(isoFormatter)
@@ -608,8 +650,15 @@ class MainViewModel : ViewModel() {
             it.copy(
                 isAuthenticated = true,
                 isDemoMode = false,
+                accountName = session.accountName,
+                accountType = session.accountType,
                 students = students,
                 selectedStudent = selected,
+                rawNotesJson = cached?.rawJson,
+                lastSyncedAtMillis = cached?.syncedAtEpochMillis?.takeIf { ts -> ts > 0L },
+                homeworkPayload = cachedHw,
+                pastContentDays = cachedContentDays,
+                messagesPayload = cachedMsg,
                 timetablePayload = cachedWeeks[todayMonKey],
                 timetableByWeek = cachedWeeks,
                 upcomingTimetableChanges = cachedChanges,
@@ -662,6 +711,7 @@ class MainViewModel : ViewModel() {
                     _uiState.update { it.copy(isBusy = false, errorMessage = "Aucun élève trouvé sur ce compte.") }
                     return
                 }
+                val session = repository.getStoredSession()
                 _uiState.update {
                     it.copy(
                         isAuthenticated = true,
@@ -669,6 +719,8 @@ class MainViewModel : ViewModel() {
                         isBusy = false,
                         errorMessage = null,
                         activeChallenge = null,
+                        accountName = session?.accountName.orEmpty(),
+                        accountType = session?.accountType.orEmpty(),
                         students = result.students,
                         selectedStudent = student,
                         activeTab = AppTab.HOME,
@@ -690,52 +742,8 @@ class MainViewModel : ViewModel() {
     }
 
     fun startDemo() {
-        val nowMillis = System.currentTimeMillis()
-        val today = LocalDate.now()
-        val todayIso = today.format(isoFormatter)
-        val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-        val friday = monday.plusDays(4)
-
-        val demoNotes = repository.loadDemoNotes(nowMillis)
-        val demoHomework = repository.loadDemoHomework(todayIso)
-        val demoMessages = repository.loadDemoMessages(folderType = "received", todayIso = todayIso)
-        val mondayIso = monday.format(isoFormatter)
-        val fridayIso = friday.format(isoFormatter)
-        val demoTimetable = repository.loadDemoTimetable(
-            mondayIso = mondayIso,
-            fridayIso = fridayIso,
-        )
-        val prevMon = monday.minusWeeks(1)
-        val nextMon = monday.plusWeeks(1)
-        val nextMon2 = monday.plusWeeks(2)
-        val demoWeeks = mapOf(
-            prevMon.format(isoFormatter) to repository.loadDemoTimetable(prevMon.format(isoFormatter), prevMon.plusDays(4).format(isoFormatter)),
-            mondayIso to demoTimetable,
-            nextMon.format(isoFormatter) to repository.loadDemoTimetable(nextMon.format(isoFormatter), nextMon.plusDays(4).format(isoFormatter)),
-            nextMon2.format(isoFormatter) to repository.loadDemoTimetable(nextMon2.format(isoFormatter), nextMon2.plusDays(4).format(isoFormatter)),
-        )
-        timetableDiffsByWeek.clear()
-        seenEdtChangeKeys.clear()
-        pendingSeenEdtDates.clear()
-        seenHomeworkIds.clear()
-        // En démo, marque presque tous les devoirs comme déjà vus sauf 2 récents pour montrer le badge « New ».
-        val allDemoHwIds = demoHomework.days.flatMap { it.entries }.filter { it.hasHomework }.map { it.id }
-        seenHomeworkIds.addAll(allDemoHwIds.drop(2))
-        val demoUpcomingChanges = recomputeUpcomingChanges(demoWeeks, emptyMap())
-        val demoUnseenEdtKeys = computeUnseenEdtKeys(demoWeeks, emptyMap())
-        val demoStudent = StudentSummary(
-            id = 999999L,
-            firstName = "Camille",
-            lastName = "Dupont",
-            className = "3ème B",
-            classCode = "3B",
-            schoolName = "Collège Jean Moulin (Démo)",
-        )
-        val contentDays = demoHomework.days.mapNotNull { day ->
-            val items = day.entries.filter { it.hasSessionContent }
-            if (items.isEmpty()) null else HomeworkDay(day.date, items)
-        }
-
+        val siblings = DemoProfileProvider.demoSiblings
+        val primary = DemoProfileProvider.demoStudent
         _uiState.update {
             it.copy(
                 isAuthenticated = true,
@@ -743,8 +751,57 @@ class MainViewModel : ViewModel() {
                 isBusy = false,
                 errorMessage = null,
                 activeChallenge = null,
-                students = listOf(demoStudent),
-                selectedStudent = demoStudent,
+                accountName = "Famille Démo",
+                accountType = "1",
+                students = siblings,
+                activeTab = AppTab.HOME,
+            )
+        }
+        applyDemoStudent(primary)
+    }
+
+    private fun applyDemoStudent(student: StudentSummary) {
+        val nowMillis = System.currentTimeMillis()
+        val today = LocalDate.now()
+        val todayIso = today.format(isoFormatter)
+        val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        val friday = monday.plusDays(4)
+
+        val demoNotes = repository.loadDemoNotesForStudent(student.id, nowMillis)
+        val demoHomework = repository.loadDemoHomeworkForStudent(student.id, todayIso)
+        val demoMessages = repository.loadDemoMessagesForStudent(student.id, folderType = "received", folderId = 0L, todayIso = todayIso)
+        val mondayIso = monday.format(isoFormatter)
+        val fridayIso = friday.format(isoFormatter)
+        val demoTimetable = repository.loadDemoTimetableForStudent(student.id, mondayIso, fridayIso)
+        val prevMon = monday.minusWeeks(1)
+        val nextMon = monday.plusWeeks(1)
+        val nextMon2 = monday.plusWeeks(2)
+        val demoWeeks = mapOf(
+            prevMon.format(isoFormatter) to repository.loadDemoTimetableForStudent(student.id, prevMon.format(isoFormatter), prevMon.plusDays(4).format(isoFormatter)),
+            mondayIso to demoTimetable,
+            nextMon.format(isoFormatter) to repository.loadDemoTimetableForStudent(student.id, nextMon.format(isoFormatter), nextMon.plusDays(4).format(isoFormatter)),
+            nextMon2.format(isoFormatter) to repository.loadDemoTimetableForStudent(student.id, nextMon2.format(isoFormatter), nextMon2.plusDays(4).format(isoFormatter)),
+        )
+        timetableDiffsByWeek.clear()
+        seenEdtChangeKeys.clear()
+        pendingSeenEdtDates.clear()
+        seenHomeworkIds.clear()
+        val allDemoHwIds = demoHomework.days.flatMap { it.entries }.filter { it.hasHomework }.map { it.id }
+        seenHomeworkIds.addAll(allDemoHwIds.drop(2))
+        val demoUpcomingChanges = recomputeUpcomingChanges(demoWeeks, emptyMap())
+        val demoUnseenEdtKeys = computeUnseenEdtKeys(demoWeeks, emptyMap())
+        val contentDays = demoHomework.days.mapNotNull { day ->
+            val items = day.entries.filter { it.hasSessionContent }
+            if (items.isEmpty()) null else HomeworkDay(day.date, items)
+        }
+
+        _uiState.update {
+            it.copy(
+                selectedStudent = student,
+                selectedPeriodCode = null,
+                rawNotesJson = demoNotes.rawJson,
+                lastSyncedAtMillis = nowMillis,
+                exportedAnonymizedJson = null,
                 homeworkPayload = demoHomework,
                 pastContentDays = contentDays,
                 messagesPayload = demoMessages,
@@ -759,7 +816,10 @@ class MainViewModel : ViewModel() {
                 seenHomeworkIds = seenHomeworkIds.toSet(),
                 pendingEdtDateIso = null,
                 localDoneOverrides = emptyMap(),
-                activeTab = AppTab.HOME,
+                notesError = null,
+                homeworkError = null,
+                messagesError = null,
+                timetableError = null,
             )
         }
         applyNotes(demoNotes.payload)
@@ -839,7 +899,14 @@ class MainViewModel : ViewModel() {
             }.getOrNull()) {
                 is FetchNotesOutcome.Success -> {
                     applyNotes(notesOutcome.entry.payload)
-                    _uiState.update { it.copy(isLoadingNotes = false, notesError = null) }
+                    _uiState.update {
+                        it.copy(
+                            rawNotesJson = notesOutcome.entry.rawJson,
+                            lastSyncedAtMillis = notesOutcome.entry.syncedAtEpochMillis,
+                            isLoadingNotes = false,
+                            notesError = null,
+                        )
+                    }
                     showNotesFeedback(SyncFeedback.Refreshed(currentTimeLabel()))
                 }
                 is FetchNotesOutcome.RequiresDoubleAuth -> {
@@ -876,6 +943,7 @@ class MainViewModel : ViewModel() {
                 repository.refreshHomeworkWithAutoReLogin(student.id)
             }.getOrNull()) {
                 is FetchHomeworkOutcome.Success -> {
+                    offlineDataCache.saveHomework(student.id, hwOutcome.payload)
                     recordHomeworkSnapshot(student.id, hwOutcome.payload, isDemo = false)
                     _uiState.update {
                         it.copy(
@@ -925,6 +993,7 @@ class MainViewModel : ViewModel() {
                 )
             }.getOrNull()) {
                 is FetchMessagesOutcome.Success -> {
+                    offlineDataCache.saveMessages(student.id, msgOutcome.payload)
                     _uiState.update { it.copy(messagesPayload = msgOutcome.payload, isLoadingMessages = false, messagesError = null) }
                     showMessagesFeedback(SyncFeedback.Refreshed(currentTimeLabel()))
                 }
@@ -962,7 +1031,7 @@ class MainViewModel : ViewModel() {
                 viewModelScope.launch {
                     _uiState.update { it.copy(isLoadingTimetable = true, timetableError = null) }
                     delay(350L)
-                    val cached = state.timetableByWeek[mondayIso] ?: repository.loadDemoTimetable(mondayIso, fridayIso)
+                    val cached = state.timetableByWeek[mondayIso] ?: repository.loadDemoTimetableForStudent(student.id, mondayIso, fridayIso)
                     _uiState.update {
                         it.copy(
                             timetablePayload = cached,
@@ -973,7 +1042,7 @@ class MainViewModel : ViewModel() {
                     showTimetableFeedback(SyncFeedback.Refreshed(currentTimeLabel()))
                 }
             } else {
-                val cached = state.timetableByWeek[mondayIso] ?: repository.loadDemoTimetable(mondayIso, fridayIso)
+                val cached = state.timetableByWeek[mondayIso] ?: repository.loadDemoTimetableForStudent(student.id, mondayIso, fridayIso)
                 _uiState.update {
                     it.copy(
                         timetablePayload = cached,
@@ -1092,7 +1161,7 @@ class MainViewModel : ViewModel() {
         val student = state.selectedStudent ?: return
         if (state.isDemoMode) {
             if (state.timetableByWeek.containsKey(mondayIso)) return
-            val demo = repository.loadDemoTimetable(mondayIso, fridayIso)
+            val demo = repository.loadDemoTimetableForStudent(student.id, mondayIso, fridayIso)
             _uiState.update {
                 val updatedWeeks = it.timetableByWeek + (mondayIso to demo)
                 it.copy(
@@ -1212,9 +1281,10 @@ class MainViewModel : ViewModel() {
         }
         if (state.isDemoMode) {
             val todayIso = LocalDate.now().format(isoFormatter)
+            val studentId = state.selectedStudent?.id ?: DemoProfileProvider.demoStudent.id
             _uiState.update {
                 it.copy(
-                    messagesPayload = repository.loadDemoMessages(folderType, folderId, todayIso),
+                    messagesPayload = repository.loadDemoMessagesForStudent(studentId, folderType, folderId, todayIso),
                 )
             }
             return

@@ -38,9 +38,9 @@ struct RootView: View {
         }
     }
 
-    /// Force explicitement `overrideUserInterfaceStyle` sur la fenêtre afin que
-    /// le retour vers `Natif (Auto)` (`nil` -> `.unspecified`) fonctionne instantanément
-    /// sur iPhone, iPad, simulateur et Mac.
+    /// Force explicitement `overrideUserInterfaceStyle` sur la fenêtre et les feuilles modales
+    /// présentées afin que le retour vers `iOS (Auto)` (`nil` -> `.unspecified`) mette à jour
+    /// instantanément les fonds et couleurs système sans devoir fermer les Réglages.
     private func applyWindowColorScheme(_ scheme: ColorScheme?) {
         let style: UIUserInterfaceStyle
         switch scheme {
@@ -49,10 +49,21 @@ struct RootView: View {
         case nil: style = .unspecified
         @unknown default: style = .unspecified
         }
+        func apply(to vc: UIViewController?) {
+            guard let vc else { return }
+            vc.overrideUserInterfaceStyle = style
+            for child in vc.children {
+                apply(to: child)
+            }
+            if let presented = vc.presentedViewController {
+                apply(to: presented)
+            }
+        }
         for scene in UIApplication.shared.connectedScenes {
             guard let windowScene = scene as? UIWindowScene else { continue }
             for window in windowScene.windows {
                 window.overrideUserInterfaceStyle = style
+                apply(to: window.rootViewController)
             }
         }
     }

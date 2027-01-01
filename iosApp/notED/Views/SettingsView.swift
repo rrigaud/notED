@@ -44,34 +44,15 @@ struct SettingsView: View {
 
                 ScrollView {
                     VStack(spacing: 14) {
-                        displayCard(theme: theme)
-
                         navigationMenuCard(theme: theme)
 
-                        if StoreKitManager.paywallEnabled && storeKit.isProUnlocked {
-                            activeProCard(theme: theme)
-                        }
+                        proMenuCard(theme: theme)
                     }
                     .frame(maxWidth: 680)
                     .frame(maxWidth: .infinity)
                     .padding(.horizontal, 16)
+                    .padding(.top, 4)
                     .padding(.bottom, 24)
-                }
-
-                if !storeKit.isProUnlocked {
-                    VStack(spacing: 0) {
-                        Divider().overlay(p.cardBorder)
-                        ProFloatingBanner(
-                            theme: theme,
-                            priceLabel: storeKit.product?.displayPrice ?? "0,99 €",
-                            isPending: storeKit.entitlementState == .pending,
-                            isPurchasing: storeKit.isPurchasing
-                        ) {
-                            Task { await storeKit.purchasePro() }
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 10)
-                    }
                 }
             }
             .background {
@@ -80,45 +61,6 @@ struct SettingsView: View {
             .toolbar(.hidden, for: .navigationBar)
         }
         .tint(p.accent)
-    }
-
-    private func displayCard(theme: NotEdThemeID) -> some View {
-        let p = theme.palette
-        return VStack(alignment: .leading, spacing: 10) {
-            NotEdSectionTitle(title: "AFFICHAGE", theme: theme)
-            Toggle("Afficher les notes non comptées", isOn: $appState.showNonSignificant)
-                .font(theme.uiFont(size: 15))
-                .foregroundStyle(p.text)
-                .tint(p.accent)
-            Divider().overlay(p.cardBorder)
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Affichage du filtre des Matières")
-                    .font(theme.uiFont(size: 15))
-                    .foregroundStyle(p.text)
-                Picker("Affichage du filtre des Matières", selection: $appState.subjectPillMode) {
-                    ForEach(SubjectPillDisplayMode.allCases) { mode in
-                        Text(mode.rawValue).tag(mode)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-            }
-            Divider().overlay(p.cardBorder)
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Semaines A / B (emploi du temps)")
-                    .font(theme.uiFont(size: 15))
-                    .foregroundStyle(p.text)
-                Picker("Semaines A / B", selection: $appState.edtWeekParityMode) {
-                    ForEach(EdtWeekParityMode.allCases) { mode in
-                        Text(mode.rawValue).tag(mode)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-            }
-        }
-        .padding(14)
-        .notEdCard(theme: theme)
     }
 
     private func navigationMenuCard(theme: NotEdThemeID) -> some View {
@@ -142,6 +84,21 @@ struct SettingsView: View {
                         .frame(width: 22, height: 22)
                         .overlay(Circle().stroke(Color.primary.opacity(0.14), lineWidth: 1))
                 }
+            }
+            .buttonStyle(.plain)
+
+            Divider().overlay(p.cardBorder).padding(.leading, 54)
+
+            NavigationLink {
+                SettingsDisplaySubpage()
+                    .environmentObject(appState)
+            } label: {
+                settingsNavRow(
+                    icon: "slider.horizontal.3",
+                    title: "Affichage",
+                    subtitle: "Notes non comptées, pastilles, A/B",
+                    theme: theme
+                ) { EmptyView() }
             }
             .buttonStyle(.plain)
 
@@ -254,43 +211,191 @@ struct SettingsView: View {
         .contentShape(Rectangle())
     }
 
-    private func activeProCard(theme: NotEdThemeID) -> some View {
+    private func proMenuCard(theme: NotEdThemeID) -> some View {
         let p = theme.palette
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("★ Pack Pro actif")
-                    .font(theme.uiFont(size: 15, weight: .bold))
-                    .foregroundStyle(p.text)
-                Spacer()
-                Text("\(storeKit.product?.displayPrice ?? "0,99 €") · À vie")
+        let isUnlocked = storeKit.isProUnlocked
+        let price = storeKit.product?.displayPrice ?? "0,99 €"
+
+        return NavigationLink {
+            SettingsProSubpage()
+                .environmentObject(appState)
+                .environmentObject(storeKit)
+        } label: {
+            settingsNavRow(
+                icon: "star.fill",
+                title: "Pack PRO",
+                subtitle: isUnlocked ? "Actif · Débloqué à vie" : "Thèmes & outils avancés · \(price)",
+                theme: theme
+            ) {
+                Text(isUnlocked ? "Actif" : price)
                     .font(theme.uiFont(size: 11, weight: .bold))
                     .foregroundStyle(p.accent)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
                     .background(Capsule().fill(p.accentSoft))
             }
-            Text("Simulateur, objectifs et thèmes créatifs débloqués sur ton compte Apple.")
-                .font(theme.uiFont(size: 12))
-                .foregroundStyle(p.muted)
-            Divider().overlay(p.cardBorder)
-            HStack {
-                Text("Restaurer sur un nouvel appareil")
-                    .font(theme.uiFont(size: 12))
-                    .foregroundStyle(p.muted)
-                Spacer()
-                Button("Restaurer") {
-                    Task { await storeKit.restorePurchases() }
-                }
-                .font(theme.uiFont(size: 12, weight: .bold))
-                .foregroundStyle(p.accent)
-            }
         }
-        .padding(14)
+        .buttonStyle(.plain)
         .notEdCard(theme: theme)
         .overlay(
             RoundedRectangle(cornerRadius: p.cornerRadius, style: .continuous)
-                .stroke(p.accent.opacity(0.6), lineWidth: 1.2)
+                .stroke(p.accent.opacity(isUnlocked ? 0.55 : 0.35), lineWidth: 1.2)
         )
+    }
+}
+
+// MARK: - Sous-page Affichage
+
+private struct SettingsDisplaySubpage: View {
+    @EnvironmentObject private var appState: AppState
+
+    var body: some View {
+        let theme = appState.activeTheme
+        let p = theme.palette
+
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                Toggle("Afficher les notes non comptées", isOn: $appState.showNonSignificant)
+                    .font(theme.uiFont(size: 15))
+                    .foregroundStyle(p.text)
+                    .tint(p.accent)
+
+                Divider().overlay(p.cardBorder)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Affichage du filtre des Matières")
+                        .font(theme.uiFont(size: 15))
+                        .foregroundStyle(p.text)
+                    Picker("Affichage du filtre des Matières", selection: $appState.subjectPillMode) {
+                        ForEach(SubjectPillDisplayMode.allCases) { mode in
+                            Text(mode.rawValue).tag(mode)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                }
+
+                Divider().overlay(p.cardBorder)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Semaines A / B (emploi du temps)")
+                        .font(theme.uiFont(size: 15))
+                        .foregroundStyle(p.text)
+                    Picker("Semaines A / B", selection: $appState.edtWeekParityMode) {
+                        ForEach(EdtWeekParityMode.allCases) { mode in
+                            Text(mode.rawValue).tag(mode)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                }
+            }
+            .padding(14)
+            .notEdCard(theme: theme)
+            .frame(maxWidth: 680)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+        }
+        .background { ThemeBackgroundView(theme: theme) }
+        .navigationTitle("Affichage")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
+    }
+}
+
+// MARK: - Sous-page Pack PRO
+
+private struct SettingsProSubpage: View {
+    @EnvironmentObject private var appState: AppState
+    @EnvironmentObject private var storeKit: StoreKitManager
+
+    var body: some View {
+        let theme = appState.activeTheme
+        let p = theme.palette
+        let isUnlocked = storeKit.isProUnlocked
+        let price = storeKit.product?.displayPrice ?? "0,99 €"
+
+        ScrollView {
+            VStack(spacing: 14) {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Text(isUnlocked ? "★ Pack PRO actif" : "★ Pack PRO")
+                            .font(theme.uiFont(size: 17, weight: .bold))
+                            .foregroundStyle(p.text)
+                        Spacer()
+                        Text("\(price) · À vie")
+                            .font(theme.uiFont(size: 11, weight: .bold))
+                            .foregroundStyle(p.accent)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(Capsule().fill(p.accentSoft))
+                    }
+
+                    Text(
+                        isUnlocked
+                            ? "Simulateur « Et si… », objectifs et thèmes créatifs débloqués sur ton compte Apple."
+                            : "Soutiens le développement indépendant de notED et débloque à vie le simulateur « Et si… », les thèmes créatifs et les prochains outils avancés."
+                    )
+                    .font(theme.uiFont(size: 13.5))
+                    .foregroundStyle(p.muted)
+
+                    if !isUnlocked && StoreKitManager.paywallEnabled {
+                        Button {
+                            Task { await storeKit.purchasePro() }
+                        } label: {
+                            HStack(spacing: 8) {
+                                if storeKit.isPurchasing {
+                                    ProgressView().controlSize(.small).tint(p.onAccent)
+                                }
+                                Text("Débloquer le Pack PRO · \(price)")
+                                    .font(theme.uiFont(size: 14.5, weight: .bold))
+                            }
+                            .foregroundStyle(p.onAccent)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                            .background(Capsule().fill(p.accent))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(storeKit.isPurchasing)
+                    }
+
+                    Divider().overlay(p.cardBorder)
+
+                    HStack {
+                        Text("Restaurer sur un nouvel appareil")
+                            .font(theme.uiFont(size: 13))
+                            .foregroundStyle(p.muted)
+                        Spacer()
+                        Button("Restaurer") {
+                            Task { await storeKit.restorePurchases() }
+                        }
+                        .font(theme.uiFont(size: 13, weight: .bold))
+                        .foregroundStyle(p.accent)
+                    }
+
+                    if let msg = storeKit.statusMessage {
+                        Text(msg)
+                            .font(theme.uiFont(size: 12))
+                            .foregroundStyle(p.muted)
+                    }
+                }
+                .padding(14)
+                .notEdCard(theme: theme)
+                .overlay(
+                    RoundedRectangle(cornerRadius: p.cornerRadius, style: .continuous)
+                        .stroke(p.accent.opacity(isUnlocked ? 0.55 : 0.35), lineWidth: 1.2)
+                )
+            }
+            .frame(maxWidth: 680)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+        }
+        .background { ThemeBackgroundView(theme: theme) }
+        .navigationTitle("Pack PRO")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
     }
 }
 
@@ -581,7 +686,7 @@ private struct SettingsPeriodsSubpage: View {
             .padding(.vertical, 14)
         }
         .background { ThemeBackgroundView(theme: theme) }
-        .navigationTitle("Périodes")
+        .navigationTitle("Périodes (Afficher/cacher)")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
     }
@@ -849,9 +954,26 @@ private struct SubjectStylePickerSheet: View {
                         }
                     }
                     .padding(.horizontal, 16)
-                    .padding(.bottom, 24)
+                    .padding(.bottom, 12)
                 }
             }
+
+            Button {
+                withAnimation(.snappy(duration: 0.16)) {
+                    appState.resetSubjectStyle(code: subject.code)
+                }
+            } label: {
+                Text("Réinitialiser par défaut")
+                    .font(theme.uiFont(size: 13.5, weight: .semibold))
+                    .foregroundStyle(p.muted)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+                    .background(Capsule().fill(p.cardFill))
+                    .overlay(Capsule().stroke(p.cardBorder, lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 16)
+            .padding(.bottom, 18)
         }
         .onAppear {
             if case .emoji = appState.subjectIcon(for: subject) {
