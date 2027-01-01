@@ -33,7 +33,7 @@ struct SharedHeaderView: View {
                 ZStack {
                     if let customSegmentPicker {
                         customSegmentPicker
-                            .frame(maxWidth: 320)
+                            .frame(maxWidth: 340)
                     } else if showPeriodBar && !appState.periodOptions.isEmpty {
                         periodBar
                             .frame(maxWidth: 320)

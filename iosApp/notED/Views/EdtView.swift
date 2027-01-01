@@ -97,49 +97,20 @@ struct EdtView: View {
 
         let isAwayFromToday = currentWeekOffset != 0 || selectedDayIso != homeDayIso
 
-        ZStack(alignment: .top) {
-            VStack(spacing: 10) {
-                // Barre supérieure stable : navigation semaine pleine largeur + bouton rond fixe « ↺ » (zéro saut !)
-                HStack(spacing: 8) {
-                    weekCarousel(theme: theme, isDark: isDark)
+        VStack(spacing: 0) {
+            SharedHeaderView(
+                appState: appState,
+                showPeriodBar: false,
+                customSegmentPicker: AnyView(headerWeekControl(isAwayFromToday: isAwayFromToday, theme: theme, isDark: isDark))
+            )
 
-                    Button {
-                        jumpToToday()
-                    } label: {
-                        Image(systemName: "arrow.uturn.left")
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(isAwayFromToday ? (p.isHighlighter ? p.text : p.accent) : p.muted.opacity(0.45))
-                            .frame(width: 44, height: 44)
-                            .background(
-                                Circle()
-                                    .fill(
-                                        isAwayFromToday
-                                            ? p.accentSoft
-                                            : (isDark ? Color.white.opacity(0.08) : Color.black.opacity(0.04))
-                                    )
-                            )
-                            .overlay(
-                                Circle()
-                                    .stroke(
-                                        isAwayFromToday ? p.accent.opacity(0.45) : p.cardBorder,
-                                        lineWidth: isAwayFromToday ? 1.1 : 0.9
-                                    )
-                            )
-                            .contentShape(Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(!isAwayFromToday)
-                    .accessibilityLabel("Revenir à aujourd’hui")
-                    .animation(.easeOut(duration: 0.16), value: isAwayFromToday)
-                }
+            // Sélecteur rapide Lun–Ven (+ Sam si cours)
+            dayPickerStrip(days: displayedDays, weekSlots: weekSlots, theme: theme)
                 .padding(.horizontal, 16)
-                .padding(.top, 4)
+                .padding(.bottom, 6)
 
-                // Sélecteur rapide Lun–Ven (+ Sam si cours)
-                dayPickerStrip(days: displayedDays, weekSlots: weekSlots, theme: theme)
-                    .padding(.horizontal, 16)
-
-                // Pager horizontal natif UIKit (suivi 1:1 sous le doigt, 120 Hz, sans saccade)
+            // Pager horizontal natif UIKit (suivi 1:1 sous le doigt, 120 Hz, sans saccade)
+            ZStack(alignment: .top) {
                 TabView(selection: $selectedDayIso) {
                     ForEach(allPagedDays) { pagedDay in
                         EdtDayPageView(
@@ -158,6 +129,10 @@ struct EdtView: View {
                     }
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))
+
+                EdtSyncToastView(appState: appState, theme: theme)
+                    .padding(.top, 8)
+                    .zIndex(20)
             }
         }
         .onChange(of: selectedDayIso) { _, newIso in
@@ -213,7 +188,44 @@ struct EdtView: View {
         }
     }
 
-    // MARK: - Navigation semaine native Apple Calendrier (`‹ | 4–8 jan. · Sem. A | ›`)
+    // MARK: - Navigation semaine compacte intégrée dans la toolbar (`↺  ‹ 4–8 jan. · Sem. A ›`)
+
+    private func headerWeekControl(isAwayFromToday: Bool, theme: NotEdThemeID, isDark: Bool) -> some View {
+        let p = theme.palette
+        return HStack(spacing: 6) {
+            Button {
+                jumpToToday()
+            } label: {
+                Image(systemName: "arrow.uturn.left")
+                    .font(.system(size: 12.5, weight: .bold))
+                    .foregroundStyle(isAwayFromToday ? (p.isHighlighter ? p.text : p.accent) : p.muted.opacity(0.45))
+                    .frame(width: 34, height: 34)
+                    .background(
+                        Circle()
+                            .fill(
+                                isAwayFromToday
+                                    ? p.accentSoft
+                                    : (isDark ? Color.white.opacity(0.08) : Color.black.opacity(0.04))
+                            )
+                    )
+                    .overlay(
+                        Circle()
+                            .stroke(
+                                isAwayFromToday ? p.accent.opacity(0.45) : p.cardBorder,
+                                lineWidth: isAwayFromToday ? 1.1 : 0.9
+                            )
+                    )
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .disabled(!isAwayFromToday)
+            .accessibilityLabel("Revenir à aujourd’hui")
+            .animation(.easeOut(duration: 0.16), value: isAwayFromToday)
+            .fixedSize()
+
+            weekCarousel(theme: theme, isDark: isDark)
+        }
+    }
 
     private func weekCarousel(theme: NotEdThemeID, isDark: Bool) -> some View {
         let p = theme.palette
@@ -225,7 +237,7 @@ struct EdtView: View {
         let week = activeWeek
         let isCurrent = week.offsetFromCurrent == 0
 
-        return HStack(spacing: 6) {
+        return HStack(spacing: 4) {
             Button {
                 guard canGoPrev else { return }
                 withAnimation(.snappy(duration: 0.22)) {
@@ -233,9 +245,9 @@ struct EdtView: View {
                 }
             } label: {
                 Image(systemName: "chevron.left")
-                    .font(.system(size: 13, weight: .bold))
+                    .font(.system(size: 11.5, weight: .bold))
                     .foregroundStyle(canGoPrev ? p.text : p.muted.opacity(0.35))
-                    .frame(width: 32, height: 32)
+                    .frame(width: 26, height: 26)
                     .background(
                         Circle()
                             .fill(isDark ? Color.white.opacity(0.10) : Color.black.opacity(0.05))
@@ -248,7 +260,7 @@ struct EdtView: View {
 
             VStack(spacing: 0) {
                 Text(week.rangeLabel)
-                    .font(theme.uiFont(size: 13, weight: .bold))
+                    .font(theme.uiFont(size: 12, weight: .bold))
                     .foregroundStyle(
                         isCurrent && !p.isHighlighter
                             ? (isDark ? Color.white : Color(red: 0.118, green: 0.227, blue: 0.541))
@@ -256,10 +268,10 @@ struct EdtView: View {
                     )
                     .monospacedDigit()
                     .lineLimit(1)
-                    .minimumScaleFactor(0.85)
+                    .minimumScaleFactor(0.8)
 
                 Text(week.subtitleLabel(parityMode: appState.edtWeekParityMode))
-                    .font(theme.uiFont(size: 10, weight: .semibold))
+                    .font(theme.uiFont(size: 9.5, weight: .semibold))
                     .foregroundStyle(p.muted)
                     .lineLimit(1)
             }
@@ -273,9 +285,9 @@ struct EdtView: View {
                 }
             } label: {
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .bold))
+                    .font(.system(size: 11.5, weight: .bold))
                     .foregroundStyle(canGoNext ? p.text : p.muted.opacity(0.35))
-                    .frame(width: 32, height: 32)
+                    .frame(width: 26, height: 26)
                     .background(
                         Circle()
                             .fill(isDark ? Color.white.opacity(0.10) : Color.black.opacity(0.05))
@@ -286,9 +298,9 @@ struct EdtView: View {
             .disabled(!canGoNext)
             .accessibilityLabel("Semaine suivante")
         }
-        .padding(.horizontal, 6)
+        .padding(.horizontal, 4)
         .frame(maxWidth: .infinity)
-        .frame(height: 44)
+        .frame(height: 36)
         .modifier(EdtGlassCarouselSurface(borderColor: p.cardBorder))
     }
 

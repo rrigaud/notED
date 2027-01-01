@@ -101,11 +101,6 @@ struct RootView: View {
 
                 NavigationStack {
                     VStack(spacing: 0) {
-                        SharedHeaderView(
-                            appState: appState,
-                            showPeriodBar: false,
-                            inlineSyncFeedback: effectivePro ? appState.edtInlineSyncFeedback : nil
-                        )
                         if effectivePro {
                             EdtView(
                                 appState: appState,
@@ -113,6 +108,10 @@ struct RootView: View {
                                 isDark: isCurrentDark
                             )
                         } else {
+                            SharedHeaderView(
+                                appState: appState,
+                                showPeriodBar: false
+                            )
                             ProLockedFeatureView(
                                 icon: "calendar.badge.exclamationmark",
                                 title: "Emploi du temps",

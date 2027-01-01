@@ -82,8 +82,11 @@ import app.noted.client.views.AccueilDashboardContent
 import app.noted.client.views.CompactGradeSheetRow
 import app.noted.client.views.DevoirsScreenContent
 import app.noted.client.views.DoubleAuthSheet
+import app.noted.client.views.EDT_TOTAL_DAYS
 import app.noted.client.views.EdtContent
+import app.noted.client.views.EdtHeaderWeekControl
 import app.noted.client.views.LoginScreen
+import app.noted.client.views.rememberEdtInitialPage
 import app.noted.client.views.MessageFolderHeaderButton
 import app.noted.client.views.MessagesScreenContent
 import app.noted.client.views.NOTES_GENERAL_DETAIL_KEY
@@ -161,6 +164,8 @@ private fun AuthenticatedRootShell(state: MainUiState, vm: MainViewModel) {
     var isSimulatorOpen by remember { mutableStateOf(false) }
     var zoomedGrade by remember { mutableStateOf<ComputedGrade?>(null) }
     var lastZoomedGrade by remember { mutableStateOf<ComputedGrade?>(null) }
+    val edtInitialPage = rememberEdtInitialPage()
+    val edtPagerState = androidx.compose.foundation.pager.rememberPagerState(initialPage = edtInitialPage, pageCount = { EDT_TOTAL_DAYS })
 
     val devoirsModeOptions = remember {
         listOf(SegmentOption("content", "Contenu"), SegmentOption("homework", "Devoirs"))
@@ -228,7 +233,7 @@ private fun AuthenticatedRootShell(state: MainUiState, vm: MainViewModel) {
         AppTab.MESSAGES -> state.messagesSyncFeedback
         AppTab.NOTES -> state.notesSyncFeedback
     }
-    val hasInlineSyncHeader = state.activeTab == AppTab.HOME || state.activeTab == AppTab.EDT
+    val hasInlineSyncHeader = state.activeTab == AppTab.HOME
     val glassStyle = remember(isDark) {
         HazeStyle(
             backgroundColor = if (isDark) Color(0xFF141418) else Color(0xFFFFFFFF),
@@ -282,10 +287,22 @@ private fun AuthenticatedRootShell(state: MainUiState, vm: MainViewModel) {
                             onSelectStudent = vm::selectStudent,
                             onOpenSettings = { vm.setSettingsOpen(true) },
                             onLogout = vm::logout,
-                            customCenterContent = if (state.activeTab == AppTab.MESSAGES && isProUnlocked) {
-                                { mod -> MessageFolderHeaderButton(state = state, vm = vm, themeId = themeId, modifier = mod) }
-                            } else null,
-                            inlineSyncFeedback = if (hasInlineSyncHeader && (state.activeTab != AppTab.EDT || isProUnlocked)) activeFeedback else null,
+                            customCenterContent = when {
+                                state.activeTab == AppTab.MESSAGES && isProUnlocked -> { mod ->
+                                    MessageFolderHeaderButton(state = state, vm = vm, themeId = themeId, modifier = mod)
+                                }
+                                state.activeTab == AppTab.EDT && isProUnlocked -> { mod ->
+                                    EdtHeaderWeekControl(
+                                        pagerState = edtPagerState,
+                                        initialPage = edtInitialPage,
+                                        state = state,
+                                        themeId = themeId,
+                                        modifier = mod,
+                                    )
+                                }
+                                else -> null
+                            },
+                            inlineSyncFeedback = if (hasInlineSyncHeader) activeFeedback else null,
                         )
                     }
                 },
@@ -327,6 +344,7 @@ private fun AuthenticatedRootShell(state: MainUiState, vm: MainViewModel) {
                             EdtContent(
                                 state = state,
                                 vm = vm,
+                                pagerState = edtPagerState,
                                 onLoadWeek = { mon, fri -> vm.loadTimetableWeek(mon, fri, showFeedback = false) },
                                 onRefreshWeek = { mon, fri -> vm.loadTimetableWeek(mon, fri, showFeedback = true) },
                             )

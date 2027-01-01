@@ -91,9 +91,116 @@ import kotlinx.coroutines.launch
 private val EdtOrange = Color(0xFFF59E0B)
 private val EdtHomeworkBlue = Color(0xFF1E3A8A)
 private val EdtGenericLabels = setOf("EVENEMENT", "CONGE", "CONGES", "FERIE", "VACANCE", "VACANCES", "COURS", "AUTRE")
-private const val EDT_WEEKS_BEFORE = 16
-private const val EDT_TOTAL_WEEKS = 36
-private const val EDT_TOTAL_DAYS = EDT_TOTAL_WEEKS * 5
+internal const val EDT_WEEKS_BEFORE = 16
+internal const val EDT_TOTAL_WEEKS = 36
+internal const val EDT_TOTAL_DAYS = EDT_TOTAL_WEEKS * 5
+
+@Composable
+fun rememberEdtInitialPage(): Int = remember {
+    val today = LocalDate.now()
+    val initialDayIndex = (today.dayOfWeek.value - 1).coerceIn(0, 4)
+    EDT_WEEKS_BEFORE * 5 + initialDayIndex
+}
+
+/**
+ * Contrôle compact intégré dans la première ligne d'en-tête (`↺` à gauche + sélecteur semaine).
+ */
+@Composable
+fun EdtHeaderWeekControl(
+    pagerState: androidx.compose.foundation.pager.PagerState,
+    initialPage: Int,
+    state: MainUiState,
+    themeId: NotEdThemeId,
+    modifier: Modifier = Modifier,
+) {
+    val p = themeId.palette(isSystemInDarkTheme())
+    val scope = rememberCoroutineScope()
+    val today = remember { LocalDate.now() }
+    val todayMonday = remember { today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)) }
+    val baseMonday = remember { todayMonday.minusWeeks(EDT_WEEKS_BEFORE.toLong()) }
+    val currentWeekIndex = pagerState.currentPage / 5
+    val selectedDayIndex = pagerState.currentPage % 5
+    val selectedMonday = baseMonday.plusWeeks(currentWeekIndex.toLong())
+    val friday = selectedMonday.plusDays(4)
+    val weekNum = selectedMonday.get(WeekFields.ISO.weekOfWeekBasedYear())
+    val subtitleLabel = when (state.edtWeekParityMode) {
+        EdtWeekParityMode.NUMBER -> "Sem. $weekNum"
+        EdtWeekParityMode.A_ODD -> if (weekNum % 2 == 1) "Sem. A" else "Sem. B"
+        EdtWeekParityMode.A_EVEN -> if (weekNum % 2 == 0) "Sem. A" else "Sem. B"
+    }
+    val rangeLabel = "${selectedMonday.dayOfMonth}–${friday.dayOfMonth} ${friday.format(DateTimeFormatter.ofPattern("MMM", Locale.FRANCE))}"
+    val isAwayFromToday = pagerState.currentPage != initialPage
+
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        IconButton(
+            onClick = { scope.launch { pagerState.animateScrollToPage(initialPage) } },
+            enabled = isAwayFromToday,
+            modifier = Modifier
+                .size(36.dp)
+                .clip(CircleShape)
+                .background(if (isAwayFromToday) p.accentSoft else (if (p.isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.04f)))
+                .border(
+                    width = if (isAwayFromToday) 1.1.dp else 0.9.dp,
+                    color = if (isAwayFromToday) p.accent.copy(alpha = 0.45f) else p.cardBorder,
+                    shape = CircleShape,
+                )
+                .alpha(if (isAwayFromToday) 1f else 0.45f),
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.Undo,
+                contentDescription = "Revenir à aujourd’hui",
+                tint = if (isAwayFromToday) (if (p.isHighlighter) p.text else p.accent) else p.muted,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .height(38.dp)
+                .clip(CircleShape)
+                .background(p.cardFill)
+                .border(BorderStroke(1.dp, p.cardBorder), CircleShape)
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(
+                onClick = {
+                    val targetWeek = (currentWeekIndex - 1).coerceAtLeast(0)
+                    scope.launch { pagerState.animateScrollToPage(targetWeek * 5 + selectedDayIndex) }
+                },
+                enabled = currentWeekIndex > 0,
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(if (p.isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.05f)),
+            ) {
+                Icon(Icons.Rounded.ChevronLeft, contentDescription = "Semaine précédente", tint = p.text, modifier = Modifier.size(16.dp))
+            }
+            Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(rangeLabel, style = themeId.uiStyle(size = 12.sp, weight = FontWeight.Bold, color = p.text), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(subtitleLabel, style = themeId.uiStyle(size = 9.5.sp, weight = FontWeight.SemiBold, color = p.muted), maxLines = 1)
+            }
+            IconButton(
+                onClick = {
+                    val targetWeek = (currentWeekIndex + 1).coerceAtMost(EDT_TOTAL_WEEKS - 1)
+                    scope.launch { pagerState.animateScrollToPage(targetWeek * 5 + selectedDayIndex) }
+                },
+                enabled = currentWeekIndex < EDT_TOTAL_WEEKS - 1,
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(if (p.isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.05f)),
+            ) {
+                Icon(Icons.Rounded.ChevronRight, contentDescription = "Semaine suivante", tint = p.text, modifier = Modifier.size(16.dp))
+            }
+        }
+    }
+}
 
 /**
  * Portage fidèle ligne à ligne de `EdtView.swift` (`EdtCourseRow` + `EdtDateHelper`) :
@@ -108,6 +215,7 @@ private const val EDT_TOTAL_DAYS = EDT_TOTAL_WEEKS * 5
 fun EdtContent(
     state: MainUiState,
     vm: MainViewModel,
+    pagerState: androidx.compose.foundation.pager.PagerState,
     onLoadWeek: (mondayIso: String, fridayIso: String) -> Unit,
     onRefreshWeek: (mondayIso: String, fridayIso: String) -> Unit = onLoadWeek,
 ) {
@@ -117,10 +225,7 @@ fun EdtContent(
     val today = remember { LocalDate.now() }
     val todayMonday = remember { today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)) }
     val baseMonday = remember { todayMonday.minusWeeks(EDT_WEEKS_BEFORE.toLong()) }
-    val initialDayIndex = remember { (today.dayOfWeek.value - 1).coerceIn(0, 4) }
-    val initialPage = remember { EDT_WEEKS_BEFORE * 5 + initialDayIndex }
 
-    val pagerState = rememberPagerState(initialPage = initialPage, pageCount = { EDT_TOTAL_DAYS })
     val currentWeekIndex = pagerState.currentPage / 5
     val selectedDayIndex = pagerState.currentPage % 5
     val selectedMonday = baseMonday.plusWeeks(currentWeekIndex.toLong())
@@ -159,93 +264,8 @@ fun EdtContent(
         }
     }
 
-    val friday = selectedMonday.plusDays(4)
-    val weekNum = selectedMonday.get(WeekFields.ISO.weekOfWeekBasedYear())
-    val subtitleLabel = when (state.edtWeekParityMode) {
-        EdtWeekParityMode.NUMBER -> "Sem. $weekNum"
-        EdtWeekParityMode.A_ODD -> if (weekNum % 2 == 1) "Sem. A" else "Sem. B"
-        EdtWeekParityMode.A_EVEN -> if (weekNum % 2 == 0) "Sem. A" else "Sem. B"
-    }
-    val rangeLabel = "${selectedMonday.dayOfMonth}–${friday.dayOfMonth} ${friday.format(DateTimeFormatter.ofPattern("MMM", Locale.FRANCE))}"
-    val isAwayFromToday = pagerState.currentPage != initialPage
-
     Column(modifier = Modifier.fillMaxSize()) {
-        // Barre semaine + bouton rond fixe « ↺ »
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(44.dp)
-                    .clip(CircleShape)
-                    .background(p.cardFill)
-                    .border(BorderStroke(1.dp, p.cardBorder), CircleShape)
-                    .padding(horizontal = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(
-                    onClick = {
-                        val targetWeek = (currentWeekIndex - 1).coerceAtLeast(0)
-                        scope.launch { pagerState.animateScrollToPage(targetWeek * 5 + selectedDayIndex) }
-                    },
-                    enabled = currentWeekIndex > 0,
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(CircleShape)
-                        .background(if (p.isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.05f)),
-                ) {
-                    Icon(Icons.Rounded.ChevronLeft, contentDescription = "Semaine précédente", tint = p.text, modifier = Modifier.size(18.dp))
-                }
-                Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(rangeLabel, style = themeId.uiStyle(size = 13.5.sp, weight = FontWeight.Bold, color = p.text), maxLines = 1)
-                    Text(subtitleLabel, style = themeId.uiStyle(size = 10.sp, weight = FontWeight.SemiBold, color = p.muted), maxLines = 1)
-                }
-                IconButton(
-                    onClick = {
-                        val targetWeek = (currentWeekIndex + 1).coerceAtMost(EDT_TOTAL_WEEKS - 1)
-                        scope.launch { pagerState.animateScrollToPage(targetWeek * 5 + selectedDayIndex) }
-                    },
-                    enabled = currentWeekIndex < EDT_TOTAL_WEEKS - 1,
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(CircleShape)
-                        .background(if (p.isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.05f)),
-                ) {
-                    Icon(Icons.Rounded.ChevronRight, contentDescription = "Semaine suivante", tint = p.text, modifier = Modifier.size(18.dp))
-                }
-            }
-
-            IconButton(
-                onClick = {
-                    scope.launch { pagerState.animateScrollToPage(initialPage) }
-                },
-                enabled = isAwayFromToday,
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(if (isAwayFromToday) p.accentSoft else (if (p.isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.04f)))
-                    .border(
-                        width = if (isAwayFromToday) 1.1.dp else 0.9.dp,
-                        color = if (isAwayFromToday) p.accent.copy(alpha = 0.45f) else p.cardBorder,
-                        shape = CircleShape,
-                    )
-                    .alpha(if (isAwayFromToday) 1f else 0.45f),
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.Undo,
-                    contentDescription = "Revenir à aujourd’hui",
-                    tint = if (isAwayFromToday) (if (p.isHighlighter) p.text else p.accent) else p.muted,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-        }
-
-        // Sélecteur Lun..Ven avec points orange (éval.) et rouge (modifié/annulé)
+        // Sélecteur Lun..Ven avec icônes centrées (chapeau rouge éval., calendrier orange changements + New)
         val dayNames = listOf("Lun", "Mar", "Mer", "Jeu", "Ven")
         val allWeekSlots = state.timetableByWeek[selectedMonday.toString()]?.slots
             ?: state.timetablePayload?.slots.orEmpty()
