@@ -45,6 +45,17 @@ struct RootView: View {
         }
         .onAppear {
             appState.enforceThemeEntitlement(isProUnlocked: appState.effectiveIsProUnlocked(storeKit: storeKit))
+            appState.checkAndPresentWelcomeOverlayIfNeeded(storeKit: storeKit)
+        }
+        .onChange(of: appState.isAuthenticated) { _, authed in
+            if authed {
+                appState.checkAndPresentWelcomeOverlayIfNeeded(storeKit: storeKit)
+            }
+        }
+        .onChange(of: appState.activeChallenge == nil) { _, noChallenge in
+            if noChallenge {
+                appState.checkAndPresentWelcomeOverlayIfNeeded(storeKit: storeKit)
+            }
         }
     }
 
@@ -167,6 +178,53 @@ struct RootView: View {
                     onClose: {
                         withAnimation(.spring(response: 0.24, dampingFraction: 0.88)) {
                             appState.zoomedGrade = nil
+                        }
+                    }
+                )
+            }
+
+            // Carte de bienvenue (1re vraie connexion uniquement, jamais en mode Démo)
+            if appState.isWelcomeBonusPresented {
+                WelcomeBonusOverlayView(
+                    theme: appState.activeTheme,
+                    isDark: isCurrentDark,
+                    priceLabel: storeKit.displayPrice,
+                    onDismiss: {
+                        withAnimation(.spring(response: 0.26, dampingFraction: 0.88)) {
+                            appState.dismissWelcomeBonusOverlay()
+                        }
+                    }
+                )
+            } else if appState.isWelcomeExpiredPresented {
+                WelcomeExpiredOverlayView(
+                    theme: appState.activeTheme,
+                    isDark: isCurrentDark,
+                    priceLabel: storeKit.displayPrice,
+                    onContinueFree: {
+                        withAnimation(.spring(response: 0.24, dampingFraction: 0.88)) {
+                            appState.dismissWelcomeExpiredOverlay()
+                        }
+                    },
+                    onUnlock: {
+                        withAnimation(.spring(response: 0.24, dampingFraction: 0.88)) {
+                            appState.openPackProFromExpired()
+                        }
+                    }
+                )
+            } else if let remaining = appState.welcomeReminderDaysRemaining {
+                WelcomeReminderOverlayView(
+                    daysRemaining: remaining,
+                    theme: appState.activeTheme,
+                    isDark: isCurrentDark,
+                    priceLabel: storeKit.displayPrice,
+                    onLater: {
+                        withAnimation(.spring(response: 0.24, dampingFraction: 0.88)) {
+                            appState.dismissWelcomeReminder()
+                        }
+                    },
+                    onViewPro: {
+                        withAnimation(.spring(response: 0.24, dampingFraction: 0.88)) {
+                            appState.openPackProFromReminder()
                         }
                     }
                 )
@@ -396,5 +454,283 @@ struct ProLockedFeatureView: View {
             Spacer()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// Bloc visuel partagé distinguant clairement ce qui reste **Gratuit à vie** et ce qui fait partie du **Pack PRO**.
+private struct ProTierComparisonView: View {
+    let theme: NotEdThemeID
+    let priceLabel: String
+
+    private static let freeGreen = Color(red: 0.086, green: 0.639, blue: 0.290)
+
+    var body: some View {
+        let p = theme.palette
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("GRATUIT À VIE")
+                    .font(theme.uiFont(size: 10.5, weight: .bold))
+                    .foregroundStyle(Self.freeGreen)
+                comparisonRow(icon: "chart.bar.fill", text: "Notes, moyennes, courbes & radar", tint: Self.freeGreen, badge: "Gratuit", theme: theme)
+                comparisonRow(icon: "text.book.closed.fill", text: "Devoirs, contenus & badges « New »", tint: Self.freeGreen, badge: "Gratuit", theme: theme)
+                comparisonRow(icon: "circle.lefthalf.filled", text: "Thèmes notED & iOS (Auto / Clair / Sombre)", tint: Self.freeGreen, badge: "Gratuit", theme: theme)
+            }
+
+            Divider().overlay(p.cardBorder)
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("PACK PRO · \(priceLabel) À VIE")
+                    .font(theme.uiFont(size: 10.5, weight: .bold))
+                    .foregroundStyle(p.accent)
+                comparisonRow(icon: "calendar.badge.exclamationmark", text: "Emploi du temps, parité A / B & alertes « New »", tint: p.accent, badge: "PRO", theme: theme)
+                comparisonRow(icon: "envelope.fill", text: "Messages filtrés par matière", tint: p.accent, badge: "PRO", theme: theme)
+                comparisonRow(icon: "plus.forwardslash.minus", text: "Simulateur & objectifs « Et si… »", tint: p.accent, badge: "PRO", theme: theme)
+                comparisonRow(icon: "paintpalette.fill", text: "4 thèmes (Surligneur, Shadow, Néon Bleu & Rose)", tint: p.accent, badge: "PRO", theme: theme)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func comparisonRow(icon: String, text: String, tint: Color, badge: String, theme: NotEdThemeID) -> some View {
+        let p = theme.palette
+        return HStack(alignment: .center, spacing: 9) {
+            Image(systemName: icon)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(tint)
+                .frame(width: 24, height: 24)
+                .background(Circle().fill(tint.opacity(0.14)))
+            Text(text)
+                .font(theme.uiFont(size: 12.5, weight: .medium))
+                .foregroundStyle(p.text)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .lineLimit(2)
+            Text(badge)
+                .font(theme.uiFont(size: 9.5, weight: .bold))
+                .foregroundStyle(tint)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2)
+                .background(Capsule().fill(tint.opacity(0.14)))
+                .fixedSize()
+        }
+    }
+}
+
+/// Carte de bienvenue affichée une seule fois à la première vraie connexion (sur fond flouté).
+private struct WelcomeBonusOverlayView: View {
+    let theme: NotEdThemeID
+    let isDark: Bool
+    let priceLabel: String
+    let onDismiss: () -> Void
+
+    var body: some View {
+        let p = theme.palette
+        ZStack {
+            Rectangle()
+                .fill(.ultraThinMaterial)
+                .overlay(Color.black.opacity(isDark ? 0.36 : 0.16))
+                .ignoresSafeArea()
+                .onTapGesture(perform: onDismiss)
+
+            VStack(spacing: 14) {
+                Image(systemName: "star.fill")
+                    .font(.system(size: 26, weight: .bold))
+                    .foregroundStyle(p.accent)
+                    .frame(width: 56, height: 56)
+                    .background(Circle().fill(p.accentSoft))
+
+                VStack(spacing: 4) {
+                    Text("Bienvenue sur notED !")
+                        .font(theme.uiFont(size: 20, weight: .bold))
+                        .foregroundStyle(p.text)
+                        .multilineTextAlignment(.center)
+
+                    Text("Pendant 30 jours, le Pack PRO t'est offert")
+                        .font(theme.uiFont(size: 14, weight: .semibold))
+                        .foregroundStyle(p.accent)
+                        .multilineTextAlignment(.center)
+
+                    Text("Sans carte bancaire · sans abonnement")
+                        .font(theme.uiFont(size: 11.5))
+                        .foregroundStyle(p.muted)
+                }
+
+                ProTierComparisonView(theme: theme, priceLabel: priceLabel)
+
+                Button(action: onDismiss) {
+                    Text("C'est parti !")
+                        .font(theme.uiFont(size: 15, weight: .bold))
+                        .foregroundStyle(p.onAccent)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(Capsule().fill(p.accent))
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(20)
+            .notEdCard(theme: theme)
+            .overlay(
+                RoundedRectangle(cornerRadius: p.cornerRadius, style: .continuous)
+                    .stroke(p.accent.opacity(0.45), lineWidth: 1.2)
+            )
+            .frame(maxWidth: 420)
+            .padding(.horizontal, 18)
+            .transition(.scale(scale: 0.9).combined(with: .opacity))
+        }
+        .transition(.opacity)
+        .zIndex(70)
+    }
+}
+
+/// Rappel compact affiché aux paliers J-7, J-3 et J-1 avant la fin du bonus de bienvenue.
+private struct WelcomeReminderOverlayView: View {
+    let daysRemaining: Int
+    let theme: NotEdThemeID
+    let isDark: Bool
+    let priceLabel: String
+    let onLater: () -> Void
+    let onViewPro: () -> Void
+
+    var body: some View {
+        let p = theme.palette
+        let title = daysRemaining <= 1
+            ? "Dernier jour de Pack PRO offert"
+            : "Plus que \(daysRemaining) jours de Pack PRO offert"
+
+        ZStack {
+            Rectangle()
+                .fill(.ultraThinMaterial)
+                .overlay(Color.black.opacity(isDark ? 0.34 : 0.14))
+                .ignoresSafeArea()
+                .onTapGesture(perform: onLater)
+
+            VStack(spacing: 14) {
+                Image(systemName: "star.fill")
+                    .font(.system(size: 24, weight: .bold))
+                    .foregroundStyle(p.accent)
+                    .frame(width: 50, height: 50)
+                    .background(Circle().fill(p.accentSoft))
+
+                VStack(spacing: 4) {
+                    Text(title)
+                        .font(theme.uiFont(size: 18.5, weight: .bold))
+                        .foregroundStyle(p.text)
+                        .multilineTextAlignment(.center)
+
+                    Text("Paiement unique, sans abonnement")
+                        .font(theme.uiFont(size: 12))
+                        .foregroundStyle(p.muted)
+                }
+
+                ProTierComparisonView(theme: theme, priceLabel: priceLabel)
+
+                HStack(spacing: 10) {
+                    Button(action: onLater) {
+                        Text("Plus tard")
+                            .font(theme.uiFont(size: 14, weight: .semibold))
+                            .foregroundStyle(p.text)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 11)
+                            .background(Capsule().fill(p.barTrack))
+                    }
+                    .buttonStyle(.plain)
+
+                    Button(action: onViewPro) {
+                        Text("Voir le Pack PRO")
+                            .font(theme.uiFont(size: 14, weight: .bold))
+                            .foregroundStyle(p.onAccent)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 11)
+                            .background(Capsule().fill(p.accent))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(20)
+            .notEdCard(theme: theme)
+            .overlay(
+                RoundedRectangle(cornerRadius: p.cornerRadius, style: .continuous)
+                    .stroke(p.accent.opacity(0.45), lineWidth: 1.2)
+            )
+            .frame(maxWidth: 420)
+            .padding(.horizontal, 18)
+            .transition(.scale(scale: 0.92).combined(with: .opacity))
+        }
+        .transition(.opacity)
+        .zIndex(70)
+    }
+}
+
+/// Carte affichée une seule fois lorsque la période offerte de 30 jours vient de se terminer.
+private struct WelcomeExpiredOverlayView: View {
+    let theme: NotEdThemeID
+    let isDark: Bool
+    let priceLabel: String
+    let onContinueFree: () -> Void
+    let onUnlock: () -> Void
+
+    var body: some View {
+        let p = theme.palette
+        ZStack {
+            Rectangle()
+                .fill(.ultraThinMaterial)
+                .overlay(Color.black.opacity(isDark ? 0.36 : 0.16))
+                .ignoresSafeArea()
+                .onTapGesture(perform: onContinueFree)
+
+            VStack(spacing: 14) {
+                Image(systemName: "sparkles")
+                    .font(.system(size: 24, weight: .bold))
+                    .foregroundStyle(p.accent)
+                    .frame(width: 52, height: 52)
+                    .background(Circle().fill(p.accentSoft))
+
+                VStack(spacing: 4) {
+                    Text("Ta période offerte est terminée")
+                        .font(theme.uiFont(size: 19, weight: .bold))
+                        .foregroundStyle(p.text)
+                        .multilineTextAlignment(.center)
+
+                    Text("Merci d'avoir essayé notED ! Voici ce que tu conserves :")
+                        .font(theme.uiFont(size: 12.5))
+                        .foregroundStyle(p.muted)
+                        .multilineTextAlignment(.center)
+                }
+
+                ProTierComparisonView(theme: theme, priceLabel: priceLabel)
+
+                HStack(spacing: 10) {
+                    Button(action: onContinueFree) {
+                        Text("Continuer gratuit")
+                            .font(theme.uiFont(size: 13.5, weight: .semibold))
+                            .foregroundStyle(p.text)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 11)
+                            .background(Capsule().fill(p.barTrack))
+                    }
+                    .buttonStyle(.plain)
+
+                    Button(action: onUnlock) {
+                        Text("Débloquer · \(priceLabel)")
+                            .font(theme.uiFont(size: 13.5, weight: .bold))
+                            .foregroundStyle(p.onAccent)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 11)
+                            .background(Capsule().fill(p.accent))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(20)
+            .notEdCard(theme: theme)
+            .overlay(
+                RoundedRectangle(cornerRadius: p.cornerRadius, style: .continuous)
+                    .stroke(p.accent.opacity(0.45), lineWidth: 1.2)
+            )
+            .frame(maxWidth: 420)
+            .padding(.horizontal, 18)
+            .transition(.scale(scale: 0.92).combined(with: .opacity))
+        }
+        .transition(.opacity)
+        .zIndex(70)
     }
 }

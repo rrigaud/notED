@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -126,7 +127,7 @@ fun SettingsSheet(
                         SettingsPage.SUBJECTS -> "Matières"
                         SettingsPage.PERIODS -> "Périodes (Afficher/cacher)"
                         SettingsPage.ADVANCED -> "Réglages avancés"
-                        SettingsPage.BUG_REPORT -> "Signaler un problème"
+                        SettingsPage.BUG_REPORT -> "Bug ou idée"
                         SettingsPage.PRO -> "Pack PRO"
                     },
                     style = themeId.uiStyle(size = 19.sp, weight = FontWeight.Bold, color = p.text),
@@ -233,7 +234,7 @@ private fun RootSettingsPage(
             HorizontalDivider(color = p.cardBorder)
             SettingsLinkRow("Réglages avancés", "Compte, export et déconnexion", themeId, onOpenAdvanced)
             HorizontalDivider(color = p.cardBorder)
-            SettingsLinkRow("Signaler un problème", "Rapport technique anonymisé en 1 clic", themeId, onOpenBugReport)
+            SettingsLinkRow("Bug ou idée d'amélioration", "Envoi rapide et 100 % anonyme", themeId, onOpenBugReport)
         }
     }
 
@@ -412,6 +413,14 @@ private fun ProSettingsPage(state: MainUiState, vm: MainViewModel, themeId: NotE
                         onCheckedChange = vm::debugSetSimulatedPurchase,
                         colors = SwitchDefaults.colors(checkedTrackColor = p.accent),
                     )
+                }
+                Button(
+                    onClick = vm::debugSimulateThreeDaysLeft,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(containerColor = p.accentSoft, contentColor = p.accent),
+                ) {
+                    Text("Simuler J-3 (rappel)", style = themeId.uiStyle(size = 13.5.sp, weight = FontWeight.SemiBold, color = p.accent))
                 }
                 Button(
                     onClick = vm::debugSimulateWelcomeEnded,
@@ -865,29 +874,95 @@ private fun PeriodsSettingsPage(state: MainUiState, vm: MainViewModel) {
 private fun BugReportPage(vm: MainViewModel, themeId: NotEdThemeId) {
     val p = themeId.palette(isSystemInDarkTheme())
     val scope = rememberCoroutineScope()
+    var selectedCategory by remember { mutableStateOf("bug") } // "bug" | "idea"
     var note by remember { mutableStateOf("") }
     var showPreview by remember { mutableStateOf(false) }
     var sending by remember { mutableStateOf(false) }
-    var statusText by remember { mutableStateOf<String?>(null) }
+    var sentSuccess by remember { mutableStateOf(false) }
+    var errorText by remember { mutableStateOf<String?>(null) }
 
-    val json = remember(note) { vm.buildBugReportJson(context = "android_settings", userNote = note) }
+    val isIdea = selectedCategory == "idea"
+    val canSubmit = !sending && note.trim().isNotEmpty()
+    val json = remember(selectedCategory, note) {
+        vm.buildBugReportJson(context = "android_settings", category = selectedCategory, userNote = note)
+    }
 
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Icon(Icons.Rounded.BugReport, contentDescription = null, tint = p.accent)
-        Text("Rapport technique anonymisé", style = themeId.uiStyle(size = 15.sp, weight = FontWeight.Bold, color = p.text))
+        Icon(
+            imageVector = if (isIdea) Icons.Rounded.Lightbulb else Icons.Rounded.BugReport,
+            contentDescription = null,
+            tint = p.accent,
+        )
+        Text(
+            text = if (isIdea) "Proposer une amélioration" else "Signaler un bug",
+            style = themeId.uiStyle(size = 15.sp, weight = FontWeight.Bold, color = p.text),
+        )
     }
     Text(
-        text = "Envoie uniquement des informations techniques anonymisées : aucun nom, aucune note, aucun devoir, aucun message et aucun mot de passe.",
+        text = if (isIdea) {
+            "Partage une idée pour améliorer notED. Envoi 100 % anonyme : aucun nom, aucune note, aucun devoir, aucun message et aucun journal technique."
+        } else {
+            "Décris le souci rencontré. Envoie uniquement des informations techniques anonymisées : aucun nom, aucune note, aucun devoir, aucun message et aucun mot de passe."
+        },
         style = themeId.uiStyle(size = 12.5.sp, color = p.muted),
     )
+
+    if (!sentSuccess) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(CircleShape)
+                .background(p.barTrack)
+                .padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            listOf("bug" to "Bug", "idea" to "Idée d'amélioration").forEach { (value, label) ->
+                val active = selectedCategory == value
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(CircleShape)
+                        .background(if (active) p.accent else Color.Transparent)
+                        .clickable {
+                            selectedCategory = value
+                            errorText = null
+                        }
+                        .padding(vertical = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = label,
+                        style = themeId.uiStyle(
+                            size = 13.sp,
+                            weight = if (active) FontWeight.Bold else FontWeight.Medium,
+                            color = if (active) p.onAccent else p.text,
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
 
     OutlinedTextField(
         value = note,
         onValueChange = { note = it },
-        label = { Text("Détail (facultatif)") },
-        minLines = 2,
-        maxLines = 4,
+        label = { Text(if (isIdea) "Ton idée" else "Décris le bug") },
+        placeholder = {
+            Text(
+                if (isIdea) "Ex. : ce serait pratique de pouvoir…"
+                else "Ex. : la page Devoirs affiche une erreur…",
+            )
+        },
+        minLines = 3,
+        maxLines = 6,
         modifier = Modifier.fillMaxWidth(),
+    )
+
+    Text(
+        text = "Formulaire anonyme : nous ne pourrons pas te répondre individuellement. Merci de ne saisir aucune donnée personnelle.",
+        style = themeId.uiStyle(size = 11.sp, color = p.muted),
     )
 
     Text(
@@ -908,30 +983,60 @@ private fun BugReportPage(vm: MainViewModel, themeId: NotEdThemeId) {
         }
     }
 
-    statusText?.let { msg ->
-        Text(msg, style = themeId.uiStyle(size = 13.sp, weight = FontWeight.SemiBold, color = p.accent))
-    }
+    if (sentSuccess) {
+        val green = Color(0xFF16A34A)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(green.copy(alpha = 0.12f))
+                .padding(12.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = if (isIdea) "Merci ! Ton idée a bien été envoyée." else "Merci ! Ton signalement anonymisé a bien été envoyé.",
+                style = themeId.uiStyle(size = 13.5.sp, weight = FontWeight.SemiBold, color = green),
+            )
+        }
+    } else {
+        errorText?.let { msg ->
+            Text(msg, style = themeId.uiStyle(size = 13.sp, weight = FontWeight.SemiBold, color = Color(0xFFF97316)))
+        }
 
-    Button(
-        onClick = {
-            if (sending) return@Button
-            sending = true
-            statusText = null
-            scope.launch {
-                val res = vm.sendBugReport("android_settings", json)
-                sending = false
-                statusText = if (res.isSuccess) "Merci ! Le rapport anonymisé a bien été envoyé." else "L'envoi a échoué. Réessaie dans un instant."
+        Button(
+            onClick = {
+                if (!canSubmit) return@Button
+                sending = true
+                errorText = null
+                val resolvedContext = "android_settings_$selectedCategory"
+                scope.launch {
+                    val res = vm.sendBugReport(resolvedContext, json)
+                    sending = false
+                    if (res.isSuccess) {
+                        sentSuccess = true
+                    } else {
+                        errorText = "L'envoi a échoué. Réessaie dans un instant."
+                    }
+                }
+            },
+            enabled = canSubmit,
+            modifier = Modifier.fillMaxWidth(),
+            shape = CircleShape,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = p.accent,
+                contentColor = p.onAccent,
+                disabledContainerColor = p.accent.copy(alpha = 0.4f),
+                disabledContentColor = p.onAccent.copy(alpha = 0.8f),
+            ),
+        ) {
+            if (sending) {
+                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = p.onAccent)
+            } else {
+                Text(
+                    text = if (isIdea) "Envoyer l'idée" else "Envoyer le signalement",
+                    style = themeId.uiStyle(size = 14.5.sp, weight = FontWeight.Bold, color = p.onAccent),
+                )
             }
-        },
-        enabled = !sending,
-        modifier = Modifier.fillMaxWidth(),
-        shape = CircleShape,
-        colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.onAccent),
-    ) {
-        if (sending) {
-            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = p.onAccent)
-        } else {
-            Text("Envoyer le rapport", style = themeId.uiStyle(size = 14.5.sp, weight = FontWeight.Bold, color = p.onAccent))
         }
     }
 }

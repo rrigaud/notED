@@ -113,6 +113,9 @@ final class AppState: ObservableObject {
     }
     @Published var isSettingsPresented = false
     @Published var openSettingsOnProPage = false
+    @Published var isWelcomeBonusPresented = false
+    @Published var isWelcomeExpiredPresented = false
+    @Published var welcomeReminderDaysRemaining: Int? = nil
     @Published private(set) var proAccessRevision: Int = 0
     @Published var isLoading = false
     @Published var errorMessage: String?
@@ -2333,17 +2336,96 @@ final class AppState: ObservableObject {
         isSettingsPresented = true
     }
 
+    func checkAndPresentWelcomeOverlayIfNeeded(storeKit: StoreKitManager) {
+        guard isAuthenticated, !isDemoMode, activeChallenge == nil else { return }
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        if welcomeBonusManager.shouldShowWelcomeOverlay(
+            nowEpochMillis: nowMs,
+            isPurchasedPro: storeKit.isPurchasedPro,
+            isDemoMode: isDemoMode
+        ) {
+            welcomeReminderDaysRemaining = nil
+            isWelcomeExpiredPresented = false
+            isWelcomeBonusPresented = true
+        } else if welcomeBonusManager.shouldShowExpiredOverlay(
+            nowEpochMillis: nowMs,
+            isPurchasedPro: storeKit.isPurchasedPro,
+            isDemoMode: isDemoMode
+        ) {
+            welcomeReminderDaysRemaining = nil
+            isWelcomeBonusPresented = false
+            isWelcomeExpiredPresented = true
+        } else if let remaining = welcomeBonusManager.pendingReminderDaysRemaining(
+            nowEpochMillis: nowMs,
+            isPurchasedPro: storeKit.isPurchasedPro,
+            isDemoMode: isDemoMode
+        )?.intValue {
+            welcomeReminderDaysRemaining = remaining
+        }
+    }
+
+    func dismissWelcomeBonusOverlay() {
+        welcomeBonusManager.markWelcomeOverlayShown()
+        isWelcomeBonusPresented = false
+    }
+
+    func dismissWelcomeExpiredOverlay() {
+        welcomeBonusManager.markExpiredOverlayShown()
+        isWelcomeExpiredPresented = false
+    }
+
+    func openPackProFromExpired() {
+        dismissWelcomeExpiredOverlay()
+        openPackProSettings()
+    }
+
+    func dismissWelcomeReminder() {
+        if let days = welcomeReminderDaysRemaining {
+            welcomeBonusManager.markReminderShown(daysRemaining: Int32(days))
+        }
+        welcomeReminderDaysRemaining = nil
+    }
+
+    func openPackProFromReminder() {
+        dismissWelcomeReminder()
+        openPackProSettings()
+    }
+
     #if DEBUG
     func debugSimulateWelcomeEnded() {
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
         welcomeBonusManager.debugSimulateExpired(nowEpochMillis: nowMs)
+        welcomeReminderDaysRemaining = nil
+        isWelcomeBonusPresented = false
         proAccessRevision += 1
+        isSettingsPresented = false
+        if isAuthenticated && !isDemoMode {
+            isWelcomeExpiredPresented = true
+        }
+    }
+
+    func debugSimulateThreeDaysLeft() {
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        welcomeBonusManager.debugSimulateDaysRemaining(daysRemaining: 3, nowEpochMillis: nowMs)
+        proAccessRevision += 1
+        isSettingsPresented = false
+        if isAuthenticated && !isDemoMode {
+            isWelcomeBonusPresented = false
+            isWelcomeExpiredPresented = false
+            welcomeReminderDaysRemaining = 3
+        }
     }
 
     func debugResetWelcomeToDayZero() {
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
         welcomeBonusManager.debugResetToDayZero(nowEpochMillis: nowMs)
+        welcomeReminderDaysRemaining = nil
+        isWelcomeExpiredPresented = false
         proAccessRevision += 1
+        isSettingsPresented = false
+        if isAuthenticated && !isDemoMode {
+            isWelcomeBonusPresented = true
+        }
     }
     #endif
 

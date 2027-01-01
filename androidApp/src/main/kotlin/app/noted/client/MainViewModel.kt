@@ -96,6 +96,9 @@ data class MainUiState(
     val activeTab: AppTab = AppTab.HOME,
     val isSettingsOpen: Boolean = false,
     val openSettingsOnPro: Boolean = false,
+    val showWelcomeOverlay: Boolean = false,
+    val showWelcomeExpiredOverlay: Boolean = false,
+    val welcomeReminderDaysRemaining: Int? = null,
     val isPurchasedPro: Boolean = false,
     val proAccess: ProAccessSnapshot = ProAccessSnapshot(ProAccessState.WELCOME_ACTIVE, 30, null),
     val isAuthenticated: Boolean = false,
@@ -252,6 +255,33 @@ class MainViewModel : ViewModel() {
         _uiState.update { it.copy(openSettingsOnPro = false) }
     }
 
+    fun dismissWelcomeOverlay() {
+        welcomeBonusManager.markWelcomeOverlayShown()
+        _uiState.update { it.copy(showWelcomeOverlay = false) }
+    }
+
+    fun dismissWelcomeExpiredOverlay() {
+        welcomeBonusManager.markExpiredOverlayShown()
+        _uiState.update { it.copy(showWelcomeExpiredOverlay = false) }
+    }
+
+    fun openPackProFromExpired() {
+        dismissWelcomeExpiredOverlay()
+        openPackProSettings()
+    }
+
+    fun dismissWelcomeReminder() {
+        _uiState.value.welcomeReminderDaysRemaining?.let { days ->
+            welcomeBonusManager.markReminderShown(days)
+        }
+        _uiState.update { it.copy(welcomeReminderDaysRemaining = null) }
+    }
+
+    fun openPackProFromReminder() {
+        dismissWelcomeReminder()
+        openPackProSettings()
+    }
+
     private fun refreshProAccess(isDemo: Boolean = _uiState.value.isDemoMode, isPurchased: Boolean = _uiState.value.isPurchasedPro) {
         val snap = welcomeBonusManager.evaluate(System.currentTimeMillis(), isPurchasedPro = isPurchased, isDemoMode = isDemo)
         _uiState.update { state ->
@@ -269,12 +299,42 @@ class MainViewModel : ViewModel() {
         if (!BuildConfig.DEBUG) return
         welcomeBonusManager.debugSimulateExpired(System.currentTimeMillis())
         refreshProAccess()
+        _uiState.update { state ->
+            state.copy(
+                isSettingsOpen = false,
+                showWelcomeOverlay = false,
+                welcomeReminderDaysRemaining = null,
+                showWelcomeExpiredOverlay = state.isAuthenticated && !state.isDemoMode,
+            )
+        }
+    }
+
+    fun debugSimulateThreeDaysLeft() {
+        if (!BuildConfig.DEBUG) return
+        welcomeBonusManager.debugSimulateDaysRemaining(3L, System.currentTimeMillis())
+        refreshProAccess()
+        _uiState.update { state ->
+            state.copy(
+                isSettingsOpen = false,
+                showWelcomeOverlay = false,
+                showWelcomeExpiredOverlay = false,
+                welcomeReminderDaysRemaining = if (state.isAuthenticated && !state.isDemoMode) 3 else null,
+            )
+        }
     }
 
     fun debugResetWelcomeToDayZero() {
         if (!BuildConfig.DEBUG) return
         welcomeBonusManager.debugResetToDayZero(System.currentTimeMillis())
         refreshProAccess(isPurchased = false)
+        _uiState.update { state ->
+            state.copy(
+                isSettingsOpen = false,
+                welcomeReminderDaysRemaining = null,
+                showWelcomeExpiredOverlay = false,
+                showWelcomeOverlay = state.isAuthenticated && !state.isDemoMode,
+            )
+        }
     }
 
     fun debugSetSimulatedPurchase(purchased: Boolean) {
@@ -718,6 +778,31 @@ class MainViewModel : ViewModel() {
         }
         if (cached != null) applyNotes(cached.payload)
         refreshProAccess(isDemo = false)
+        val nowMs = System.currentTimeMillis()
+        if (welcomeBonusManager.shouldShowWelcomeOverlay(
+                nowEpochMillis = nowMs,
+                isPurchasedPro = _uiState.value.isPurchasedPro,
+                isDemoMode = false,
+            )
+        ) {
+            _uiState.update { it.copy(showWelcomeOverlay = true, showWelcomeExpiredOverlay = false, welcomeReminderDaysRemaining = null) }
+        } else if (welcomeBonusManager.shouldShowExpiredOverlay(
+                nowEpochMillis = nowMs,
+                isPurchasedPro = _uiState.value.isPurchasedPro,
+                isDemoMode = false,
+            )
+        ) {
+            _uiState.update { it.copy(showWelcomeExpiredOverlay = true, welcomeReminderDaysRemaining = null) }
+        } else {
+            val reminderDays = welcomeBonusManager.pendingReminderDaysRemaining(
+                nowEpochMillis = nowMs,
+                isPurchasedPro = _uiState.value.isPurchasedPro,
+                isDemoMode = false,
+            )
+            if (reminderDays != null) {
+                _uiState.update { it.copy(welcomeReminderDaysRemaining = reminderDays) }
+            }
+        }
         refreshAll()
     }
 
@@ -779,6 +864,14 @@ class MainViewModel : ViewModel() {
                     )
                 }
                 refreshProAccess(isDemo = false)
+                if (welcomeBonusManager.shouldShowWelcomeOverlay(
+                        nowEpochMillis = System.currentTimeMillis(),
+                        isPurchasedPro = _uiState.value.isPurchasedPro,
+                        isDemoMode = false,
+                    )
+                ) {
+                    _uiState.update { it.copy(showWelcomeOverlay = true) }
+                }
                 refreshAll()
             }
             is LoginResult.RequiresDoubleAuth -> {
@@ -1415,9 +1508,14 @@ class MainViewModel : ViewModel() {
 
     // --- Rapport d'incident anonymisé (Google Form identique à iOS) ---
 
-    fun buildBugReportJson(context: String, userNote: String = "", errorMessage: String? = null): String {
+    fun buildBugReportJson(
+        context: String,
+        category: String = "bug",
+        userNote: String = "",
+        errorMessage: String? = null,
+    ): String {
         val state = _uiState.value
-        val events = DiagnosticLogBuffer.snapshot()
+        val resolvedContext = "${context}_$category"
         return JSONObject().apply {
             put("app", "notED")
             put("platform", "Android")
@@ -1425,11 +1523,14 @@ class MainViewModel : ViewModel() {
             put("osVersion", "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
             put("device", "${Build.MANUFACTURER} ${Build.MODEL}")
             put("accountType", if (state.isDemoMode) "demo" else "eleve")
-            put("context", context)
+            put("category", category)
+            put("context", resolvedContext)
             put("timestamp", Instant.now().toString())
-            put("recentEvents", JSONArray(events))
-            userNote.trim().takeIf { it.isNotEmpty() }?.let { put("userNote", it.take(400)) }
-            errorMessage?.takeIf { it.isNotEmpty() }?.let { put("errorMessage", it.take(300)) }
+            if (category == "bug") {
+                put("recentEvents", JSONArray(DiagnosticLogBuffer.snapshot()))
+                errorMessage?.takeIf { it.isNotEmpty() }?.let { put("errorMessage", it.take(300)) }
+            }
+            userNote.trim().takeIf { it.isNotEmpty() }?.let { put("userNote", it.take(1000)) }
         }.toString(2)
     }
 

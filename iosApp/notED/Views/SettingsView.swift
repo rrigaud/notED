@@ -173,13 +173,13 @@ struct SettingsView: View {
             Divider().overlay(p.cardBorder).padding(.leading, 54)
 
             NavigationLink {
-                BugReportSheetView(context: "settings", isEmbedded: true)
+                BugReportSheetView(context: "ios_settings", isEmbedded: true)
                     .environmentObject(appState)
             } label: {
                 settingsNavRow(
-                    icon: "exclamationmark.bubble.fill",
-                    title: "Signaler un problème",
-                    subtitle: "Envoi rapide en 1 clic, 100 % anonymisé",
+                    icon: "bubble.left.and.exclamationmark.bubble.right.fill",
+                    title: "Bug ou idée d'amélioration",
+                    subtitle: "Envoi rapide et 100 % anonyme",
                     theme: theme
                 ) { EmptyView() }
             }
@@ -483,6 +483,18 @@ private struct SettingsProSubpage: View {
                         .font(theme.uiFont(size: 13.5, weight: .medium))
                         .foregroundStyle(p.text)
                         .tint(p.accent)
+
+                    Button {
+                        appState.debugSimulateThreeDaysLeft()
+                    } label: {
+                        Text("Simuler J-3 (rappel)")
+                            .font(theme.uiFont(size: 13.5, weight: .semibold))
+                            .foregroundStyle(p.accent)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
+                            .background(Capsule().fill(p.accentSoft))
+                    }
+                    .buttonStyle(.plain)
 
                     Button {
                         appState.debugSimulateWelcomeEnded()

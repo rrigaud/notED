@@ -88,7 +88,6 @@ struct EdtView: View {
     }
 
     var body: some View {
-        let p = theme.palette
         let week = activeWeek
         let weekSlots = appState.timetableByWeek[week.mondayIso] ?? []
         let hasSaturday = EdtDateHelper.hasSaturdaySlots(weekSlots)

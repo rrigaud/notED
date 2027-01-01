@@ -16,9 +16,28 @@ enum BugReportConfig {
     }
 }
 
+enum BugReportCategory: String, CaseIterable, Identifiable {
+    case bug = "bug"
+    case idea = "idea"
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .bug: return "Bug"
+        case .idea: return "Idée d'amélioration"
+        }
+    }
+}
+
 enum BugReportBuilder {
+    static func effectiveContext(baseContext: String, category: BugReportCategory) -> String {
+        "\(baseContext)_\(category.rawValue)"
+    }
+
     static func buildJson(
         context: String,
+        category: BugReportCategory = .bug,
         accountTypeLabel: String,
         userNote: String = "",
         errorMessage: String? = nil
@@ -32,6 +51,7 @@ enum BugReportBuilder {
         let isoFormatter = ISO8601DateFormatter()
         isoFormatter.formatOptions = [.withInternetDateTime]
 
+        let resolvedContext = effectiveContext(baseContext: context, category: category)
         var payload: [String: Any] = [
             "app": "notED",
             "platform": "iOS",
@@ -39,15 +59,18 @@ enum BugReportBuilder {
             "osVersion": osVersion,
             "device": deviceKind,
             "accountType": accountTypeLabel,
-            "context": context,
-            "timestamp": isoFormatter.string(from: Date()),
-            "recentEvents": DiagnosticLogBuffer.shared.snapshot()
+            "category": category.rawValue,
+            "context": resolvedContext,
+            "timestamp": isoFormatter.string(from: Date())
         ]
-        if !trimmedNote.isEmpty {
-            payload["userNote"] = String(trimmedNote.prefix(400))
+        if category == .bug {
+            payload["recentEvents"] = DiagnosticLogBuffer.shared.snapshot()
+            if let errorMessage, !errorMessage.isEmpty {
+                payload["errorMessage"] = String(errorMessage.prefix(300))
+            }
         }
-        if let errorMessage, !errorMessage.isEmpty {
-            payload["errorMessage"] = String(errorMessage.prefix(300))
+        if !trimmedNote.isEmpty {
+            payload["userNote"] = String(trimmedNote.prefix(1000))
         }
 
         guard let data = try? JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys]),
@@ -120,18 +143,35 @@ struct BugReportSheetView: View {
     var errorMessage: String? = nil
     var isEmbedded: Bool = false
 
+    @State private var category: BugReportCategory = .bug
     @State private var userNote = ""
     @State private var showPreview = false
     @State private var submitState: BugReportSubmitState = .idle
+
+    private var showsCategoryPicker: Bool {
+        errorMessage == nil
+    }
+
+    private var resolvedContext: String {
+        BugReportBuilder.effectiveContext(baseContext: context, category: category)
+    }
 
     private var accountTypeLabel: String {
         if appState.isDemoMode { return "demo" }
         return appState.isFamilyAccount ? "parent" : "eleve"
     }
 
+    private var canSubmit: Bool {
+        if submitState == .sending { return false }
+        let hasNote = !userNote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if category == .idea { return hasNote }
+        return hasNote || (errorMessage?.isEmpty == false)
+    }
+
     private var reportJson: String {
         BugReportBuilder.buildJson(
             context: context,
+            category: category,
             accountTypeLabel: accountTypeLabel,
             userNote: userNote,
             errorMessage: errorMessage
@@ -140,13 +180,14 @@ struct BugReportSheetView: View {
 
     var body: some View {
         let theme = appState.activeTheme
+        let pageTitle = showsCategoryPicker ? "Bug ou idée" : "Signaler un problème"
 
         if isEmbedded {
             formScrollContent(theme: theme)
                 .background {
                     ThemeBackgroundView(theme: theme)
                 }
-                .navigationTitle("Signaler un problème")
+                .navigationTitle(pageTitle)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar(.visible, for: .navigationBar)
         } else {
@@ -170,33 +211,65 @@ struct BugReportSheetView: View {
     private func formScrollContent(theme: NotEdThemeID) -> some View {
         let p = theme.palette
         let green = Color(red: 0.086, green: 0.639, blue: 0.290)
+        let isIdea = category == .idea
 
         return ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     VStack(alignment: .leading, spacing: 6) {
-                        Label("Signaler un problème", systemImage: "exclamationmark.bubble.fill")
-                            .font(theme.uiFont(size: 16, weight: .bold))
-                            .foregroundStyle(p.text)
+                        Label(
+                            isIdea ? "Proposer une amélioration" : "Signaler un bug",
+                            systemImage: isIdea ? "lightbulb.fill" : "exclamationmark.bubble.fill"
+                        )
+                        .font(theme.uiFont(size: 16, weight: .bold))
+                        .foregroundStyle(p.text)
 
-                        Text("Envoie uniquement des informations techniques anonymisées : aucun nom, aucune note, aucun devoir, aucun message et aucun mot de passe.")
-                            .font(theme.uiFont(size: 13))
-                            .foregroundStyle(p.muted)
-                            .fixedSize(horizontal: false, vertical: true)
+                        Text(
+                            isIdea
+                                ? "Partage une idée pour améliorer notED. Envoi 100 % anonyme : aucun nom, aucune note, aucun devoir, aucun message et aucun journal technique."
+                                : "Décris le souci rencontré. Envoie uniquement des informations techniques anonymisées : aucun nom, aucune note, aucun devoir, aucun message et aucun mot de passe."
+                        )
+                        .font(theme.uiFont(size: 13))
+                        .foregroundStyle(p.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    if showsCategoryPicker && submitState != .sent {
+                        Picker("Type", selection: $category) {
+                            ForEach(BugReportCategory.allCases) { item in
+                                Text(item.label).tag(item)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .onChange(of: category) { _, _ in
+                            if case .failed = submitState {
+                                submitState = .idle
+                            }
+                        }
                     }
 
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("Détail (facultatif)")
-                            .font(theme.uiFont(size: 12, weight: .semibold))
-                            .foregroundStyle(p.muted)
+                        Text(
+                            isIdea
+                                ? "Ton idée"
+                                : (errorMessage == nil ? "Décris le bug" : "Détail (facultatif)")
+                        )
+                        .font(theme.uiFont(size: 12, weight: .semibold))
+                        .foregroundStyle(p.muted)
 
-                        TextField("Ex. : la page Devoirs affiche une erreur…", text: $userNote, axis: .vertical)
-                            .lineLimit(2...4)
-                            .font(theme.uiFont(size: 13.5))
-                            .padding(11)
-                            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(p.cardFill))
-                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(p.cardBorder, lineWidth: 1))
+                        TextField(
+                            isIdea
+                                ? "Ex. : ce serait pratique de pouvoir…"
+                                : "Ex. : la page Devoirs affiche une erreur…",
+                            text: $userNote,
+                            axis: .vertical
+                        )
+                        .lineLimit(3...6)
+                        .font(theme.uiFont(size: 13.5))
+                        .padding(11)
+                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(p.cardFill))
+                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(p.cardBorder, lineWidth: 1))
 
-                        Text("Merci de ne saisir aucune donnée personnelle.")
+                        Text("Formulaire anonyme : nous ne pourrons pas te répondre individuellement. Merci de ne saisir aucune donnée personnelle.")
                             .font(theme.uiFont(size: 11))
                             .foregroundStyle(p.muted)
                     }
@@ -237,7 +310,7 @@ struct BugReportSheetView: View {
                         HStack(spacing: 8) {
                             Image(systemName: "checkmark.circle.fill")
                                 .foregroundStyle(green)
-                            Text("Merci ! Le rapport anonymisé a bien été envoyé.")
+                            Text(isIdea ? "Merci ! Ton idée a bien été envoyée." : "Merci ! Ton signalement anonymisé a bien été envoyé.")
                                 .font(theme.uiFont(size: 13.5, weight: .semibold))
                                 .foregroundStyle(green)
                         }
@@ -257,10 +330,12 @@ struct BugReportSheetView: View {
 
                     if submitState != .sent {
                         Button {
-                            guard submitState != .sending else { return }
+                            guard canSubmit else { return }
                             submitState = .sending
+                            let ctx = resolvedContext
+                            let json = reportJson
                             Task {
-                                let result = await BugReportSender.send(context: context, jsonReport: reportJson)
+                                let result = await BugReportSender.send(context: ctx, jsonReport: json)
                                 await MainActor.run {
                                     submitState = result
                                 }
@@ -273,16 +348,20 @@ struct BugReportSheetView: View {
                                     Image(systemName: "paperplane.fill")
                                         .font(.system(size: 13, weight: .semibold))
                                 }
-                                Text(submitState == .sending ? "Envoi…" : "Envoyer le rapport")
-                                    .font(theme.uiFont(size: 14, weight: .bold))
+                                Text(
+                                    submitState == .sending
+                                        ? "Envoi…"
+                                        : (isIdea ? "Envoyer l'idée" : "Envoyer le signalement")
+                                )
+                                .font(theme.uiFont(size: 14, weight: .bold))
                             }
                             .foregroundStyle(p.onAccent)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 12)
-                            .background(Capsule().fill(p.accent))
+                            .background(Capsule().fill(canSubmit ? p.accent : p.accent.opacity(0.4)))
                         }
                         .buttonStyle(.plain)
-                        .disabled(submitState == .sending)
+                        .disabled(!canSubmit)
                     } else {
                         Button {
                             dismiss()

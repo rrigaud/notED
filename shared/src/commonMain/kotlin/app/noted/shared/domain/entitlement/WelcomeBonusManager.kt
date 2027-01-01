@@ -96,18 +96,95 @@ class WelcomeBonusManager(
     /** À appeler **uniquement** derrière `#if DEBUG` (iOS) / `if (BuildConfig.DEBUG)` (Android). */
     fun debugSimulateExpired(nowEpochMillis: Long) {
         settings.putLong(KEY_FIRST_REAL_LOGIN, nowEpochMillis - 31L * MILLIS_PER_DAY)
+        settings.putBoolean(KEY_HAS_SHOWN_WELCOME, true)
+        settings.remove(KEY_HAS_SHOWN_EXPIRED)
     }
 
     /** À appeler **uniquement** derrière `#if DEBUG` (iOS) / `if (BuildConfig.DEBUG)` (Android). */
     fun debugResetToDayZero(nowEpochMillis: Long) {
         settings.remove(KEY_FIRST_REAL_LOGIN)
+        settings.remove(KEY_HAS_SHOWN_WELCOME)
+        settings.remove(KEY_LAST_REMINDER_MILESTONE)
+        settings.remove(KEY_HAS_SHOWN_EXPIRED)
         settings.putLong(KEY_FIRST_REAL_LOGIN, nowEpochMillis)
+    }
+
+    /** À appeler **uniquement** derrière `#if DEBUG` (iOS) / `if (BuildConfig.DEBUG)` (Android). */
+    fun debugSimulateDaysRemaining(daysRemaining: Long, nowEpochMillis: Long) {
+        val safeDays = daysRemaining.coerceIn(1L, WELCOME_DURATION_DAYS)
+        val elapsedDays = WELCOME_DURATION_DAYS - safeDays
+        settings.putLong(KEY_FIRST_REAL_LOGIN, nowEpochMillis - elapsedDays * MILLIS_PER_DAY)
+        settings.putBoolean(KEY_HAS_SHOWN_WELCOME, true)
+        settings.remove(KEY_LAST_REMINDER_MILESTONE)
+        settings.remove(KEY_HAS_SHOWN_EXPIRED)
+    }
+
+    fun hasShownExpiredOverlay(): Boolean =
+        settings.getBoolean(KEY_HAS_SHOWN_EXPIRED, false)
+
+    fun markExpiredOverlayShown() {
+        settings.putBoolean(KEY_HAS_SHOWN_EXPIRED, true)
+    }
+
+    fun shouldShowExpiredOverlay(
+        nowEpochMillis: Long,
+        isPurchasedPro: Boolean,
+        isDemoMode: Boolean,
+    ): Boolean = !isPurchasedPro &&
+        !isDemoMode &&
+        !hasShownExpiredOverlay() &&
+        firstRealLoginEpochMillis() != null &&
+        daysRemaining(nowEpochMillis) == 0
+
+    fun hasShownWelcomeOverlay(): Boolean =
+        settings.getBoolean(KEY_HAS_SHOWN_WELCOME, false)
+
+    fun markWelcomeOverlayShown() {
+        settings.putBoolean(KEY_HAS_SHOWN_WELCOME, true)
+    }
+
+    fun shouldShowWelcomeOverlay(
+        nowEpochMillis: Long,
+        isPurchasedPro: Boolean,
+        isDemoMode: Boolean,
+    ): Boolean = !isPurchasedPro &&
+        !isDemoMode &&
+        !hasShownWelcomeOverlay() &&
+        daysRemaining(nowEpochMillis) > 0
+
+    /**
+     * Retourne le nombre de jours restants si un rappel de palier (**J-7**, **J-3**, **J-1**)
+     * doit être affiché à l'ouverture, sinon `null`.
+     * Ne s'affiche jamais avant la carte de bienvenue, ni en mode Démo, ni si déjà PRO.
+     */
+    fun pendingReminderDaysRemaining(
+        nowEpochMillis: Long,
+        isPurchasedPro: Boolean,
+        isDemoMode: Boolean,
+    ): Int? {
+        if (isPurchasedPro || isDemoMode || !hasShownWelcomeOverlay()) return null
+        val remaining = daysRemaining(nowEpochMillis)
+        val activeMilestone = REMINDER_MILESTONES.firstOrNull { remaining in 1..it } ?: return null
+        val lastShown = settings.getInt(KEY_LAST_REMINDER_MILESTONE, Int.MAX_VALUE)
+        return if (activeMilestone < lastShown) remaining else null
+    }
+
+    fun markReminderShown(daysRemaining: Int) {
+        val activeMilestone = REMINDER_MILESTONES.firstOrNull { daysRemaining in 1..it } ?: return
+        val lastShown = settings.getInt(KEY_LAST_REMINDER_MILESTONE, Int.MAX_VALUE)
+        if (activeMilestone < lastShown) {
+            settings.putInt(KEY_LAST_REMINDER_MILESTONE, activeMilestone)
+        }
     }
 
     companion object {
         const val WELCOME_DURATION_DAYS = 30L
         const val MILLIS_PER_DAY = 86_400_000L
         const val DEFAULT_PRICE_LABEL = "3,99 €"
+        private val REMINDER_MILESTONES = listOf(1, 3, 7)
         private const val KEY_FIRST_REAL_LOGIN = "noted.pro.firstRealLoginEpochMillis"
+        private const val KEY_HAS_SHOWN_WELCOME = "noted.pro.hasShownWelcomeOverlay"
+        private const val KEY_LAST_REMINDER_MILESTONE = "noted.pro.lastReminderMilestone"
+        private const val KEY_HAS_SHOWN_EXPIRED = "noted.pro.hasShownExpiredOverlay"
     }
 }

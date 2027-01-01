@@ -41,6 +41,16 @@ import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
@@ -218,10 +228,19 @@ private fun AuthenticatedRootShell(state: MainUiState, vm: MainViewModel) {
     // - Détail Notes ouvert (téléphone) : géré en priorité par NotesScreenContent (retour à la liste Notes).
     // - Onglets secondaires (Devoirs, EDT, Messages, Notes) : retour à l'Accueil.
     // - Tableau de bord Accueil : fermeture / mise en arrière-plan native de l'app.
-    BackHandler(enabled = zoomedGrade != null) {
+    BackHandler(enabled = state.showWelcomeOverlay) {
+        vm.dismissWelcomeOverlay()
+    }
+    BackHandler(enabled = state.showWelcomeExpiredOverlay && !state.showWelcomeOverlay) {
+        vm.dismissWelcomeExpiredOverlay()
+    }
+    BackHandler(enabled = state.welcomeReminderDaysRemaining != null && !state.showWelcomeOverlay && !state.showWelcomeExpiredOverlay) {
+        vm.dismissWelcomeReminder()
+    }
+    BackHandler(enabled = zoomedGrade != null && !state.showWelcomeOverlay && !state.showWelcomeExpiredOverlay && state.welcomeReminderDaysRemaining == null) {
         zoomedGrade = null
     }
-    BackHandler(enabled = state.activeTab != AppTab.HOME && !isInPhoneNotesDetail && zoomedGrade == null) {
+    BackHandler(enabled = state.activeTab != AppTab.HOME && !isInPhoneNotesDetail && zoomedGrade == null && !state.showWelcomeOverlay && !state.showWelcomeExpiredOverlay && state.welcomeReminderDaysRemaining == null) {
         vm.selectTab(AppTab.HOME)
     }
 
@@ -547,6 +566,278 @@ private fun AuthenticatedRootShell(state: MainUiState, vm: MainViewModel) {
             }
         }
 
+        // Carte de bienvenue affichée une seule fois à la première vraie connexion (sur fond flouté)
+        AnimatedVisibility(
+            visible = state.showWelcomeOverlay,
+            enter = fadeIn(animationSpec = tween(180)),
+            exit = fadeOut(animationSpec = tween(140)),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .hazeEffect(state = hazeState, style = zoomBlurStyle)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = vm::dismissWelcomeOverlay,
+                    )
+                    .padding(horizontal = 20.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 420.dp)
+                        .animateEnterExit(
+                            enter = scaleIn(
+                                initialScale = 0.90f,
+                                animationSpec = tween(210, easing = FastOutSlowInEasing),
+                            ) + fadeIn(animationSpec = tween(170)),
+                            exit = scaleOut(
+                                targetScale = 0.92f,
+                                animationSpec = tween(140, easing = FastOutSlowInEasing),
+                            ) + fadeOut(animationSpec = tween(130)),
+                        )
+                        .shadow(elevation = 24.dp, shape = RoundedCornerShape(p.cornerRadius), clip = false)
+                        .clip(RoundedCornerShape(p.cornerRadius))
+                        .background(p.solidCardFill)
+                        .border(BorderStroke(1.2.dp, p.accent.copy(alpha = 0.45f)), RoundedCornerShape(p.cornerRadius))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {},
+                        )
+                        .padding(22.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(60.dp)
+                            .clip(CircleShape)
+                            .background(p.accentSoft),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Rounded.Star, contentDescription = null, tint = p.accent, modifier = Modifier.size(30.dp))
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = "Bienvenue sur notED !",
+                            style = themeId.uiStyle(size = 21.sp, weight = FontWeight.Bold, color = p.text),
+                            textAlign = TextAlign.Center,
+                        )
+                        Text(
+                            text = "Pendant 30 jours, le Pack PRO t'est offert",
+                            style = themeId.uiStyle(size = 14.5.sp, weight = FontWeight.SemiBold, color = p.accent),
+                            textAlign = TextAlign.Center,
+                        )
+                        Text(
+                            text = "Sans carte bancaire · sans abonnement",
+                            style = themeId.uiStyle(size = 12.sp, color = p.muted),
+                        )
+                    }
+                    ProTierComparisonList(themeId = themeId)
+                    Button(
+                        onClick = vm::dismissWelcomeOverlay,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.onAccent),
+                    ) {
+                        Text(
+                            text = "C'est parti !",
+                            style = themeId.uiStyle(size = 15.sp, weight = FontWeight.Bold, color = p.onAccent),
+                            modifier = Modifier.padding(vertical = 4.dp),
+                        )
+                    }
+                }
+            }
+        }
+
+        // Carte unique affichée lorsque la période offerte de 30 jours vient de se terminer
+        AnimatedVisibility(
+            visible = !state.showWelcomeOverlay && state.showWelcomeExpiredOverlay,
+            enter = fadeIn(animationSpec = tween(180)),
+            exit = fadeOut(animationSpec = tween(140)),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            val price = app.noted.shared.domain.entitlement.WelcomeBonusManager.DEFAULT_PRICE_LABEL
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .hazeEffect(state = hazeState, style = zoomBlurStyle)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = vm::dismissWelcomeExpiredOverlay,
+                    )
+                    .padding(horizontal = 18.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 420.dp)
+                        .animateEnterExit(
+                            enter = scaleIn(
+                                initialScale = 0.92f,
+                                animationSpec = tween(200, easing = FastOutSlowInEasing),
+                            ) + fadeIn(animationSpec = tween(160)),
+                            exit = scaleOut(
+                                targetScale = 0.94f,
+                                animationSpec = tween(130, easing = FastOutSlowInEasing),
+                            ) + fadeOut(animationSpec = tween(120)),
+                        )
+                        .shadow(elevation = 22.dp, shape = RoundedCornerShape(p.cornerRadius), clip = false)
+                        .clip(RoundedCornerShape(p.cornerRadius))
+                        .background(p.solidCardFill)
+                        .border(BorderStroke(1.2.dp, p.accent.copy(alpha = 0.45f)), RoundedCornerShape(p.cornerRadius))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {},
+                        )
+                        .padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(52.dp)
+                            .clip(CircleShape)
+                            .background(p.accentSoft),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Rounded.Star, contentDescription = null, tint = p.accent, modifier = Modifier.size(26.dp))
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = "Ta période offerte est terminée",
+                            style = themeId.uiStyle(size = 18.5.sp, weight = FontWeight.Bold, color = p.text),
+                            textAlign = TextAlign.Center,
+                        )
+                        Text(
+                            text = "Voici ce que tu conserves et ce qui fait partie du Pack PRO :",
+                            style = themeId.uiStyle(size = 12.sp, color = p.muted),
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                    ProTierComparisonList(themeId = themeId)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button(
+                            onClick = vm::dismissWelcomeExpiredOverlay,
+                            modifier = Modifier.weight(1f),
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(containerColor = p.barTrack, contentColor = p.text),
+                        ) {
+                            Text("Continuer gratuit", style = themeId.uiStyle(size = 12.5.sp, weight = FontWeight.SemiBold, color = p.text), maxLines = 1)
+                        }
+                        Button(
+                            onClick = vm::openPackProFromExpired,
+                            modifier = Modifier.weight(1f),
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.onAccent),
+                        ) {
+                            Text("Débloquer · $price", style = themeId.uiStyle(size = 12.5.sp, weight = FontWeight.Bold, color = p.onAccent), maxLines = 1)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Rappel compact aux paliers J-7, J-3 et J-1 avant la fin du bonus de bienvenue
+        val reminderDays = state.welcomeReminderDaysRemaining
+        AnimatedVisibility(
+            visible = !state.showWelcomeOverlay && !state.showWelcomeExpiredOverlay && reminderDays != null,
+            enter = fadeIn(animationSpec = tween(180)),
+            exit = fadeOut(animationSpec = tween(140)),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            val days = reminderDays ?: 3
+            val title = if (days <= 1) "Dernier jour de Pack PRO offert" else "Plus que $days jours de Pack PRO offert"
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .hazeEffect(state = hazeState, style = zoomBlurStyle)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = vm::dismissWelcomeReminder,
+                    )
+                    .padding(horizontal = 20.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 420.dp)
+                        .animateEnterExit(
+                            enter = scaleIn(
+                                initialScale = 0.92f,
+                                animationSpec = tween(200, easing = FastOutSlowInEasing),
+                            ) + fadeIn(animationSpec = tween(160)),
+                            exit = scaleOut(
+                                targetScale = 0.94f,
+                                animationSpec = tween(130, easing = FastOutSlowInEasing),
+                            ) + fadeOut(animationSpec = tween(120)),
+                        )
+                        .shadow(elevation = 22.dp, shape = RoundedCornerShape(p.cornerRadius), clip = false)
+                        .clip(RoundedCornerShape(p.cornerRadius))
+                        .background(p.solidCardFill)
+                        .border(BorderStroke(1.2.dp, p.accent.copy(alpha = 0.45f)), RoundedCornerShape(p.cornerRadius))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {},
+                        )
+                        .padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(52.dp)
+                            .clip(CircleShape)
+                            .background(p.accentSoft),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Rounded.Star, contentDescription = null, tint = p.accent, modifier = Modifier.size(26.dp))
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text(
+                            text = title,
+                            style = themeId.uiStyle(size = 18.5.sp, weight = FontWeight.Bold, color = p.text),
+                            textAlign = TextAlign.Center,
+                        )
+                        Text(
+                            text = "Paiement unique, sans abonnement",
+                            style = themeId.uiStyle(size = 12.sp, color = p.muted),
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                    ProTierComparisonList(themeId = themeId)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button(
+                            onClick = vm::dismissWelcomeReminder,
+                            modifier = Modifier.weight(1f),
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(containerColor = p.barTrack, contentColor = p.text),
+                        ) {
+                            Text("Plus tard", style = themeId.uiStyle(size = 13.5.sp, weight = FontWeight.SemiBold, color = p.text))
+                        }
+                        Button(
+                            onClick = vm::openPackProFromReminder,
+                            modifier = Modifier.weight(1f),
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.onAccent),
+                        ) {
+                            Text("Voir le Pack PRO", style = themeId.uiStyle(size = 13.5.sp, weight = FontWeight.Bold, color = p.onAccent), maxLines = 1)
+                        }
+                    }
+                }
+            }
+        }
+
         if (isSimulatorOpen) {
             SimulatorSheet(
                 state = state,
@@ -568,6 +859,70 @@ private fun AuthenticatedRootShell(state: MainUiState, vm: MainViewModel) {
                     vm.logout()
                 },
                 onDismiss = { vm.setSettingsOpen(false) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun ProTierComparisonList(themeId: app.noted.client.theme.NotEdThemeId) {
+    val p = themeId.palette(isSystemInDarkTheme())
+    val freeGreen = Color(0xFF16A34A)
+    val price = app.noted.shared.domain.entitlement.WelcomeBonusManager.DEFAULT_PRICE_LABEL
+
+    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("GRATUIT À VIE", style = themeId.uiStyle(size = 10.5.sp, weight = FontWeight.Bold, color = freeGreen))
+        WelcomeComparisonRow(Icons.Rounded.BarChart, "Notes, moyennes, courbes & radar", freeGreen, "Gratuit", themeId)
+        WelcomeComparisonRow(Icons.AutoMirrored.Rounded.MenuBook, "Devoirs, contenus & badges « New »", freeGreen, "Gratuit", themeId)
+        WelcomeComparisonRow(Icons.Rounded.GridView, "Thèmes notED, Natif & iOS (Clair / Sombre)", freeGreen, "Gratuit", themeId)
+
+        androidx.compose.material3.HorizontalDivider(color = p.cardBorder, modifier = Modifier.padding(vertical = 2.dp))
+
+        Text("PACK PRO · $price À VIE", style = themeId.uiStyle(size = 10.5.sp, weight = FontWeight.Bold, color = p.accent))
+        WelcomeComparisonRow(Icons.Rounded.CalendarMonth, "Emploi du temps, parité A / B & alertes « New »", p.accent, "PRO", themeId)
+        WelcomeComparisonRow(Icons.Rounded.Email, "Messages filtrés par matière", p.accent, "PRO", themeId)
+        WelcomeComparisonRow(Icons.Rounded.Tune, "Simulateur & objectifs « Et si… »", p.accent, "PRO", themeId)
+        WelcomeComparisonRow(Icons.Rounded.Palette, "4 thèmes (Surligneur, Shadow, Néon Bleu & Rose)", p.accent, "PRO", themeId)
+    }
+}
+
+@Composable
+private fun WelcomeComparisonRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    text: String,
+    tint: Color,
+    badge: String,
+    themeId: app.noted.client.theme.NotEdThemeId,
+) {
+    val p = themeId.palette(isSystemInDarkTheme())
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(9.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(24.dp)
+                .clip(CircleShape)
+                .background(tint.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(13.dp))
+        }
+        Text(
+            text = text,
+            style = themeId.uiStyle(size = 12.5.sp, weight = FontWeight.Medium, color = p.text),
+            modifier = Modifier.weight(1f),
+        )
+        Box(
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(tint.copy(alpha = 0.14f))
+                .padding(horizontal = 7.dp, vertical = 2.dp),
+        ) {
+            Text(
+                text = badge,
+                style = themeId.uiStyle(size = 9.5.sp, weight = FontWeight.Bold, color = tint),
             )
         }
     }

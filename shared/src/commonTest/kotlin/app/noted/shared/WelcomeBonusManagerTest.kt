@@ -62,5 +62,49 @@ class WelcomeBonusManagerTest {
         val reset = manager.evaluate(baseTime, isPurchasedPro = false, isDemoMode = false)
         assertEquals(ProAccessState.WELCOME_ACTIVE, reset.state)
         assertEquals(30, reset.daysRemaining)
+        assertTrue(manager.shouldShowWelcomeOverlay(baseTime, isPurchasedPro = false, isDemoMode = false))
+        manager.markWelcomeOverlayShown()
+        assertFalse(manager.shouldShowWelcomeOverlay(baseTime, isPurchasedPro = false, isDemoMode = false))
+        manager.debugResetToDayZero(baseTime)
+        assertTrue(manager.shouldShowWelcomeOverlay(baseTime, isPurchasedPro = false, isDemoMode = false))
+    }
+
+    @Test
+    fun reminderMilestonesFireOnceAt7_3_1() {
+        val manager = WelcomeBonusManager(MapSettings())
+        manager.recordFirstRealLoginIfNeeded(baseTime)
+        manager.markWelcomeOverlayShown()
+
+        // J-8 : aucun rappel
+        assertEquals(null, manager.pendingReminderDaysRemaining(baseTime + 22L * WelcomeBonusManager.MILLIS_PER_DAY, false, false))
+
+        // J-7 : rappel puis silence jusqu'à J-4
+        val j7 = baseTime + 23L * WelcomeBonusManager.MILLIS_PER_DAY
+        assertEquals(7, manager.pendingReminderDaysRemaining(j7, false, false))
+        manager.markReminderShown(7)
+        assertEquals(null, manager.pendingReminderDaysRemaining(baseTime + 24L * WelcomeBonusManager.MILLIS_PER_DAY, false, false))
+        assertEquals(null, manager.pendingReminderDaysRemaining(baseTime + 26L * WelcomeBonusManager.MILLIS_PER_DAY, false, false))
+
+        // J-3 : rappel puis silence à J-2
+        val j3 = baseTime + 27L * WelcomeBonusManager.MILLIS_PER_DAY
+        assertEquals(3, manager.pendingReminderDaysRemaining(j3, false, false))
+        manager.markReminderShown(3)
+        assertEquals(null, manager.pendingReminderDaysRemaining(baseTime + 28L * WelcomeBonusManager.MILLIS_PER_DAY, false, false))
+
+        // J-1 : rappel puis silence
+        val j1 = baseTime + 29L * WelcomeBonusManager.MILLIS_PER_DAY
+        assertEquals(1, manager.pendingReminderDaysRemaining(j1, false, false))
+        manager.markReminderShown(1)
+        assertEquals(null, manager.pendingReminderDaysRemaining(j1, false, false))
+
+        // Simuler J-3 depuis debug
+        manager.debugSimulateDaysRemaining(3, baseTime)
+        assertEquals(3, manager.pendingReminderDaysRemaining(baseTime, false, false))
+
+        // Simuler J+31 : popup expiration unique
+        manager.debugSimulateExpired(baseTime)
+        assertTrue(manager.shouldShowExpiredOverlay(baseTime, false, false))
+        manager.markExpiredOverlayShown()
+        assertFalse(manager.shouldShowExpiredOverlay(baseTime, false, false))
     }
 }
