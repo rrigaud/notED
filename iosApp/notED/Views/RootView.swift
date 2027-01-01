@@ -29,12 +29,22 @@ struct RootView: View {
         .onChange(of: appState.activeTheme) { _, newTheme in
             applyWindowColorScheme(newTheme.preferredColorScheme)
         }
-        .onChange(of: storeKit.isProUnlocked) { _, unlocked in
-            if unlocked {
+        .onChange(of: storeKit.isPurchasedPro) { _, _ in
+            let unlocked = appState.effectiveIsProUnlocked(storeKit: storeKit)
+            if storeKit.isPurchasedPro {
                 appState.commitPreviewedThemeAsPermanent()
             } else {
-                appState.enforceThemeEntitlement(isProUnlocked: false)
+                appState.enforceThemeEntitlement(isProUnlocked: unlocked)
             }
+        }
+        .onChange(of: appState.proAccessRevision) { _, _ in
+            appState.enforceThemeEntitlement(isProUnlocked: appState.effectiveIsProUnlocked(storeKit: storeKit))
+        }
+        .onChange(of: appState.isDemoMode) { _, _ in
+            appState.enforceThemeEntitlement(isProUnlocked: appState.effectiveIsProUnlocked(storeKit: storeKit))
+        }
+        .onAppear {
+            appState.enforceThemeEntitlement(isProUnlocked: appState.effectiveIsProUnlocked(storeKit: storeKit))
         }
     }
 
@@ -70,6 +80,7 @@ struct RootView: View {
 
     private var mainInterface: some View {
         let p = appState.activeTheme.palette
+        let effectivePro = appState.effectiveIsProUnlocked(storeKit: storeKit)
         let tabBinding = Binding<AppTab>(
             get: { appState.activeTab },
             set: { newTab in
@@ -93,13 +104,26 @@ struct RootView: View {
                         SharedHeaderView(
                             appState: appState,
                             showPeriodBar: false,
-                            inlineSyncFeedback: appState.edtInlineSyncFeedback
+                            inlineSyncFeedback: effectivePro ? appState.edtInlineSyncFeedback : nil
                         )
-                        EdtView(
-                            appState: appState,
-                            theme: appState.activeTheme,
-                            isDark: isCurrentDark
-                        )
+                        if effectivePro {
+                            EdtView(
+                                appState: appState,
+                                theme: appState.activeTheme,
+                                isDark: isCurrentDark
+                            )
+                        } else {
+                            ProLockedFeatureView(
+                                icon: "calendar.badge.exclamationmark",
+                                title: "Emploi du temps",
+                                description: "Retrouve ton emploi du temps, la parité A / B et les badges « New » de changements de cours avec le Pack PRO.",
+                                theme: appState.activeTheme,
+                                priceLabel: storeKit.displayPrice,
+                                isPurchasing: storeKit.isPurchasing,
+                                onUnlock: { appState.openPackProSettings() },
+                                onRestore: { Task { await storeKit.restorePurchases() } }
+                            )
+                        }
                     }
                     .background {
                         ThemeBackgroundView(theme: appState.activeTheme)
@@ -109,7 +133,7 @@ struct RootView: View {
                 .tabItem {
                     Label("EDT", systemImage: "calendar")
                 }
-                .badge(appState.unseenEdtChangesCount)
+                .badge(effectivePro ? appState.unseenEdtChangesCount : 0)
                 .tag(AppTab.edt)
 
                 DevoirsView()
@@ -123,7 +147,7 @@ struct RootView: View {
                     .tabItem {
                         Label("Messages", systemImage: "envelope.fill")
                     }
-                    .badge(appState.unreadMessagesCount)
+                    .badge(effectivePro ? appState.unreadMessagesCount : 0)
                     .tag(AppTab.messages)
 
                 NotesView()
@@ -159,15 +183,15 @@ struct RootView: View {
         }
         .overlay(alignment: .top) {
             // Pilule de décompte de la preview live de thème (20 s)
-            if let remaining = appState.previewSecondsRemaining, !storeKit.isProUnlocked {
+            if let remaining = appState.previewSecondsRemaining, !effectivePro {
                 HStack(spacing: 10) {
                     Text("Aperçu · \(remaining)s")
                         .font(.system(size: 12, weight: .semibold, design: .monospaced))
                         .foregroundStyle(p.text)
                     Button {
-                        Task { await storeKit.purchasePro() }
+                        appState.openPackProSettings()
                     } label: {
-                        Text("Garder · \(storeKit.product?.displayPrice ?? "0,99 €")")
+                        Text("Garder · \(storeKit.displayPrice)")
                             .font(.system(size: 11, weight: .bold))
                             .foregroundStyle(p.onAccent)
                             .padding(.horizontal, 10)
@@ -303,5 +327,75 @@ struct ProFloatingBanner: View {
             RoundedRectangle(cornerRadius: p.cornerRadius, style: .continuous)
                 .stroke(p.accent.opacity(0.65), lineWidth: 1.2)
         )
+    }
+}
+
+/// Vue de verrouillage propre pour les fonctionnalités Pack PRO expirées (EDT, Messages).
+struct ProLockedFeatureView: View {
+    let icon: String
+    let title: String
+    let description: String
+    let theme: NotEdThemeID
+    let priceLabel: String
+    let isPurchasing: Bool
+    let onUnlock: () -> Void
+    let onRestore: () -> Void
+
+    var body: some View {
+        let p = theme.palette
+        VStack {
+            Spacer()
+            VStack(spacing: 14) {
+                Image(systemName: icon)
+                    .font(.system(size: 30, weight: .semibold))
+                    .foregroundStyle(p.accent)
+                    .frame(width: 60, height: 60)
+                    .background(Circle().fill(p.accentSoft))
+
+                Text("\(title) · Pack PRO")
+                    .font(theme.uiFont(size: 19, weight: .bold))
+                    .foregroundStyle(p.text)
+                    .multilineTextAlignment(.center)
+
+                Text(description)
+                    .font(theme.uiFont(size: 13.5))
+                    .foregroundStyle(p.muted)
+                    .multilineTextAlignment(.center)
+
+                Text("Tes Notes et Devoirs restent gratuits à vie.")
+                    .font(theme.uiFont(size: 12, weight: .semibold))
+                    .foregroundStyle(p.text.opacity(0.85))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 5)
+                    .background(Capsule().fill(p.barTrack))
+
+                Button(action: onUnlock) {
+                    HStack(spacing: 8) {
+                        if isPurchasing {
+                            ProgressView().controlSize(.small).tint(p.onAccent)
+                        }
+                        Text("Débloquer le Pack PRO · \(priceLabel)")
+                            .font(theme.uiFont(size: 14, weight: .bold))
+                    }
+                    .foregroundStyle(p.onAccent)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                    .background(Capsule().fill(p.accent))
+                }
+                .buttonStyle(.plain)
+                .disabled(isPurchasing)
+
+                Button("Restaurer mes achats", action: onRestore)
+                    .font(theme.uiFont(size: 12.5, weight: .semibold))
+                    .foregroundStyle(p.muted)
+                    .buttonStyle(.plain)
+            }
+            .padding(20)
+            .notEdCard(theme: theme)
+            .frame(maxWidth: 460)
+            .padding(.horizontal, 20)
+            Spacer()
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

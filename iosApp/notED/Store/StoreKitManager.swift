@@ -6,19 +6,34 @@ import NotEdShared
 final class StoreKitManager: ObservableObject {
     nonisolated static let proProductID = NotEdConfig.shared.PRO_PRODUCT_ID
 
-    /// Drapeau global de monétisation : `false` = app 100 % gratuite au lancement.
-    /// Passer à `true` le jour où tu voudras réactiver le Pack Pro (achat unique IAP).
-    static let paywallEnabled = false
+    /// Drapeau global de monétisation : `true` = modèle Pack PRO (bonus de bienvenue 30 j puis achat unique à vie).
+    static let paywallEnabled = true
+
+    static let defaultPriceLabel = WelcomeBonusManager.companion.DEFAULT_PRICE_LABEL
 
     @Published private(set) var product: Product?
     @Published private(set) var entitlementState: EntitlementState = .locked
     @Published private(set) var isPurchasing = false
     @Published var statusMessage: String?
+    #if DEBUG
+    @Published var debugSimulatedPurchase = false
+    #endif
 
     private var updatesTask: Task<Void, Never>?
 
+    var displayPrice: String {
+        product?.displayPrice ?? Self.defaultPriceLabel
+    }
+
+    var isPurchasedPro: Bool {
+        #if DEBUG
+        if debugSimulatedPurchase { return true }
+        #endif
+        return entitlementState == .unlocked
+    }
+
     var isProUnlocked: Bool {
-        !Self.paywallEnabled || entitlementState == .unlocked
+        !Self.paywallEnabled || isPurchasedPro
     }
 
     init() {

@@ -87,8 +87,10 @@ private val CoefOptions = listOf(
 fun SimulatorSheet(
     state: MainUiState,
     vm: MainViewModel,
+    onOpenPackPro: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
+    val isLocked = !state.proAccess.isUnlocked
     val themeId = state.activeTheme
     val p = themeId.palette(isSystemInDarkTheme())
     val payload = state.notesPayload
@@ -172,6 +174,29 @@ fun SimulatorSheet(
             if (subjects.isEmpty()) {
                 Text("Aucune matière disponible pour simuler.", style = themeId.uiStyle(size = 14.sp, color = p.muted))
             } else {
+                if (isLocked) {
+                    NotEdCard(themeId = themeId, modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Simulateur · Pack PRO", style = themeId.uiStyle(size = 13.5.sp, weight = FontWeight.Bold, color = p.text))
+                                Text("Bonus de bienvenue de 30 jours terminé.", style = themeId.uiStyle(size = 11.5.sp, color = p.muted))
+                            }
+                            FilledTonalButton(
+                                onClick = onOpenPackPro,
+                                shape = CircleShape,
+                                colors = ButtonDefaults.filledTonalButtonColors(containerColor = p.accent, contentColor = p.onAccent),
+                            ) {
+                                Text("Débloquer · ${app.noted.shared.domain.entitlement.WelcomeBonusManager.DEFAULT_PRICE_LABEL}", style = themeId.uiStyle(size = 12.sp, weight = FontWeight.Bold, color = p.onAccent))
+                            }
+                        }
+                    }
+                }
                 // 1. Encart Matière, Barème, Coefficient (boutons segmentés, défaut 1)
                 NotEdCard(themeId = themeId, modifier = Modifier.fillMaxWidth()) {
                     Column(

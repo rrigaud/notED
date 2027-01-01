@@ -900,6 +900,7 @@ struct AccueilView: View {
 
     private func messagesWidgetCard(theme: NotEdThemeID, isDark: Bool) -> some View {
         let p = theme.palette
+        let effectivePro = appState.effectiveIsProUnlocked(storeKit: storeKit)
         let recent = Array(appState.homeRecentMessages.prefix(3))
 
         return VStack(alignment: .leading, spacing: 11) {
@@ -911,15 +912,50 @@ struct AccueilView: View {
                     .font(theme.uiFont(size: 14, weight: .bold))
                     .foregroundStyle(p.text)
                 Spacer(minLength: 6)
-                Text("Cliquez sur les messages")
-                    .font(theme.uiFont(size: 11, weight: .medium))
-                    .foregroundStyle(p.muted)
-                    .lineLimit(1)
+                if effectivePro {
+                    Text("Cliquez sur les messages")
+                        .font(theme.uiFont(size: 11, weight: .medium))
+                        .foregroundStyle(p.muted)
+                        .lineLimit(1)
+                } else {
+                    Text("Pack PRO")
+                        .font(theme.uiFont(size: 10.5, weight: .bold))
+                        .foregroundStyle(p.accent)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(p.accentSoft))
+                }
             }
 
             Divider().overlay(p.cardBorder.opacity(0.65))
 
-            if recent.isEmpty {
+            if !effectivePro {
+                Button {
+                    appState.openPackProSettings()
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "lock.fill")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(p.accent)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Bonus de bienvenue de 30 jours terminé")
+                                .font(theme.uiFont(size: 12.5, weight: .semibold))
+                                .foregroundStyle(p.text)
+                            Text("Débloque les Messages, l'EDT et les thèmes créatifs · \(storeKit.displayPrice)")
+                                .font(theme.uiFont(size: 11))
+                                .foregroundStyle(p.muted)
+                                .lineLimit(2)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(p.accent)
+                    }
+                    .padding(.vertical, 4)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            } else if recent.isEmpty {
                 if appState.isLoadingMessages {
                     HStack(spacing: 10) {
                         ProgressView()

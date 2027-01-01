@@ -112,6 +112,8 @@ final class AppState: ObservableObject {
         }
     }
     @Published var isSettingsPresented = false
+    @Published var openSettingsOnProPage = false
+    @Published private(set) var proAccessRevision: Int = 0
     @Published var isLoading = false
     @Published var errorMessage: String?
     @Published var notesSyncFeedback: NotesSyncFeedback?
@@ -369,6 +371,7 @@ final class AppState: ObservableObject {
 
     private let repository: NotEdRepository
     private let offlineDataCache: OfflineDataCache
+    private let welcomeBonusManager: WelcomeBonusManager
     private let themeDefaultsKey = "noted.selectedTheme"
     private let showNonSignificantDefaultsKey = "noted.showNonSignificant"
     private let subjectPillModeDefaultsKey = "noted.subjectPillMode"
@@ -385,6 +388,8 @@ final class AppState: ObservableObject {
         let cacheSettings = SecureStorage_iosKt.createPlatformSecureSettings(serviceName: "\(NotEdConfig.shared.BUNDLE_ID).cache")
         let offlineCache = OfflineNotesCache(settings: cacheSettings, json: NotEdConfig.shared.json)
         self.offlineDataCache = OfflineDataCache(settings: cacheSettings, json: NotEdConfig.shared.json)
+        let proSettings = SecureStorage_iosKt.createPlatformSecureSettings(serviceName: "\(NotEdConfig.shared.BUNDLE_ID).pro")
+        self.welcomeBonusManager = WelcomeBonusManager(settings: proSettings)
         let api = EcoleDirecteApi(
             httpClient: HttpClientFactory_iosKt.createPlatformHttpClient(),
             json: NotEdConfig.shared.json,
@@ -437,6 +442,7 @@ final class AppState: ObservableObject {
         accountName = session.accountName
         accountType = session.accountType
         students = session.students
+        _ = welcomeBonusManager.recordFirstRealLoginIfNeeded(nowEpochMillis: Int64(Date().timeIntervalSince1970 * 1000))
         if let savedId = session.selectedStudentId?.int64Value,
            let matched = session.students.first(where: { $0.id == savedId }) {
             selectedStudent = matched
@@ -521,6 +527,8 @@ final class AppState: ObservableObject {
             accountType = auth.accountType
             students = auth.students
             selectedStudent = auth.students.first
+            _ = welcomeBonusManager.recordFirstRealLoginIfNeeded(nowEpochMillis: Int64(Date().timeIntervalSince1970 * 1000))
+            proAccessRevision += 1
             if let student = selectedStudent {
                 loadHomeworkDoneOverrides(for: student.id)
                 loadSeenState(for: student.id)
@@ -2302,6 +2310,42 @@ final class AppState: ObservableObject {
             UserDefaults.standard.set(NotEdThemeID.paper.rawValue, forKey: themeDefaultsKey)
         }
     }
+
+    // MARK: - Pack PRO & accès de bienvenue 30 jours
+
+    func proAccess(storeKit: StoreKitManager) -> ProAccessSnapshot {
+        _ = proAccessRevision
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        return welcomeBonusManager.evaluate(
+            nowEpochMillis: nowMs,
+            isPurchasedPro: storeKit.isPurchasedPro,
+            isDemoMode: isDemoMode
+        )
+    }
+
+    func effectiveIsProUnlocked(storeKit: StoreKitManager) -> Bool {
+        if !StoreKitManager.paywallEnabled { return true }
+        return proAccess(storeKit: storeKit).isUnlocked
+    }
+
+    func openPackProSettings() {
+        openSettingsOnProPage = true
+        isSettingsPresented = true
+    }
+
+    #if DEBUG
+    func debugSimulateWelcomeEnded() {
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        welcomeBonusManager.debugSimulateExpired(nowEpochMillis: nowMs)
+        proAccessRevision += 1
+    }
+
+    func debugResetWelcomeToDayZero() {
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        welcomeBonusManager.debugResetToDayZero(nowEpochMillis: nowMs)
+        proAccessRevision += 1
+    }
+    #endif
 
     private func stopThemePreview(revert: Bool) {
         previewTask?.cancel()

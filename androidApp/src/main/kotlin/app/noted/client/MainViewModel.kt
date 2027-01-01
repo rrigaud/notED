@@ -31,6 +31,9 @@ import app.noted.shared.repository.FetchHomeworkOutcome
 import app.noted.shared.repository.FetchMessagesOutcome
 import app.noted.shared.repository.FetchNotesOutcome
 import app.noted.shared.demo.DemoProfileProvider
+import app.noted.shared.domain.entitlement.ProAccessSnapshot
+import app.noted.shared.domain.entitlement.ProAccessState
+import app.noted.shared.domain.entitlement.WelcomeBonusManager
 import app.noted.shared.repository.FetchTimetableOutcome
 import app.noted.shared.repository.NotEdRepository
 import app.noted.shared.storage.OfflineDataCache
@@ -92,6 +95,9 @@ data class MainUiState(
     val hiddenPeriodCodes: Set<String> = emptySet(),
     val activeTab: AppTab = AppTab.HOME,
     val isSettingsOpen: Boolean = false,
+    val openSettingsOnPro: Boolean = false,
+    val isPurchasedPro: Boolean = false,
+    val proAccess: ProAccessSnapshot = ProAccessSnapshot(ProAccessState.WELCOME_ACTIVE, 30, null),
     val isAuthenticated: Boolean = false,
     val isDemoMode: Boolean = false,
     val isBusy: Boolean = false,
@@ -147,6 +153,7 @@ class MainViewModel : ViewModel() {
     private val offlineCache = OfflineNotesCache(prefs)
     private val offlineDataCache = OfflineDataCache(prefs)
     private val timetableSnapshotStore = TimetableSnapshotStore(prefs)
+    private val welcomeBonusManager = WelcomeBonusManager(createPlatformSecureSettings("app.noted.client.pro"))
     private val timetableDiffsByWeek = mutableMapOf<String, List<TimetableChange>>()
     private val seenEdtChangeKeys = mutableSetOf<String>()
     private val pendingSeenEdtDates = mutableSetOf<String>()
@@ -229,8 +236,50 @@ class MainViewModel : ViewModel() {
     // --- Préférences ---
 
     fun selectTheme(themeId: NotEdThemeId) {
+        if (themeId.isPro && !_uiState.value.proAccess.isUnlocked) {
+            openPackProSettings()
+            return
+        }
         prefs.putString(KEY_THEME, themeId.rawValue)
         _uiState.update { it.copy(activeTheme = themeId) }
+    }
+
+    fun openPackProSettings() {
+        _uiState.update { it.copy(openSettingsOnPro = true, isSettingsOpen = true) }
+    }
+
+    fun consumeOpenSettingsOnPro() {
+        _uiState.update { it.copy(openSettingsOnPro = false) }
+    }
+
+    private fun refreshProAccess(isDemo: Boolean = _uiState.value.isDemoMode, isPurchased: Boolean = _uiState.value.isPurchasedPro) {
+        val snap = welcomeBonusManager.evaluate(System.currentTimeMillis(), isPurchasedPro = isPurchased, isDemoMode = isDemo)
+        _uiState.update { state ->
+            val nextTheme = if (!snap.isUnlocked && state.activeTheme.isPro) {
+                prefs.putString(KEY_THEME, NotEdThemeId.PAPER.rawValue)
+                NotEdThemeId.PAPER
+            } else {
+                state.activeTheme
+            }
+            state.copy(proAccess = snap, isPurchasedPro = isPurchased, activeTheme = nextTheme)
+        }
+    }
+
+    fun debugSimulateWelcomeEnded() {
+        if (!BuildConfig.DEBUG) return
+        welcomeBonusManager.debugSimulateExpired(System.currentTimeMillis())
+        refreshProAccess()
+    }
+
+    fun debugResetWelcomeToDayZero() {
+        if (!BuildConfig.DEBUG) return
+        welcomeBonusManager.debugResetToDayZero(System.currentTimeMillis())
+        refreshProAccess(isPurchased = false)
+    }
+
+    fun debugSetSimulatedPurchase(purchased: Boolean) {
+        if (!BuildConfig.DEBUG) return
+        refreshProAccess(isPurchased = purchased)
     }
 
     fun setShowNonSignificant(show: Boolean) {
@@ -636,6 +685,7 @@ class MainViewModel : ViewModel() {
         val session = repository.getStoredSession() ?: return
         val students = session.students
         val selected = students.firstOrNull { it.id == session.selectedStudentId } ?: students.firstOrNull() ?: return
+        welcomeBonusManager.recordFirstRealLoginIfNeeded(System.currentTimeMillis())
         val cached = repository.loadCachedNotes(selected.id)
         val cachedHw = offlineDataCache.loadHomework(selected.id)
         val cachedMsg = offlineDataCache.loadMessages(selected.id)
@@ -667,6 +717,7 @@ class MainViewModel : ViewModel() {
             )
         }
         if (cached != null) applyNotes(cached.payload)
+        refreshProAccess(isDemo = false)
         refreshAll()
     }
 
@@ -712,6 +763,7 @@ class MainViewModel : ViewModel() {
                     return
                 }
                 val session = repository.getStoredSession()
+                welcomeBonusManager.recordFirstRealLoginIfNeeded(System.currentTimeMillis())
                 _uiState.update {
                     it.copy(
                         isAuthenticated = true,
@@ -726,6 +778,7 @@ class MainViewModel : ViewModel() {
                         activeTab = AppTab.HOME,
                     )
                 }
+                refreshProAccess(isDemo = false)
                 refreshAll()
             }
             is LoginResult.RequiresDoubleAuth -> {
@@ -758,6 +811,7 @@ class MainViewModel : ViewModel() {
             )
         }
         applyDemoStudent(primary)
+        refreshProAccess(isDemo = true)
     }
 
     private fun applyDemoStudent(student: StudentSummary) {
@@ -1449,6 +1503,8 @@ class MainViewModel : ViewModel() {
                 subjectIconOverrides = it.subjectIconOverrides,
                 subjectColorOverrides = it.subjectColorOverrides,
                 hiddenPeriodCodes = it.hiddenPeriodCodes,
+                isPurchasedPro = it.isPurchasedPro,
+                proAccess = welcomeBonusManager.evaluate(System.currentTimeMillis(), isPurchasedPro = it.isPurchasedPro, isDemoMode = false),
             )
         }
     }

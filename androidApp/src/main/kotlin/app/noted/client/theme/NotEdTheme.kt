@@ -96,6 +96,12 @@ enum class NotEdThemeId(val rawValue: String, val displayName: String) {
 
     fun isDark(systemDark: Boolean): Boolean = forcedDark ?: systemDark
 
+    val isPro: Boolean
+        get() = when (this) {
+            PAPER, LIGHT, DARK, ANDROID_NATIVE -> false
+            SHADOW, HIGHLIGHTER_GREEN, NEON_BLUE, NEON -> true
+        }
+
     val selectionHighlightColor: Color
         get() = when (this) {
             NEON -> Color(0xFF22D3EE)

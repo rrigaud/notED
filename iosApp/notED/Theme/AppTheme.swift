@@ -96,8 +96,8 @@ enum NotEdThemeID: String, CaseIterable, Identifiable {
 
     var isPro: Bool {
         switch self {
-        case .paper, .native, .light, .dark, .shadow: return false
-        case .highlighterGreen, .neonBlue, .neon: return true
+        case .paper, .native, .light, .dark: return false
+        case .shadow, .highlighterGreen, .neonBlue, .neon: return true
         }
     }
 

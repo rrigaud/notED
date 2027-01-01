@@ -103,6 +103,7 @@ fun AccueilDashboardContent(
     onOpenNotesOverview: () -> Unit,
     onOpenAllNotesAnnual: () -> Unit,
     onOpenSimulator: () -> Unit,
+    onOpenPackPro: () -> Unit = {},
     onZoomGrade: (ComputedGrade) -> Unit,
     onOpenAttachment: (fileId: Long, fileType: String, fileName: String) -> Unit = { _, _, _ -> },
 ) {
@@ -165,24 +166,62 @@ fun AccueilDashboardContent(
                     )
                 }
 
-                // 2. Widget Messages (3 derniers messages compacts)
+                // 2. Widget Messages (3 derniers messages compacts, ou carte Pack PRO si bonus terminé)
                 Box(modifier = Modifier.fillMaxWidth()) {
-                    MessagesWidget(
-                        messages = recentMessages,
-                        locallyReadIds = state.locallyReadMessageIds,
-                        vm = vm,
-                        themeId = themeId,
-                        onTapMessage = { openedMessage = it },
-                    )
-                    WidgetRefreshOverlay(
-                        isLoading = state.isLoadingMessages,
-                        loadingLabel = "Mise à jour des messages…",
-                        errorMessage = if (recentMessages.isEmpty()) state.messagesError else null,
-                        cornerRadius = cardCorner,
-                        themeId = themeId,
-                        onRetry = vm::refreshMessages,
-                        modifier = Modifier.matchParentSize(),
-                    )
+                    if (state.proAccess.isUnlocked) {
+                        MessagesWidget(
+                            messages = recentMessages,
+                            locallyReadIds = state.locallyReadMessageIds,
+                            vm = vm,
+                            themeId = themeId,
+                            onTapMessage = { openedMessage = it },
+                        )
+                        WidgetRefreshOverlay(
+                            isLoading = state.isLoadingMessages,
+                            loadingLabel = "Mise à jour des messages…",
+                            errorMessage = if (recentMessages.isEmpty()) state.messagesError else null,
+                            cornerRadius = cardCorner,
+                            themeId = themeId,
+                            onRetry = vm::refreshMessages,
+                            modifier = Modifier.matchParentSize(),
+                        )
+                    } else {
+                        val p = themeId.palette(isSystemInDarkTheme())
+                        app.noted.client.theme.NotEdCard(
+                            themeId = themeId,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(onClick = onOpenPackPro),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(13.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Icon(Icons.Rounded.Email, contentDescription = null, tint = p.text, modifier = Modifier.size(15.dp))
+                                    Text("Messages", style = themeId.uiStyle(size = 14.sp, weight = FontWeight.Bold, color = p.text))
+                                    Spacer(modifier = Modifier.weight(1f))
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(p.accentSoft)
+                                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                                    ) {
+                                        Text("Pack PRO", style = themeId.uiStyle(size = 10.sp, weight = FontWeight.Bold, color = p.accent))
+                                    }
+                                }
+                                HorizontalDivider(color = p.cardBorder.copy(alpha = 0.65f))
+                                Text(
+                                    text = "Bonus de bienvenue de 30 jours terminé · Débloque les Messages, l'EDT et les thèmes créatifs (${app.noted.shared.domain.entitlement.WelcomeBonusManager.DEFAULT_PRICE_LABEL}).",
+                                    style = themeId.uiStyle(size = 12.sp, color = p.muted),
+                                )
+                            }
+                        }
+                    }
                 }
 
                 // 3. Widget Moyenne et notes (occupe tout l'espace libre sans jamais tronquer une progressbar)

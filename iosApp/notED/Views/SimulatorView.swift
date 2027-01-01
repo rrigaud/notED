@@ -27,7 +27,7 @@ struct SimulatorView: View {
         let theme = appState.activeTheme
         let p = theme.palette
         let isDark = (theme.preferredColorScheme ?? colorScheme) == .dark
-        let isLocked = !storeKit.isProUnlocked
+        let isLocked = !appState.effectiveIsProUnlocked(storeKit: storeKit)
         let subjects = appState.sortedSubjects
         let activeSubjectCode = mode == .have ? appState.simSubjectCode : appState.goalSubjectCode
         let selectedSubject = subjects.first(where: { $0.code == activeSubjectCode }) ?? subjects.first
@@ -179,7 +179,7 @@ struct SimulatorView: View {
                         Divider().overlay(p.cardBorder)
                         ProFloatingBanner(
                             theme: theme,
-                            priceLabel: storeKit.product?.displayPrice ?? "0,99 €",
+                            priceLabel: storeKit.displayPrice,
                             isPending: storeKit.entitlementState == .pending,
                             isPurchasing: storeKit.isPurchasing
                         ) {

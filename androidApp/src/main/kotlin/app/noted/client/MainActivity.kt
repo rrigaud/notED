@@ -88,6 +88,7 @@ import app.noted.client.views.MessageFolderHeaderButton
 import app.noted.client.views.MessagesScreenContent
 import app.noted.client.views.NOTES_GENERAL_DETAIL_KEY
 import app.noted.client.views.NotesScreenContent
+import app.noted.client.views.ProLockedFeatureView
 import app.noted.client.views.SettingsSheet
 import app.noted.client.views.SimulatorSheet
 import app.noted.shared.domain.calculator.AverageCalculator
@@ -150,9 +151,10 @@ private fun AuthenticatedRootShell(state: MainUiState, vm: MainViewModel) {
     val scope = rememberCoroutineScope()
     val themeId = state.activeTheme
     val p = themeId.palette(isSystemInDarkTheme())
+    val isProUnlocked = state.proAccess.isUnlocked
     val unseenHw = vm.unseenHomeworkCount()
-    val unseenEdt = vm.unseenEdtChangesCount()
-    val unreadMsg = vm.unreadMessagesCount()
+    val unseenEdt = if (isProUnlocked) vm.unseenEdtChangesCount() else 0
+    val unreadMsg = if (isProUnlocked) vm.unreadMessagesCount() else 0
 
     var devoirsMode by remember { mutableStateOf("homework") }
     var selectedNotesSubjectCode by remember { mutableStateOf<String?>(null) }
@@ -280,10 +282,10 @@ private fun AuthenticatedRootShell(state: MainUiState, vm: MainViewModel) {
                             onSelectStudent = vm::selectStudent,
                             onOpenSettings = { vm.setSettingsOpen(true) },
                             onLogout = vm::logout,
-                            customCenterContent = if (state.activeTab == AppTab.MESSAGES) {
+                            customCenterContent = if (state.activeTab == AppTab.MESSAGES && isProUnlocked) {
                                 { mod -> MessageFolderHeaderButton(state = state, vm = vm, themeId = themeId, modifier = mod) }
                             } else null,
-                            inlineSyncFeedback = if (hasInlineSyncHeader) activeFeedback else null,
+                            inlineSyncFeedback = if (hasInlineSyncHeader && (state.activeTab != AppTab.EDT || isProUnlocked)) activeFeedback else null,
                         )
                     }
                 },
@@ -308,6 +310,7 @@ private fun AuthenticatedRootShell(state: MainUiState, vm: MainViewModel) {
                                 vm.selectTab(AppTab.NOTES)
                             },
                             onOpenSimulator = { isSimulatorOpen = true },
+                            onOpenPackPro = vm::openPackProSettings,
                             onZoomGrade = { grade ->
                                 lastZoomedGrade = grade
                                 zoomedGrade = grade
@@ -320,12 +323,22 @@ private fun AuthenticatedRootShell(state: MainUiState, vm: MainViewModel) {
                             mode = devoirsMode,
                             onOpenDocument = openAttachment,
                         )
-                        AppTab.EDT -> EdtContent(
-                            state = state,
-                            vm = vm,
-                            onLoadWeek = { mon, fri -> vm.loadTimetableWeek(mon, fri, showFeedback = false) },
-                            onRefreshWeek = { mon, fri -> vm.loadTimetableWeek(mon, fri, showFeedback = true) },
-                        )
+                        AppTab.EDT -> if (isProUnlocked) {
+                            EdtContent(
+                                state = state,
+                                vm = vm,
+                                onLoadWeek = { mon, fri -> vm.loadTimetableWeek(mon, fri, showFeedback = false) },
+                                onRefreshWeek = { mon, fri -> vm.loadTimetableWeek(mon, fri, showFeedback = true) },
+                            )
+                        } else {
+                            ProLockedFeatureView(
+                                icon = Icons.Rounded.CalendarMonth,
+                                title = "Emploi du temps",
+                                description = "Retrouve ton emploi du temps, la parité A / B et les badges « New » de changements de cours avec le Pack PRO.",
+                                themeId = themeId,
+                                onUnlock = vm::openPackProSettings,
+                            )
+                        }
                         AppTab.NOTES -> NotesScreenContent(
                             state = state,
                             vm = vm,
@@ -337,11 +350,21 @@ private fun AuthenticatedRootShell(state: MainUiState, vm: MainViewModel) {
                                 zoomedGrade = grade
                             },
                         )
-                        AppTab.MESSAGES -> MessagesScreenContent(
-                            state = state,
-                            vm = vm,
-                            onOpenAttachment = openAttachment,
-                        )
+                        AppTab.MESSAGES -> if (isProUnlocked) {
+                            MessagesScreenContent(
+                                state = state,
+                                vm = vm,
+                                onOpenAttachment = openAttachment,
+                            )
+                        } else {
+                            ProLockedFeatureView(
+                                icon = Icons.Rounded.Email,
+                                title = "Messages",
+                                description = "Consulte tous les messages de l'établissement et des professeurs, filtrés par matière, avec le Pack PRO.",
+                                themeId = themeId,
+                                onUnlock = vm::openPackProSettings,
+                            )
+                        }
                     }
                 }
             }
@@ -510,6 +533,10 @@ private fun AuthenticatedRootShell(state: MainUiState, vm: MainViewModel) {
             SimulatorSheet(
                 state = state,
                 vm = vm,
+                onOpenPackPro = {
+                    isSimulatorOpen = false
+                    vm.openPackProSettings()
+                },
                 onDismiss = { isSimulatorOpen = false },
             )
         }

@@ -5,6 +5,7 @@ import NotEdShared
 /// filtre par matière / Autre, et liste des messages avec pastille matière + expéditeur + date + PJ.
 struct MessagesView: View {
     @EnvironmentObject private var appState: AppState
+    @EnvironmentObject private var storeKit: StoreKitManager
     @Environment(\.colorScheme) private var colorScheme
 
     /// `nil` = `TOUS` · `"__OTHER__"` = `Autre` · sinon code matière.
@@ -27,6 +28,7 @@ struct MessagesView: View {
         let theme = appState.activeTheme
         let p = theme.palette
         let isDark = (theme.preferredColorScheme ?? colorScheme) == .dark
+        let effectivePro = appState.effectiveIsProUnlocked(storeKit: storeKit)
 
         let folderPicker = AnyView(folderMenu(theme: theme))
 
@@ -36,9 +38,21 @@ struct MessagesView: View {
                 SharedHeaderView(
                     appState: appState,
                     showPeriodBar: false,
-                    customSegmentPicker: folderPicker
+                    customSegmentPicker: effectivePro ? folderPicker : nil
                 )
 
+                if !effectivePro {
+                    ProLockedFeatureView(
+                        icon: "envelope.badge.fill",
+                        title: "Messages",
+                        description: "Consulte tous les messages de l'établissement et des professeurs, filtrés par matière, avec le Pack PRO.",
+                        theme: theme,
+                        priceLabel: storeKit.displayPrice,
+                        isPurchasing: storeKit.isPurchasing,
+                        onUnlock: { appState.openPackProSettings() },
+                        onRestore: { Task { await storeKit.restorePurchases() } }
+                    )
+                } else {
                 if let payload = appState.messagesPayload, !payload.messages.isEmpty {
                     let filterItems = buildFilterItems(from: payload.messages)
                     if !filterItems.subjects.isEmpty || filterItems.hasOther {
@@ -163,6 +177,7 @@ struct MessagesView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             }
             .background {
                 ThemeBackgroundView(theme: theme)

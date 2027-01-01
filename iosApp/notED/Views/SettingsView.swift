@@ -5,6 +5,7 @@ struct SettingsView: View {
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var storeKit: StoreKitManager
     @Environment(\.dismiss) private var dismiss
+    @State private var openProDestination = false
     var isModal: Bool = false
 
     private var visiblePeriodsSummary: String {
@@ -57,6 +58,23 @@ struct SettingsView: View {
             }
             .background {
                 ThemeBackgroundView(theme: theme)
+            }
+            .navigationDestination(isPresented: $openProDestination) {
+                SettingsProSubpage()
+                    .environmentObject(appState)
+                    .environmentObject(storeKit)
+            }
+            .onAppear {
+                if appState.openSettingsOnProPage {
+                    appState.openSettingsOnProPage = false
+                    openProDestination = true
+                }
+            }
+            .onChange(of: appState.openSettingsOnProPage) { _, shouldOpen in
+                if shouldOpen {
+                    appState.openSettingsOnProPage = false
+                    openProDestination = true
+                }
             }
             .toolbar(.hidden, for: .navigationBar)
         }
@@ -213,8 +231,28 @@ struct SettingsView: View {
 
     private func proMenuCard(theme: NotEdThemeID) -> some View {
         let p = theme.palette
-        let isUnlocked = storeKit.isProUnlocked
-        let price = storeKit.product?.displayPrice ?? "0,99 €"
+        let access = appState.proAccess(storeKit: storeKit)
+        let price = storeKit.displayPrice
+        let subtitle: String
+        let badge: String
+        switch access.state {
+        case .purchased:
+            subtitle = "Actif · Débloqué à vie"
+            badge = "Actif"
+        case .demo:
+            subtitle = "Mode Démo · Tout débloqué"
+            badge = "Démo"
+        case .welcomeActive:
+            let d = Int(access.daysRemaining)
+            subtitle = d == 1 ? "Accès offert · 1 jour restant" : "Accès offert · \(d) jours restants"
+            badge = "J-\(d)"
+        case .expired:
+            subtitle = "Période offerte terminée · Débloquer à vie"
+            badge = price
+        @unknown default:
+            subtitle = "Débloquer à vie · \(price)"
+            badge = price
+        }
 
         return NavigationLink {
             SettingsProSubpage()
@@ -224,10 +262,10 @@ struct SettingsView: View {
             settingsNavRow(
                 icon: "star.fill",
                 title: "Pack PRO",
-                subtitle: isUnlocked ? "Actif · Débloqué à vie" : "Thèmes & outils avancés · \(price)",
+                subtitle: subtitle,
                 theme: theme
             ) {
-                Text(isUnlocked ? "Actif" : price)
+                Text(badge)
                     .font(theme.uiFont(size: 11, weight: .bold))
                     .foregroundStyle(p.accent)
                     .padding(.horizontal, 8)
@@ -239,7 +277,7 @@ struct SettingsView: View {
         .notEdCard(theme: theme)
         .overlay(
             RoundedRectangle(cornerRadius: p.cornerRadius, style: .continuous)
-                .stroke(p.accent.opacity(isUnlocked ? 0.55 : 0.35), lineWidth: 1.2)
+                .stroke(p.accent.opacity(access.isUnlocked ? 0.55 : 0.35), lineWidth: 1.2)
         )
     }
 }
@@ -313,18 +351,46 @@ private struct SettingsProSubpage: View {
     var body: some View {
         let theme = appState.activeTheme
         let p = theme.palette
-        let isUnlocked = storeKit.isProUnlocked
-        let price = storeKit.product?.displayPrice ?? "0,99 €"
+        let access = appState.proAccess(storeKit: storeKit)
+        let isPurchased = storeKit.isPurchasedPro
+        let price = storeKit.displayPrice
+        let headline: String
+        let badge: String
+        let description: String
 
-        ScrollView {
+        switch access.state {
+        case .purchased:
+            headline = "★ Pack PRO actif"
+            badge = "À vie"
+            description = "Merci ! L'EDT, les Messages, le simulateur « Et si… » et tous les thèmes créatifs sont débloqués à vie sur ton compte Apple."
+        case .demo:
+            headline = "★ Pack PRO (Mode Démo)"
+            badge = "Démo"
+            description = "En mode Démo, tout est débloqué pour tester. Sur un vrai compte, le Pack PRO est offert pendant 30 jours puis disponible à vie en paiement unique."
+        case .welcomeActive:
+            let d = Int(access.daysRemaining)
+            headline = "★ Pack PRO offert (bienvenue)"
+            badge = d == 1 ? "1 jour restant" : "\(d) jours restants"
+            description = "Profite gratuitement de toute l'app pendant 30 jours à compter de ta première vraie connexion. Ensuite, tu pourras débloquer le Pack PRO à vie."
+        case .expired:
+            headline = "★ Pack PRO"
+            badge = "\(price) · À vie"
+            description = "Ta période de bienvenue offerte de 30 jours est terminée. Tes Notes et Devoirs restent gratuits à vie — débloque le Pack PRO en un paiement unique (sans abonnement)."
+        @unknown default:
+            headline = "★ Pack PRO"
+            badge = "\(price) · À vie"
+            description = "Débloque le Pack PRO en un paiement unique (sans abonnement)."
+        }
+
+        return ScrollView {
             VStack(spacing: 14) {
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack {
-                        Text(isUnlocked ? "★ Pack PRO actif" : "★ Pack PRO")
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(alignment: .center, spacing: 8) {
+                        Text(headline)
                             .font(theme.uiFont(size: 17, weight: .bold))
                             .foregroundStyle(p.text)
                         Spacer()
-                        Text("\(price) · À vie")
+                        Text(badge)
                             .font(theme.uiFont(size: 11, weight: .bold))
                             .foregroundStyle(p.accent)
                             .padding(.horizontal, 8)
@@ -332,15 +398,34 @@ private struct SettingsProSubpage: View {
                             .background(Capsule().fill(p.accentSoft))
                     }
 
-                    Text(
-                        isUnlocked
-                            ? "Simulateur « Et si… », objectifs et thèmes créatifs débloqués sur ton compte Apple."
-                            : "Soutiens le développement indépendant de notED et débloque à vie le simulateur « Et si… », les thèmes créatifs et les prochains outils avancés."
-                    )
-                    .font(theme.uiFont(size: 13.5))
-                    .foregroundStyle(p.muted)
+                    Text(description)
+                        .font(theme.uiFont(size: 13.5))
+                        .foregroundStyle(p.muted)
 
-                    if !isUnlocked && StoreKitManager.paywallEnabled {
+                    Divider().overlay(p.cardBorder)
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("INCLUS DANS LE PACK PRO")
+                            .font(theme.uiFont(size: 11, weight: .bold))
+                            .foregroundStyle(p.accent)
+                        proBullet("Emploi du temps, parité A / B & alertes « New »", theme: theme)
+                        proBullet("Messages reçus, envoyés, dossiers & filtres", theme: theme)
+                        proBullet("Simulateur & objectifs « Et si… »", theme: theme)
+                        proBullet("4 thèmes créatifs (Surligneur, Shadow, Néon Bleu & Rose)", theme: theme)
+                    }
+
+                    Divider().overlay(p.cardBorder)
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("GRATUIT À VIE")
+                            .font(theme.uiFont(size: 11, weight: .bold))
+                            .foregroundStyle(p.muted)
+                        proBullet("Notes, moyennes, courbes d'évolution & radar", theme: theme)
+                        proBullet("Devoirs, contenus de séance & badges « New »", theme: theme)
+                        proBullet("Thèmes notED & iOS (Auto / Clair / Sombre)", theme: theme)
+                    }
+
+                    if !isPurchased && StoreKitManager.paywallEnabled {
                         Button {
                             Task { await storeKit.purchasePro() }
                         } label: {
@@ -358,6 +443,7 @@ private struct SettingsProSubpage: View {
                         }
                         .buttonStyle(.plain)
                         .disabled(storeKit.isPurchasing)
+                        .padding(.top, 4)
                     }
 
                     Divider().overlay(p.cardBorder)
@@ -384,8 +470,48 @@ private struct SettingsProSubpage: View {
                 .notEdCard(theme: theme)
                 .overlay(
                     RoundedRectangle(cornerRadius: p.cornerRadius, style: .continuous)
-                        .stroke(p.accent.opacity(isUnlocked ? 0.55 : 0.35), lineWidth: 1.2)
+                        .stroke(p.accent.opacity(access.isUnlocked ? 0.55 : 0.35), lineWidth: 1.2)
                 )
+
+                #if DEBUG
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("DEBUG · SIMULATION BONUS 30 JOURS")
+                        .font(theme.uiFont(size: 11, weight: .bold))
+                        .foregroundStyle(p.muted)
+
+                    Toggle("Simuler l'achat Pack PRO", isOn: $storeKit.debugSimulatedPurchase)
+                        .font(theme.uiFont(size: 13.5, weight: .medium))
+                        .foregroundStyle(p.text)
+                        .tint(p.accent)
+
+                    Button {
+                        appState.debugSimulateWelcomeEnded()
+                    } label: {
+                        Text("Simuler J+31 (fin du mois offert)")
+                            .font(theme.uiFont(size: 13.5, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
+                            .background(Capsule().fill(Color.orange))
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        storeKit.debugSimulatedPurchase = false
+                        appState.debugResetWelcomeToDayZero()
+                    } label: {
+                        Text("Réinitialiser à J0 (nouvel utilisateur)")
+                            .font(theme.uiFont(size: 13.5, weight: .semibold))
+                            .foregroundStyle(p.text)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
+                            .background(Capsule().fill(p.barTrack))
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(14)
+                .notEdCard(theme: theme)
+                #endif
             }
             .frame(maxWidth: 680)
             .frame(maxWidth: .infinity)
@@ -396,6 +522,19 @@ private struct SettingsProSubpage: View {
         .navigationTitle("Pack PRO")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
+    }
+
+    private func proBullet(_ text: String, theme: NotEdThemeID) -> some View {
+        let p = theme.palette
+        return HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "checkmark.circle.fill")
+                .font(.system(size: 12.5))
+                .foregroundStyle(p.accent)
+                .padding(.top, 2)
+            Text(text)
+                .font(theme.uiFont(size: 13))
+                .foregroundStyle(p.text)
+        }
     }
 }
 
@@ -408,13 +547,14 @@ private struct SettingsThemeSubpage: View {
     var body: some View {
         let theme = appState.activeTheme
         let p = theme.palette
+        let effectivePro = appState.effectiveIsProUnlocked(storeKit: storeKit)
 
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     NotEdSectionTitle(title: "CHOIX DU THÈME", theme: theme)
                     Spacer()
-                    if !storeKit.isProUnlocked {
+                    if !effectivePro {
                         Text("Aperçu 20s gratuit")
                             .font(theme.uiFont(size: 11))
                             .foregroundStyle(p.muted)
@@ -425,7 +565,7 @@ private struct SettingsThemeSubpage: View {
                     ForEach(NotEdThemeID.allCases) { item in
                         let isSelected = appState.activeTheme == item
                         Button {
-                            appState.selectTheme(item, isProUnlocked: storeKit.isProUnlocked)
+                            appState.selectTheme(item, isProUnlocked: effectivePro)
                         } label: {
                             VStack(alignment: .leading, spacing: 6) {
                                 RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -441,7 +581,7 @@ private struct SettingsThemeSubpage: View {
                                         .foregroundStyle(p.text)
                                         .lineLimit(1)
                                     Spacer()
-                                    if item.isPro && !storeKit.isProUnlocked {
+                                    if item.isPro && !effectivePro {
                                         Text("★")
                                             .font(theme.uiFont(size: 12))
                                             .foregroundStyle(p.accent)

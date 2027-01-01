@@ -90,8 +90,15 @@ fun SettingsSheet(
 ) {
     val themeId = state.activeTheme
     val p = themeId.palette(isSystemInDarkTheme())
-    var page by remember { mutableStateOf(SettingsPage.ROOT) }
+    var page by remember { mutableStateOf(if (state.openSettingsOnPro) SettingsPage.PRO else SettingsPage.ROOT) }
     var editingSubject by remember { mutableStateOf<ComputedSubject?>(null) }
+
+    androidx.compose.runtime.LaunchedEffect(state.openSettingsOnPro) {
+        if (state.openSettingsOnPro) {
+            page = SettingsPage.PRO
+            vm.consumeOpenSettingsOnPro()
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -160,7 +167,7 @@ fun SettingsSheet(
                 SettingsPage.PERIODS -> PeriodsSettingsPage(state = state, vm = vm)
                 SettingsPage.ADVANCED -> AdvancedSettingsPage(state = state, vm = vm, onLogout = onLogout)
                 SettingsPage.BUG_REPORT -> BugReportPage(vm = vm, themeId = themeId)
-                SettingsPage.PRO -> ProSettingsPage(themeId = themeId)
+                SettingsPage.PRO -> ProSettingsPage(state = state, vm = vm, themeId = themeId)
             }
         }
     }
@@ -230,11 +237,27 @@ private fun RootSettingsPage(
         }
     }
 
+    val proAccess = state.proAccess
+    val proPrice = app.noted.shared.domain.entitlement.WelcomeBonusManager.DEFAULT_PRICE_LABEL
+    val proSubtitle = when (proAccess.state) {
+        app.noted.shared.domain.entitlement.ProAccessState.PURCHASED -> "Actif · Débloqué à vie"
+        app.noted.shared.domain.entitlement.ProAccessState.DEMO -> "Mode Démo · Tout débloqué"
+        app.noted.shared.domain.entitlement.ProAccessState.WELCOME_ACTIVE ->
+            if (proAccess.daysRemaining == 1) "Accès offert · 1 jour restant" else "Accès offert · ${proAccess.daysRemaining} jours restants"
+        app.noted.shared.domain.entitlement.ProAccessState.EXPIRED -> "Période offerte terminée · Débloquer à vie"
+    }
+    val proBadge = when (proAccess.state) {
+        app.noted.shared.domain.entitlement.ProAccessState.PURCHASED -> "Actif"
+        app.noted.shared.domain.entitlement.ProAccessState.DEMO -> "Démo"
+        app.noted.shared.domain.entitlement.ProAccessState.WELCOME_ACTIVE -> "J-${proAccess.daysRemaining}"
+        app.noted.shared.domain.entitlement.ProAccessState.EXPIRED -> proPrice
+    }
+
     NotEdCard(
         themeId = themeId,
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.2.dp, p.accent.copy(alpha = 0.4f), RoundedCornerShape(p.cornerRadius)),
+            .border(1.2.dp, p.accent.copy(alpha = if (proAccess.isUnlocked) 0.55f else 0.35f), RoundedCornerShape(p.cornerRadius)),
     ) {
         Row(
             modifier = Modifier
@@ -246,7 +269,7 @@ private fun RootSettingsPage(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text("Pack PRO", style = themeId.uiStyle(size = 14.5.sp, weight = FontWeight.Bold, color = p.text))
-                Text("Thèmes & outils avancés", style = themeId.uiStyle(size = 11.5.sp, color = p.muted))
+                Text(proSubtitle, style = themeId.uiStyle(size = 11.5.sp, color = p.muted))
             }
             Box(
                 modifier = Modifier
@@ -254,7 +277,7 @@ private fun RootSettingsPage(
                     .background(p.accentSoft)
                     .padding(horizontal = 8.dp, vertical = 3.dp),
             ) {
-                Text("Bientôt", style = themeId.uiStyle(size = 10.5.sp, weight = FontWeight.Bold, color = p.accent))
+                Text(proBadge, style = themeId.uiStyle(size = 10.5.sp, weight = FontWeight.Bold, color = p.accent))
             }
             Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = p.muted)
         }
@@ -307,31 +330,115 @@ private fun DisplaySettingsPage(state: MainUiState, vm: MainViewModel) {
 }
 
 @Composable
-private fun ProSettingsPage(themeId: NotEdThemeId) {
+private fun ProSettingsPage(state: MainUiState, vm: MainViewModel, themeId: NotEdThemeId) {
     val p = themeId.palette(isSystemInDarkTheme())
+    val access = state.proAccess
+    val price = app.noted.shared.domain.entitlement.WelcomeBonusManager.DEFAULT_PRICE_LABEL
+    val headline = when (access.state) {
+        app.noted.shared.domain.entitlement.ProAccessState.PURCHASED -> "★ Pack PRO actif"
+        app.noted.shared.domain.entitlement.ProAccessState.DEMO -> "★ Pack PRO (Mode Démo)"
+        app.noted.shared.domain.entitlement.ProAccessState.WELCOME_ACTIVE -> "★ Pack PRO offert (bienvenue)"
+        app.noted.shared.domain.entitlement.ProAccessState.EXPIRED -> "★ Pack PRO"
+    }
+    val badge = when (access.state) {
+        app.noted.shared.domain.entitlement.ProAccessState.PURCHASED -> "À vie"
+        app.noted.shared.domain.entitlement.ProAccessState.DEMO -> "Démo"
+        app.noted.shared.domain.entitlement.ProAccessState.WELCOME_ACTIVE ->
+            if (access.daysRemaining == 1) "1 jour restant" else "${access.daysRemaining} jours restants"
+        app.noted.shared.domain.entitlement.ProAccessState.EXPIRED -> "$price · À vie"
+    }
+    val description = when (access.state) {
+        app.noted.shared.domain.entitlement.ProAccessState.PURCHASED ->
+            "Merci ! L'EDT, les Messages, le simulateur « Et si… » et tous les thèmes créatifs sont débloqués à vie."
+        app.noted.shared.domain.entitlement.ProAccessState.DEMO ->
+            "En mode Démo, tout est débloqué pour tester. Sur un vrai compte, le Pack PRO est offert pendant 30 jours puis disponible à vie en paiement unique."
+        app.noted.shared.domain.entitlement.ProAccessState.WELCOME_ACTIVE ->
+            "Profite gratuitement de toute l'app pendant 30 jours à compter de ta première vraie connexion. Ensuite, tu pourras débloquer le Pack PRO à vie."
+        app.noted.shared.domain.entitlement.ProAccessState.EXPIRED ->
+            "Ta période de bienvenue offerte de 30 jours est terminée. Tes Notes et Devoirs restent gratuits à vie — le paiement Google Play sera activé très bientôt."
+    }
+
     NotEdCard(
         themeId = themeId,
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.2.dp, p.accent.copy(alpha = 0.4f), RoundedCornerShape(p.cornerRadius)),
+            .border(1.2.dp, p.accent.copy(alpha = if (access.isUnlocked) 0.55f else 0.35f), RoundedCornerShape(p.cornerRadius)),
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                Text("★ Pack PRO", style = themeId.uiStyle(size = 17.sp, weight = FontWeight.Bold, color = p.text))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(headline, style = themeId.uiStyle(size = 16.5.sp, weight = FontWeight.Bold, color = p.text), modifier = Modifier.weight(1f))
                 Box(
                     modifier = Modifier
                         .clip(CircleShape)
                         .background(p.accentSoft)
                         .padding(horizontal = 8.dp, vertical = 3.dp),
                 ) {
-                    Text("Bientôt", style = themeId.uiStyle(size = 11.sp, weight = FontWeight.Bold, color = p.accent))
+                    Text(badge, style = themeId.uiStyle(size = 11.sp, weight = FontWeight.Bold, color = p.accent))
                 }
             }
-            Text(
-                text = "Le Pack PRO (thèmes créatifs, simulateur « Et si… » et outils avancés) arrivera sur Google Play lors de la publication.",
-                style = themeId.uiStyle(size = 13.5.sp, color = p.muted),
-            )
+            Text(description, style = themeId.uiStyle(size = 13.sp, color = p.muted))
+
+            HorizontalDivider(color = p.cardBorder)
+            Text("INCLUS DANS LE PACK PRO", style = themeId.uiStyle(size = 11.sp, weight = FontWeight.Bold, color = p.accent))
+            ProBullet("Emploi du temps, parité A / B & alertes « New »", themeId)
+            ProBullet("Messages reçus, envoyés, dossiers & filtres", themeId)
+            ProBullet("Simulateur & objectifs « Et si… »", themeId)
+            ProBullet("4 thèmes créatifs (Surligneur, Shadow, Néon Bleu & Rose)", themeId)
+
+            HorizontalDivider(color = p.cardBorder)
+            Text("GRATUIT À VIE", style = themeId.uiStyle(size = 11.sp, weight = FontWeight.Bold, color = p.muted))
+            ProBullet("Notes, moyennes, courbes d'évolution & radar", themeId)
+            ProBullet("Devoirs, contenus de séance & badges « New »", themeId)
+            ProBullet("Thèmes notED, Natif (Android) & iOS (Clair / Sombre)", themeId)
         }
+    }
+
+    if (app.noted.client.BuildConfig.DEBUG) {
+        NotEdCard(themeId = themeId, modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("DEBUG · SIMULATION BONUS 30 JOURS", style = themeId.uiStyle(size = 11.sp, weight = FontWeight.Bold, color = p.muted))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text("Simuler l'achat Pack PRO", style = themeId.uiStyle(size = 13.5.sp, weight = FontWeight.Medium, color = p.text))
+                    Switch(
+                        checked = state.isPurchasedPro,
+                        onCheckedChange = vm::debugSetSimulatedPurchase,
+                        colors = SwitchDefaults.colors(checkedTrackColor = p.accent),
+                    )
+                }
+                Button(
+                    onClick = vm::debugSimulateWelcomeEnded,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF97316), contentColor = Color.White),
+                ) {
+                    Text("Simuler J+31 (fin du mois offert)", style = themeId.uiStyle(size = 13.5.sp, weight = FontWeight.SemiBold, color = Color.White))
+                }
+                OutlinedButton(
+                    onClick = vm::debugResetWelcomeToDayZero,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = CircleShape,
+                ) {
+                    Text("Réinitialiser à J0 (nouvel utilisateur)", style = themeId.uiStyle(size = 13.5.sp, weight = FontWeight.SemiBold, color = p.text))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProBullet(text: String, themeId: NotEdThemeId) {
+    val p = themeId.palette(isSystemInDarkTheme())
+    Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Icon(Icons.Rounded.Check, contentDescription = null, tint = p.accent, modifier = Modifier.size(15.dp).padding(top = 2.dp))
+        Text(text, style = themeId.uiStyle(size = 12.5.sp, color = p.text))
     }
 }
 
@@ -375,7 +482,7 @@ private fun ThemeSettingsPage(state: MainUiState, vm: MainViewModel) {
                         }
                     }
                     Text(
-                        text = candidate.displayName,
+                        text = if (candidate.isPro && !state.proAccess.isUnlocked) "★ ${candidate.displayName}" else candidate.displayName,
                         style = themeId.uiStyle(size = 12.sp, weight = if (selected) FontWeight.Bold else FontWeight.Medium, color = p.text),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
