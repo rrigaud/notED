@@ -1,29 +1,71 @@
 {
-  "identifier" : "E73DDD49-0000-4000-8000-000000000001",
+  "appPolicies" : {
+    "eula" : "",
+    "policies" : [
+      {
+        "locale" : "fr_FR",
+        "policyText" : "",
+        "policyURL" : ""
+      }
+    ]
+  },
+  "identifier" : "E4A9F2D1",
   "nonRenewingSubscriptions" : [
 
   ],
   "products" : [
     {
-      "displayPrice" : "0.99",
+      "displayPrice" : "3.99",
       "familyShareable" : true,
-      "internalID" : "1000000001",
+      "internalID" : "A1B2C3D4",
       "localizations" : [
         {
-          "description" : "Simulateur Et si…, calculateur d'objectifs et thèmes créatifs à vie.",
-          "displayName" : "notED Pack Pro",
+          "description" : "Devoirs, contenus de séance, Messages, simulateur « Et si… » et 4 thèmes créatifs.",
+          "displayName" : "Pack PRO à vie",
           "locale" : "fr_FR"
         }
       ],
       "productID" : "noted_pro_lifetime",
-      "referenceName" : "notED Pack Pro",
+      "referenceName" : "Pack PRO à vie",
       "type" : "NonConsumable"
     }
   ],
   "settings" : {
     "_failTransactionsEnabled" : false,
     "_locale" : "fr_FR",
-    "_storefront" : "FRA"
+    "_storefront" : "FRA",
+    "_storeKitErrors" : [
+      {
+        "current" : null,
+        "enabled" : false,
+        "name" : "Load Products"
+      },
+      {
+        "current" : null,
+        "enabled" : false,
+        "name" : "Purchase"
+      },
+      {
+        "current" : null,
+        "enabled" : false,
+        "name" : "Verification"
+      },
+      {
+        "current" : null,
+        "enabled" : false,
+        "name" : "App Store Sync"
+      },
+      {
+        "current" : null,
+        "enabled" : false,
+        "name" : "Restore Purchases"
+      },
+      {
+        "current" : null,
+        "enabled" : false,
+        "name" : "Billing Issues"
+      }
+    ]
   },
   "subscriptionGroups" : [
 

@@ -185,7 +185,7 @@ struct SimulatorView: View {
                 }
 
                 if isLocked {
-                    VStack(spacing: 0) {
+                    VStack(spacing: 4) {
                         Divider().overlay(p.cardBorder)
                         ProFloatingBanner(
                             theme: theme,
@@ -196,8 +196,16 @@ struct SimulatorView: View {
                             Task { await storeKit.purchasePro() }
                         }
                         .padding(.horizontal, 16)
-                        .padding(.vertical, 10)
+                        .padding(.top, 10)
+                        if let msg = storeKit.statusMessage {
+                            Text(msg)
+                                .font(theme.uiFont(size: 11.5))
+                                .foregroundStyle(p.muted)
+                                .multilineTextAlignment(.center)
+                                .padding(.horizontal, 16)
+                        }
                     }
+                    .padding(.bottom, 10)
                 }
             }
             .background {

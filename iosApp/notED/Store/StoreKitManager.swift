@@ -53,8 +53,20 @@ final class StoreKitManager: ObservableObject {
         do {
             let products = try await Product.products(for: [Self.proProductID])
             product = products.first
+            #if DEBUG
+            if product == nil {
+                print("[StoreKit] Product.products returned empty for \(Self.proProductID)")
+            } else {
+                print("[StoreKit] Loaded product: \(product!.id) - \(product!.displayPrice)")
+            }
+            #endif
         } catch {
+            #if DEBUG
+            print("[StoreKit] loadProduct error: \(error)")
+            statusMessage = "DEBUG StoreKit: \(error.localizedDescription)"
+            #else
             statusMessage = nil
+            #endif
         }
     }
 
