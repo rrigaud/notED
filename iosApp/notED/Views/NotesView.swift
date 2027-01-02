@@ -238,8 +238,11 @@ private struct NotesOverviewPane: View {
                     .padding(.leading, 12)
                     .padding(.trailing, 10)
                     .padding(.vertical, 10)
-                    .background(isSelected ? p.accentSoft : p.accentSoft.opacity(isDark ? 0.22 : 0.14))
-                    .clipShape(RoundedRectangle(cornerRadius: p.cornerRadius, style: .continuous))
+                    .background(
+                        isSelected ? p.accentSoft : p.accentSoft.opacity(isDark ? 0.22 : 0.14),
+                        in: RoundedRectangle(cornerRadius: p.cornerRadius, style: .continuous)
+                    )
+                    .notEdCard(theme: theme)
                     .overlay(
                         RoundedRectangle(cornerRadius: p.cornerRadius, style: .continuous)
                             .stroke(p.accent.opacity(isSelected ? 0.90 : 0.50), lineWidth: isSelected ? 2 : 1.3)
