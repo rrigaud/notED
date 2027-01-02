@@ -49,7 +49,7 @@
   <div class="card">
     <span class="badge">Zéro pub · Zéro serveur tiers · Open source MIT</span>
     <h1>Politique de confidentialité</h1>
-    <div class="meta">Dernière mise à jour : 26 décembre 2026 — Applicable à notED sur iOS, iPadOS, macOS et Android.</div>
+    <div class="meta">Dernière mise à jour : 2 janvier 2027 — Applicable à notED sur iOS, iPadOS, macOS et Android.</div>
 
     <h2>1. Principe général</h2>
     <p><strong>notED</strong> est un client indépendant et open source (licence MIT) permettant aux élèves et parents de consulter leurs données scolaires <strong>EcoleDirecte</strong>. L’application ne dispose d’<strong>aucun serveur intermédiaire</strong>, n’intègre <strong>aucune publicité</strong> et n’utilise <strong>aucun traceur analytique ou marketing</strong>.</p>
@@ -59,18 +59,20 @@
       <li><strong>Identifiants et jetons de session (dont QCM double authentification) :</strong> stockés exclusivement dans le coffre-fort matériel chiffré de votre système (<strong>Keychain</strong> sur iOS / iPadOS / macOS, <strong>Keystore</strong> sur Android).</li>
       <li><strong>Données scolaires (notes, devoirs, contenus, emploi du temps, messages) :</strong> récupérées directement en HTTPS depuis les serveurs officiels d’EcoleDirecte (<code>api.ecoledirecte.com</code>) et mises en cache localement sur l’appareil uniquement pour permettre la consultation hors ligne.</li>
       <li><strong>Préférences d’affichage :</strong> thème choisi, icônes, couleurs et ordre des matières, périodes visibles, état local des devoirs cochés, enregistrés localement sur l’appareil (<code>UserDefaults</code> sur Apple / préférences locales sur Android).</li>
+      <li><strong>Date de première connexion réelle (Pack PRO) :</strong> enregistrée localement dans le stockage sécurisé de l’appareil (<strong>Keychain</strong> / préférences persistantes Android) uniquement pour calculer la période offerte de 30 jours du Pack PRO. Cette date n’est jamais transmise à un serveur tiers.</li>
     </ul>
 
-    <h2>3. Aucun partage commercial</h2>
+    <h2>3. Achats intégrés &amp; aucun partage commercial</h2>
     <p>notED ne collecte, ne vend, ne loue et ne transmet jamais vos données personnelles, scolaires ou d’identification à des tiers.</p>
+    <p>L’achat unique facultatif <strong>Pack PRO à vie</strong> est traité intégralement par <strong>Apple (App Store / StoreKit)</strong> ou <strong>Google (Google Play Billing)</strong> : notED n’a jamais accès à vos coordonnées bancaires ni à votre moyen de paiement.</p>
 
-    <h2>4. Rapport d’incident anonymisé (strictement facultatif)</h2>
-    <p>Si vous appuyez volontairement sur <strong>« Signaler un problème »</strong> puis sur <strong>« Envoyer le rapport »</strong>, l’application transmet un message technique <strong>anonymisé</strong> via un formulaire Google Forms sécurisé, contenant uniquement :</p>
+    <h2>4. Bug ou idée d’amélioration (strictement facultatif)</h2>
+    <p>Si vous appuyez volontairement sur <strong>« Bug ou idée d’amélioration »</strong> puis envoyez le formulaire, l’application transmet un message <strong>anonyme</strong> via un formulaire Google Forms sécurisé, contenant uniquement :</p>
     <ul>
       <li>la version de l’application, la plateforme (iOS / Android), la version du système et le type d’appareil (ex. iPhone, iPad) ;</li>
-      <li>le type de profil (élève, parent ou démo) et le contexte d’ouverture du signalement ;</li>
-      <li>les derniers événements techniques anonymisés (codes HTTP, codes retour API, compteurs, <em>noms</em> de champs JSON observés) ;</li>
-      <li>le commentaire facultatif que vous décidez d’écrire (merci de ne jamais y saisir de donnée personnelle).</li>
+      <li>le type de profil (élève, parent ou démo), la catégorie choisie (<em>bug</em> ou <em>idée</em>) et le contexte d’ouverture ;</li>
+      <li><strong>uniquement pour un bug</strong> : les derniers événements techniques anonymisés (codes HTTP, codes retour API, compteurs, <em>noms</em> de champs JSON observés) — aucun journal technique n’est transmis pour une idée d’amélioration ;</li>
+      <li>le message que vous décidez d’écrire (merci de ne jamais y saisir de donnée personnelle).</li>
     </ul>
     <p>Aucun nom, prénom, identifiant, mot de passe, note, texte de devoir, message ou pièce jointe n’est jamais inclus. Vous pouvez consulter le contenu JSON exact avant chaque envoi.</p>
 
@@ -78,7 +80,7 @@
     <p>notED étant conçu pour des élèves et leurs familles, la minimisation des données est totale : aucune donnée nominative n’est stockée hors de l’appareil de l’utilisateur.</p>
 
     <h2>6. Suppression de vos données</h2>
-    <p>Vous pouvez effacer instantanément vos identifiants et votre session via <em>Réglages → Réglages avancés → Se déconnecter</em>. La désinstallation de l’application supprime définitivement l’intégralité du cache et des préférences locales.</p>
+    <p>Vous pouvez effacer instantanément vos identifiants et votre session via <em>Réglages → Réglages avancés → Se déconnecter</em>. La désinstallation de l’application supprime définitivement le cache scolaire et les préférences locales (seul l’horodatage anonyme de première connexion utilisé pour le bonus de bienvenue peut être conservé localement dans le Keychain / stockage sécurisé de l’appareil).</p>
 
     <h2>7. Indépendance &amp; Contact</h2>
     <p>notED est un projet indépendant non affilié à EcoleDirecte / Aplim. Son code source est intégralement consultable sur <a href="https://github.com/rrigaud/notED" target="_blank" rel="noopener">GitHub</a>. Pour toute question relative à la confidentialité, vous pouvez utiliser la page <a href="support.html">Support</a>.</p>
