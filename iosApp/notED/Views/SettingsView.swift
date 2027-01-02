@@ -362,7 +362,7 @@ private struct SettingsProSubpage: View {
         case .purchased:
             headline = "★ Pack PRO actif"
             badge = "À vie"
-            description = "Merci ! L'EDT, les Messages, le simulateur « Et si… » et tous les thèmes créatifs sont débloqués à vie sur ton compte Apple."
+            description = "Merci ! Les Devoirs, les Messages, le simulateur « Et si… » et tous les thèmes créatifs sont débloqués à vie sur ton compte Apple."
         case .demo:
             headline = "★ Pack PRO (Mode Démo)"
             badge = "Démo"
@@ -375,7 +375,7 @@ private struct SettingsProSubpage: View {
         case .expired:
             headline = "★ Pack PRO"
             badge = "\(price) · À vie"
-            description = "Ta période de bienvenue offerte de 30 jours est terminée. Tes Notes et Devoirs restent gratuits à vie — débloque le Pack PRO en un paiement unique (sans abonnement)."
+            description = "Ta période de bienvenue offerte de 30 jours est terminée. Tes Notes et ton EdT restent gratuits à vie — débloque le Pack PRO en un paiement unique (sans abonnement)."
         @unknown default:
             headline = "★ Pack PRO"
             badge = "\(price) · À vie"
@@ -408,7 +408,7 @@ private struct SettingsProSubpage: View {
                         Text("INCLUS DANS LE PACK PRO")
                             .font(theme.uiFont(size: 11, weight: .bold))
                             .foregroundStyle(p.accent)
-                        proBullet("Emploi du temps, parité A / B & alertes « New »", theme: theme)
+                        proBullet("Devoirs, contenus de séance & badges « New »", theme: theme)
                         proBullet("Messages reçus, envoyés, dossiers & filtres", theme: theme)
                         proBullet("Simulateur & objectifs « Et si… »", theme: theme)
                         proBullet("4 thèmes créatifs (Surligneur, Shadow, Néon Bleu & Rose)", theme: theme)
@@ -421,7 +421,7 @@ private struct SettingsProSubpage: View {
                             .font(theme.uiFont(size: 11, weight: .bold))
                             .foregroundStyle(p.muted)
                         proBullet("Notes, moyennes, courbes d'évolution & radar", theme: theme)
-                        proBullet("Devoirs, contenus de séance & badges « New »", theme: theme)
+                        proBullet("EdT, parité A / B & alertes « New »", theme: theme)
                         proBullet("Thèmes notED & iOS (Auto / Clair / Sombre)", theme: theme)
                     }
 

@@ -24,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
@@ -205,6 +206,10 @@ fun SimulatorSheet(
                             .alpha(if (isLocked) 0.55f else 1f),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
+                SimHelpBubble(
+                    text = "Choisis la matière, le barème et le coefficient.",
+                    themeId = themeId,
+                )
                 NotEdCard(themeId = themeId, modifier = Modifier.fillMaxWidth()) {
                     Column(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -320,6 +325,14 @@ fun SimulatorSheet(
                 }
 
                 // 2. Sélecteur de mode : « Si j'ai… » / « Si je veux… »
+                SimHelpBubble(
+                    text = if (isHaveMode) {
+                        "Indique ta note imaginée à gauche pour voir les nouvelles moyennes à droite."
+                    } else {
+                        "Indique la moyenne visée à droite pour voir la note à obtenir à gauche."
+                    },
+                    themeId = themeId,
+                )
                 NotEdSegmentedBar(
                     themeId = themeId,
                     options = listOf(
@@ -366,7 +379,7 @@ fun SimulatorSheet(
                         if (isHaveMode) {
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
-                                    text = "Note $subjectLabel",
+                                    text = "Note imaginée",
                                     style = themeId.uiStyle(size = 11.5.sp, weight = FontWeight.SemiBold, color = p.muted),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -601,6 +614,35 @@ fun SimulatorSheet(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SimHelpBubble(
+    text: String,
+    themeId: NotEdThemeId,
+) {
+    val p = themeId.palette(isSystemInDarkTheme())
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(p.accentSoft.copy(alpha = if (p.isDark) 0.45f else 0.7f))
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Info,
+            contentDescription = null,
+            tint = p.accent,
+            modifier = Modifier.size(15.dp),
+        )
+        Text(
+            text = text,
+            style = themeId.uiStyle(size = 11.5.sp, weight = FontWeight.Medium, color = p.text),
+            modifier = Modifier.weight(1f),
+        )
     }
 }
 

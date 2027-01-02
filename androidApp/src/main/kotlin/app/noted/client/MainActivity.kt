@@ -169,8 +169,8 @@ private fun AuthenticatedRootShell(state: MainUiState, vm: MainViewModel) {
     val themeId = state.activeTheme
     val p = themeId.palette(isSystemInDarkTheme())
     val isProUnlocked = state.proAccess.isUnlocked
-    val unseenHw = vm.unseenHomeworkCount()
-    val unseenEdt = if (isProUnlocked) vm.unseenEdtChangesCount() else 0
+    val unseenHw = if (isProUnlocked) vm.unseenHomeworkCount() else 0
+    val unseenEdt = vm.unseenEdtChangesCount()
     val unreadMsg = if (isProUnlocked) vm.unreadMessagesCount() else 0
 
     var devoirsMode by remember { mutableStateOf("homework") }
@@ -314,7 +314,7 @@ private fun AuthenticatedRootShell(state: MainUiState, vm: MainViewModel) {
                                 state.activeTab == AppTab.MESSAGES && isProUnlocked -> { mod ->
                                     MessageFolderHeaderButton(state = state, vm = vm, themeId = themeId, modifier = mod)
                                 }
-                                state.activeTab == AppTab.EDT && isProUnlocked -> { mod ->
+                                state.activeTab == AppTab.EDT -> { mod ->
                                     EdtHeaderWeekControl(
                                         pagerState = edtPagerState,
                                         initialPage = edtInitialPage,
@@ -351,36 +351,37 @@ private fun AuthenticatedRootShell(state: MainUiState, vm: MainViewModel) {
                             },
                             onOpenSimulator = { isSimulatorOpen = true },
                             onOpenPackPro = vm::openPackProSettings,
+                            onShowExpiredOverlay = vm::openExpiredOverlay,
                             onZoomGrade = { grade ->
                                 lastZoomedGrade = grade
                                 zoomedGrade = grade
                             },
                             onOpenAttachment = openAttachment,
                         )
-                        AppTab.HOMEWORK -> DevoirsScreenContent(
-                            state = state,
-                            vm = vm,
-                            mode = devoirsMode,
-                            onOpenDocument = openAttachment,
-                        )
-                        AppTab.EDT -> if (isProUnlocked) {
-                            EdtContent(
+                        AppTab.HOMEWORK -> if (isProUnlocked) {
+                            DevoirsScreenContent(
                                 state = state,
                                 vm = vm,
-                                pagerState = edtPagerState,
-                                onLoadWeek = { mon, fri -> vm.loadTimetableWeek(mon, fri, showFeedback = false) },
-                                onRefreshWeek = { mon, fri -> vm.loadTimetableWeek(mon, fri, showFeedback = true) },
+                                mode = devoirsMode,
+                                onOpenDocument = openAttachment,
                             )
                         } else {
                             ProLockedFeatureView(
-                                icon = Icons.Rounded.CalendarMonth,
-                                title = "Emploi du temps",
-                                description = "Retrouve ton emploi du temps, la parité A / B et les badges « New » de changements de cours avec le Pack PRO.",
+                                icon = Icons.AutoMirrored.Rounded.MenuBook,
+                                title = "Devoirs",
+                                description = "Retrouve tous tes devoirs, les contenus de séance, le suivi fait/non fait et les badges « New » avec le Pack PRO.",
                                 themeId = themeId,
                                 priceLabel = state.billingDisplayPrice,
                                 onUnlock = vm::openPackProSettings,
                             )
                         }
+                        AppTab.EDT -> EdtContent(
+                            state = state,
+                            vm = vm,
+                            pagerState = edtPagerState,
+                            onLoadWeek = { mon, fri -> vm.loadTimetableWeek(mon, fri, showFeedback = false) },
+                            onRefreshWeek = { mon, fri -> vm.loadTimetableWeek(mon, fri, showFeedback = true) },
+                        )
                         AppTab.NOTES -> NotesScreenContent(
                             state = state,
                             vm = vm,
@@ -882,13 +883,13 @@ private fun ProTierComparisonList(
     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("GRATUIT À VIE", style = themeId.uiStyle(size = 10.5.sp, weight = FontWeight.Bold, color = freeGreen))
         WelcomeComparisonRow(Icons.Rounded.BarChart, "Notes, moyennes, courbes & radar", freeGreen, "Gratuit", themeId)
-        WelcomeComparisonRow(Icons.AutoMirrored.Rounded.MenuBook, "Devoirs, contenus & badges « New »", freeGreen, "Gratuit", themeId)
+        WelcomeComparisonRow(Icons.Rounded.CalendarMonth, "EdT, parité A / B & alertes « New »", freeGreen, "Gratuit", themeId)
         WelcomeComparisonRow(Icons.Rounded.GridView, "Thèmes notED, Natif & iOS (Clair / Sombre)", freeGreen, "Gratuit", themeId)
 
         androidx.compose.material3.HorizontalDivider(color = p.cardBorder, modifier = Modifier.padding(vertical = 2.dp))
 
         Text("PACK PRO · $price À VIE", style = themeId.uiStyle(size = 10.5.sp, weight = FontWeight.Bold, color = p.accent))
-        WelcomeComparisonRow(Icons.Rounded.CalendarMonth, "Emploi du temps, parité A / B & alertes « New »", p.accent, "PRO", themeId)
+        WelcomeComparisonRow(Icons.AutoMirrored.Rounded.MenuBook, "Devoirs, contenus & badges « New »", p.accent, "PRO", themeId)
         WelcomeComparisonRow(Icons.Rounded.Email, "Messages filtrés par matière", p.accent, "PRO", themeId)
         WelcomeComparisonRow(Icons.Rounded.Tune, "Simulateur & objectifs « Et si… »", p.accent, "PRO", themeId)
         WelcomeComparisonRow(Icons.Rounded.Palette, "4 thèmes (Surligneur, Shadow, Néon Bleu & Rose)", p.accent, "PRO", themeId)

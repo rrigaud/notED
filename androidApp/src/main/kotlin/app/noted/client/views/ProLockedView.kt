@@ -97,7 +97,7 @@ fun ProLockedFeatureView(
                         .padding(horizontal = 12.dp, vertical = 5.dp),
                 ) {
                     Text(
-                        text = "Tes Notes et Devoirs restent gratuits à vie.",
+                        text = "Tes Notes et ton EdT restent gratuits à vie.",
                         style = themeId.uiStyle(size = 12.sp, weight = FontWeight.SemiBold, color = p.text),
                     )
                 }

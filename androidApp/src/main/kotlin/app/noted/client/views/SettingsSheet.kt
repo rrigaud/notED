@@ -317,7 +317,7 @@ private fun DisplaySettingsPage(state: MainUiState, vm: MainViewModel) {
             }
             HorizontalDivider(color = p.cardBorder)
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Semaines A / B (EDT)", style = themeId.uiStyle(size = 14.sp, color = p.text))
+                Text("Semaines A / B (EdT)", style = themeId.uiStyle(size = 14.sp, color = p.text))
                 NotEdSegmentedBar(
                     themeId = themeId,
                     options = EdtWeekParityMode.entries.map { SegmentOption(it.name, it.label) },
@@ -353,13 +353,13 @@ private fun ProSettingsPage(state: MainUiState, vm: MainViewModel, themeId: NotE
     }
     val description = when (access.state) {
         app.noted.shared.domain.entitlement.ProAccessState.PURCHASED ->
-            "Merci ! L'EDT, les Messages, le simulateur « Et si… » et tous les thèmes créatifs sont débloqués à vie."
+            "Merci ! Les Devoirs, les Messages, le simulateur « Et si… » et tous les thèmes créatifs sont débloqués à vie."
         app.noted.shared.domain.entitlement.ProAccessState.DEMO ->
             "En mode Démo, tout est débloqué pour tester. Sur un vrai compte, le Pack PRO est offert pendant 30 jours puis disponible à vie en paiement unique."
         app.noted.shared.domain.entitlement.ProAccessState.WELCOME_ACTIVE ->
             "Profite gratuitement de toute l'app pendant 30 jours à compter de ta première vraie connexion. Ensuite, tu pourras débloquer le Pack PRO à vie."
         app.noted.shared.domain.entitlement.ProAccessState.EXPIRED ->
-            "Ta période de bienvenue offerte de 30 jours est terminée. Tes Notes et Devoirs restent gratuits à vie — débloque le Pack PRO en un paiement unique."
+            "Ta période de bienvenue offerte de 30 jours est terminée. Tes Notes et ton EdT restent gratuits à vie — débloque le Pack PRO en un paiement unique."
     }
 
     NotEdCard(
@@ -388,7 +388,7 @@ private fun ProSettingsPage(state: MainUiState, vm: MainViewModel, themeId: NotE
 
             HorizontalDivider(color = p.cardBorder)
             Text("INCLUS DANS LE PACK PRO", style = themeId.uiStyle(size = 11.sp, weight = FontWeight.Bold, color = p.accent))
-            ProBullet("Emploi du temps, parité A / B & alertes « New »", themeId)
+            ProBullet("Devoirs, contenus de séance & badges « New »", themeId)
             ProBullet("Messages reçus, envoyés, dossiers & filtres", themeId)
             ProBullet("Simulateur & objectifs « Et si… »", themeId)
             ProBullet("4 thèmes créatifs (Surligneur, Shadow, Néon Bleu & Rose)", themeId)
@@ -396,7 +396,7 @@ private fun ProSettingsPage(state: MainUiState, vm: MainViewModel, themeId: NotE
             HorizontalDivider(color = p.cardBorder)
             Text("GRATUIT À VIE", style = themeId.uiStyle(size = 11.sp, weight = FontWeight.Bold, color = p.muted))
             ProBullet("Notes, moyennes, courbes d'évolution & radar", themeId)
-            ProBullet("Devoirs, contenus de séance & badges « New »", themeId)
+            ProBullet("EdT, parité A / B & alertes « New »", themeId)
             ProBullet("Thèmes notED, Natif (Android) & iOS (Clair / Sombre)", themeId)
 
             if (!isPurchased) {

@@ -10,6 +10,7 @@ enum DevoirsMode: String, CaseIterable, Identifiable {
 /// Page Cahier de textes (« Contenu » des séances et « Devoirs » à faire).
 struct DevoirsView: View {
     @EnvironmentObject private var appState: AppState
+    @EnvironmentObject private var storeKit: StoreKitManager
     @Environment(\.colorScheme) private var colorScheme
 
     @State private var mode: DevoirsMode = .homework
@@ -44,6 +45,7 @@ struct DevoirsView: View {
         let theme = appState.activeTheme
         let p = theme.palette
         let isDark = (theme.preferredColorScheme ?? colorScheme) == .dark
+        let effectivePro = appState.effectiveIsProUnlocked(storeKit: storeKit)
 
         let modePicker = AnyView(
             Picker("Mode", selection: $mode) {
@@ -61,9 +63,21 @@ struct DevoirsView: View {
                 SharedHeaderView(
                     appState: appState,
                     showPeriodBar: false,
-                    customSegmentPicker: modePicker
+                    customSegmentPicker: effectivePro ? modePicker : nil
                 )
 
+                if !effectivePro {
+                    ProLockedFeatureView(
+                        icon: "text.book.closed.fill",
+                        title: "Devoirs",
+                        description: "Retrouve tous tes devoirs, les contenus de séance, le suivi fait/non fait et les badges « New » avec le Pack PRO.",
+                        theme: theme,
+                        priceLabel: storeKit.displayPrice,
+                        isPurchasing: storeKit.isPurchasing,
+                        onUnlock: { appState.openPackProSettings() },
+                        onRestore: { Task { await storeKit.restorePurchases() } }
+                    )
+                } else {
                 if let payload = appState.homeworkPayload {
                     let filterSubjects = availableSubjects(from: payload, mode: mode)
                     if !filterSubjects.isEmpty {
@@ -153,6 +167,7 @@ struct DevoirsView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
                 }
                 .background {
                     ThemeBackgroundView(theme: theme)

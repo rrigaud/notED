@@ -355,7 +355,7 @@ fun EdtContent(
                             if (hasChange) {
                                 Icon(
                                     imageVector = Icons.Rounded.EventBusy,
-                                    contentDescription = "Changement d'EDT",
+                                    contentDescription = "Changement d'EdT",
                                     tint = changeIconColor,
                                     modifier = Modifier.size(12.5.dp),
                                 )

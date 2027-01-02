@@ -30,6 +30,7 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -47,6 +48,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -104,6 +106,7 @@ fun AccueilDashboardContent(
     onOpenAllNotesAnnual: () -> Unit,
     onOpenSimulator: () -> Unit,
     onOpenPackPro: () -> Unit = {},
+    onShowExpiredOverlay: () -> Unit = onOpenPackPro,
     onZoomGrade: (ComputedGrade) -> Unit,
     onOpenAttachment: (fileId: Long, fileType: String, fileName: String) -> Unit = { _, _, _ -> },
 ) {
@@ -147,13 +150,17 @@ fun AccueilDashboardContent(
                     .padding(top = 4.dp, bottom = 94.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                // 1. Widget Devoirs restants (Variante E1 exacte d'iOS)
+                val isProLocked = !state.proAccess.isUnlocked
+
+                // 1. Widget Devoirs restants (aperçu live conservé même à J+31, clic -> carte J+31)
                 Box(modifier = Modifier.fillMaxWidth()) {
                     HomeworkTimelineWidget(
                         upcomingDays = upcomingDays,
                         themeId = themeId,
                         doneOverrides = doneOverrides,
+                        isProLocked = isProLocked,
                         onTapBucket = { expandedBucket = it },
+                        onTapLocked = onShowExpiredOverlay,
                     )
                     WidgetRefreshOverlay(
                         isLoading = state.isLoadingHomework,
@@ -166,62 +173,26 @@ fun AccueilDashboardContent(
                     )
                 }
 
-                // 2. Widget Messages (3 derniers messages compacts, ou carte Pack PRO si bonus terminé)
+                // 2. Widget Messages (aperçu live conservé même à J+31, clic -> carte J+31)
                 Box(modifier = Modifier.fillMaxWidth()) {
-                    if (state.proAccess.isUnlocked) {
-                        MessagesWidget(
-                            messages = recentMessages,
-                            locallyReadIds = state.locallyReadMessageIds,
-                            vm = vm,
-                            themeId = themeId,
-                            onTapMessage = { openedMessage = it },
-                        )
-                        WidgetRefreshOverlay(
-                            isLoading = state.isLoadingMessages,
-                            loadingLabel = "Mise à jour des messages…",
-                            errorMessage = if (recentMessages.isEmpty()) state.messagesError else null,
-                            cornerRadius = cardCorner,
-                            themeId = themeId,
-                            onRetry = vm::refreshMessages,
-                            modifier = Modifier.matchParentSize(),
-                        )
-                    } else {
-                        val p = themeId.palette(isSystemInDarkTheme())
-                        app.noted.client.theme.NotEdCard(
-                            themeId = themeId,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable(onClick = onOpenPackPro),
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(13.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    Icon(Icons.Rounded.Email, contentDescription = null, tint = p.text, modifier = Modifier.size(15.dp))
-                                    Text("Messages", style = themeId.uiStyle(size = 14.sp, weight = FontWeight.Bold, color = p.text))
-                                    Spacer(modifier = Modifier.weight(1f))
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(CircleShape)
-                                            .background(p.accentSoft)
-                                            .padding(horizontal = 8.dp, vertical = 2.dp),
-                                    ) {
-                                        Text("Pack PRO", style = themeId.uiStyle(size = 10.sp, weight = FontWeight.Bold, color = p.accent))
-                                    }
-                                }
-                                HorizontalDivider(color = p.cardBorder.copy(alpha = 0.65f))
-                                Text(
-                                    text = "Bonus de bienvenue de 30 jours terminé · Débloque les Messages, l'EDT et les thèmes créatifs (${state.billingDisplayPrice}).",
-                                    style = themeId.uiStyle(size = 12.sp, color = p.muted),
-                                )
-                            }
-                        }
-                    }
+                    MessagesWidget(
+                        messages = recentMessages,
+                        locallyReadIds = state.locallyReadMessageIds,
+                        vm = vm,
+                        themeId = themeId,
+                        isProLocked = isProLocked,
+                        onTapMessage = { openedMessage = it },
+                        onTapLocked = onShowExpiredOverlay,
+                    )
+                    WidgetRefreshOverlay(
+                        isLoading = state.isLoadingMessages,
+                        loadingLabel = "Mise à jour des messages…",
+                        errorMessage = if (recentMessages.isEmpty()) state.messagesError else null,
+                        cornerRadius = cardCorner,
+                        themeId = themeId,
+                        onRetry = vm::refreshMessages,
+                        modifier = Modifier.matchParentSize(),
+                    )
                 }
 
                 // 3. Widget Moyenne et notes (occupe tout l'espace libre sans jamais tronquer une progressbar)
@@ -280,11 +251,38 @@ fun AccueilDashboardContent(
 }
 
 @Composable
+private fun WidgetProLockPill(themeId: NotEdThemeId) {
+    val p = themeId.palette(isSystemInDarkTheme())
+    Row(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(p.accentSoft)
+            .padding(horizontal = 8.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Lock,
+            contentDescription = null,
+            tint = p.accent,
+            modifier = Modifier.size(10.dp),
+        )
+        Text(
+            text = "Pack PRO",
+            style = themeId.uiStyle(size = 10.sp, weight = FontWeight.Bold, color = p.accent),
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
 private fun HomeworkTimelineWidget(
     upcomingDays: List<Pair<String, List<HomeworkEntry>>>,
     themeId: NotEdThemeId,
     doneOverrides: Map<String, Boolean>,
+    isProLocked: Boolean = false,
     onTapBucket: (HomeworkBucket) -> Unit,
+    onTapLocked: () -> Unit = {},
 ) {
     val isDone: (HomeworkEntry) -> Boolean = { entry -> doneOverrides[entry.id] ?: entry.isDone }
     val p = themeId.palette(isSystemInDarkTheme())
@@ -293,6 +291,7 @@ private fun HomeworkTimelineWidget(
     val futureEntries = upcomingDays.drop(5).flatMap { it.second }
 
     NotEdCard(themeId = themeId, modifier = Modifier.fillMaxWidth()) {
+        Box(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -310,18 +309,24 @@ private fun HomeworkTimelineWidget(
                     style = themeId.uiStyle(size = 14.sp, weight = FontWeight.Bold, color = p.text),
                 )
                 Spacer(modifier = Modifier.weight(1f))
-                Text(
-                    text = "Cliquez sur les cercles",
-                    style = themeId.uiStyle(size = 11.sp, weight = FontWeight.Medium, color = p.muted),
-                    maxLines = 1,
-                )
+                if (isProLocked) {
+                    WidgetProLockPill(themeId = themeId)
+                } else {
+                    Text(
+                        text = "Clique sur les cercles",
+                        style = themeId.uiStyle(size = 11.sp, weight = FontWeight.Medium, color = p.muted),
+                        maxLines = 1,
+                    )
+                }
             }
 
             HorizontalDivider(color = p.cardBorder.copy(alpha = 0.65f))
 
             if (heroDay != null) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .alpha(if (isProLocked) 0.78f else 1f),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
@@ -372,6 +377,18 @@ private fun HomeworkTimelineWidget(
                     Text("Aucun devoir à venir pour le moment.", style = themeId.uiStyle(size = 13.sp, color = p.muted))
                 }
             }
+        }
+        if (isProLocked) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .clickable(
+                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                        indication = null,
+                        onClick = onTapLocked,
+                    ),
+            )
+        }
         }
     }
 }
@@ -708,7 +725,7 @@ private fun SummaryAndGradesWidget(
                 )
                 Spacer(modifier = Modifier.weight(1f))
                 Text(
-                    text = "Cliquez sur les barres",
+                    text = "Clique sur les barres",
                     style = themeId.uiStyle(size = 11.sp, weight = FontWeight.Medium, color = p.muted),
                 )
             }
@@ -916,10 +933,13 @@ private fun MessagesWidget(
     locallyReadIds: Set<Long>,
     vm: MainViewModel,
     themeId: NotEdThemeId,
+    isProLocked: Boolean = false,
     onTapMessage: (MailMessage) -> Unit,
+    onTapLocked: () -> Unit = {},
 ) {
     val p = themeId.palette(isSystemInDarkTheme())
     NotEdCard(themeId = themeId, modifier = Modifier.fillMaxWidth()) {
+        Box(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -932,10 +952,14 @@ private fun MessagesWidget(
                     style = themeId.uiStyle(size = 14.sp, weight = FontWeight.Bold, color = p.text),
                 )
                 Spacer(modifier = Modifier.weight(1f))
-                Text(
-                    text = "Cliquez sur les messages",
-                    style = themeId.uiStyle(size = 11.sp, weight = FontWeight.Medium, color = p.muted),
-                )
+                if (isProLocked) {
+                    WidgetProLockPill(themeId = themeId)
+                } else {
+                    Text(
+                        text = "Clique sur les messages",
+                        style = themeId.uiStyle(size = 11.sp, weight = FontWeight.Medium, color = p.muted),
+                    )
+                }
             }
 
             HorizontalDivider(color = p.cardBorder.copy(alpha = 0.65f))
@@ -947,7 +971,10 @@ private fun MessagesWidget(
                     modifier = Modifier.padding(vertical = 8.dp),
                 )
             } else {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(
+                    modifier = Modifier.alpha(if (isProLocked) 0.78f else 1f),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     messages.forEach { msg ->
                         val isUnread = !msg.isRead && msg.id !in locallyReadIds
                         val resolved = vm.resolveSubject(msg.senderName)
@@ -1003,8 +1030,18 @@ private fun MessagesWidget(
                     }
                 }
             }
-
-
+        }
+        if (isProLocked) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .clickable(
+                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                        indication = null,
+                        onClick = onTapLocked,
+                    ),
+            )
+        }
         }
     }
 }

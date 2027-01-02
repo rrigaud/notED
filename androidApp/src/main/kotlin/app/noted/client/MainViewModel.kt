@@ -68,7 +68,7 @@ import org.json.JSONObject
 
 enum class AppTab(val label: String) {
     HOME("Accueil"),
-    EDT("EDT"),
+    EDT("EdT"),
     HOMEWORK("Devoirs"),
     MESSAGES("Messages"),
     NOTES("Notes"),
@@ -277,6 +277,10 @@ class MainViewModel : ViewModel() {
     fun openPackProFromExpired() {
         dismissWelcomeExpiredOverlay()
         openPackProSettings()
+    }
+
+    fun openExpiredOverlay() {
+        _uiState.update { it.copy(showWelcomeExpiredOverlay = true) }
     }
 
     fun dismissWelcomeReminder() {

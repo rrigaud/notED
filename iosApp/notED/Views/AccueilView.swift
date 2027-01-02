@@ -211,12 +211,13 @@ struct AccueilView: View {
         isDark: Bool
     ) -> some View {
         let p = theme.palette
+        let effectivePro = appState.effectiveIsProUnlocked(storeKit: storeKit)
         let heroDay = upcomingDays.first
         let nextDays = Array(upcomingDays.dropFirst().prefix(4))
         let futureEntries = upcomingDays.dropFirst(5).flatMap(\.entries)
 
         return VStack(alignment: .leading, spacing: 11) {
-            // En-tête classique : icône + « Devoirs restants… » à gauche · « Cliquez sur les cercles » à droite
+            // En-tête classique : icône + « Devoirs restants » à gauche · « Clique sur les cercles » à droite
             HStack(alignment: .center, spacing: 6) {
                 Image(systemName: "text.book.closed.fill")
                     .font(.system(size: 13.5, weight: .semibold))
@@ -225,14 +226,19 @@ struct AccueilView: View {
                     .font(theme.uiFont(size: 14, weight: .bold))
                     .foregroundStyle(p.text)
                 Spacer(minLength: 6)
-                Text("Cliquez sur les cercles")
-                    .font(theme.uiFont(size: 11, weight: .medium))
-                    .foregroundStyle(p.muted)
-                    .lineLimit(1)
+                if effectivePro {
+                    Text("Clique sur les cercles")
+                        .font(theme.uiFont(size: 11, weight: .medium))
+                        .foregroundStyle(p.muted)
+                        .lineLimit(1)
+                } else {
+                    widgetProLockPill(theme: theme)
+                }
             }
 
             Divider().overlay(p.cardBorder.opacity(0.65))
 
+            Group {
             if let heroDay {
                 HStack(alignment: .center, spacing: 4) {
                     heroHomeworkBox(
@@ -290,9 +296,21 @@ struct AccueilView: View {
                 .frame(maxWidth: .infinity, alignment: .center)
                 .padding(.vertical, 16)
             }
+            }
+            .opacity(effectivePro ? 1 : 0.78)
+            .allowsHitTesting(effectivePro)
         }
         .padding(13)
         .notEdCard(theme: theme)
+        .overlay {
+            if !effectivePro {
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        appState.presentWelcomeExpiredOverlay()
+                    }
+            }
+        }
         .modifier(WidgetRefreshOverlay(
             isLoading: appState.isLoadingHomework,
             loadingLabel: "Mise à jour des devoirs…",
@@ -650,7 +668,7 @@ struct AccueilView: View {
                         .foregroundStyle(p.text)
                         .lineLimit(1)
                     Spacer(minLength: 6)
-                    Text("Cliquez sur les barres")
+                    Text("Clique sur les barres")
                         .font(theme.uiFont(size: 11, weight: .medium))
                         .foregroundStyle(p.muted)
                         .lineLimit(1)
@@ -789,7 +807,7 @@ struct AccueilView: View {
                         .font(theme.uiFont(size: 14, weight: .bold))
                         .foregroundStyle(p.text)
                     Spacer(minLength: 6)
-                    Text("Cliquez sur les barres")
+                    Text("Clique sur les barres")
                         .font(theme.uiFont(size: 11, weight: .medium))
                         .foregroundStyle(p.muted)
                         .lineLimit(1)
@@ -913,49 +931,19 @@ struct AccueilView: View {
                     .foregroundStyle(p.text)
                 Spacer(minLength: 6)
                 if effectivePro {
-                    Text("Cliquez sur les messages")
+                    Text("Clique sur les messages")
                         .font(theme.uiFont(size: 11, weight: .medium))
                         .foregroundStyle(p.muted)
                         .lineLimit(1)
                 } else {
-                    Text("Pack PRO")
-                        .font(theme.uiFont(size: 10.5, weight: .bold))
-                        .foregroundStyle(p.accent)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 2)
-                        .background(Capsule().fill(p.accentSoft))
+                    widgetProLockPill(theme: theme)
                 }
             }
 
             Divider().overlay(p.cardBorder.opacity(0.65))
 
-            if !effectivePro {
-                Button {
-                    appState.openPackProSettings()
-                } label: {
-                    HStack(spacing: 10) {
-                        Image(systemName: "lock.fill")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(p.accent)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Bonus de bienvenue de 30 jours terminé")
-                                .font(theme.uiFont(size: 12.5, weight: .semibold))
-                                .foregroundStyle(p.text)
-                            Text("Débloque les Messages, l'EDT et les thèmes créatifs · \(storeKit.displayPrice)")
-                                .font(theme.uiFont(size: 11))
-                                .foregroundStyle(p.muted)
-                                .lineLimit(2)
-                        }
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundStyle(p.accent)
-                    }
-                    .padding(.vertical, 4)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            } else if recent.isEmpty {
+            Group {
+            if recent.isEmpty {
                 if appState.isLoadingMessages {
                     HStack(spacing: 10) {
                         ProgressView()
@@ -1029,9 +1017,21 @@ struct AccueilView: View {
                     }
                 }
             }
+            }
+            .opacity(effectivePro ? 1 : 0.78)
+            .allowsHitTesting(effectivePro)
         }
         .padding(13)
         .notEdCard(theme: theme)
+        .overlay {
+            if !effectivePro {
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        appState.presentWelcomeExpiredOverlay()
+                    }
+            }
+        }
         .modifier(WidgetRefreshOverlay(
             isLoading: appState.isLoadingMessages && !recent.isEmpty,
             loadingLabel: "Mise à jour des messages…",
@@ -1040,6 +1040,20 @@ struct AccueilView: View {
             theme: theme,
             onRetry: { Task { await appState.refreshMessages(folder: .inbox) } }
         ))
+    }
+
+    private func widgetProLockPill(theme: NotEdThemeID) -> some View {
+        let p = theme.palette
+        return HStack(spacing: 4) {
+            Image(systemName: "lock.fill")
+                .font(.system(size: 9, weight: .bold))
+            Text("Pack PRO")
+                .font(theme.uiFont(size: 10.5, weight: .bold))
+        }
+        .foregroundStyle(p.accent)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 2)
+        .background(Capsule().fill(p.accentSoft))
     }
 
     private func openMessage(_ message: MailMessage) {

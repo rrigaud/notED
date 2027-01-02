@@ -112,28 +112,11 @@ struct RootView: View {
 
                 NavigationStack {
                     VStack(spacing: 0) {
-                        if effectivePro {
-                            EdtView(
-                                appState: appState,
-                                theme: appState.activeTheme,
-                                isDark: isCurrentDark
-                            )
-                        } else {
-                            SharedHeaderView(
-                                appState: appState,
-                                showPeriodBar: false
-                            )
-                            ProLockedFeatureView(
-                                icon: "calendar.badge.exclamationmark",
-                                title: "Emploi du temps",
-                                description: "Retrouve ton emploi du temps, la parité A / B et les badges « New » de changements de cours avec le Pack PRO.",
-                                theme: appState.activeTheme,
-                                priceLabel: storeKit.displayPrice,
-                                isPurchasing: storeKit.isPurchasing,
-                                onUnlock: { appState.openPackProSettings() },
-                                onRestore: { Task { await storeKit.restorePurchases() } }
-                            )
-                        }
+                        EdtView(
+                            appState: appState,
+                            theme: appState.activeTheme,
+                            isDark: isCurrentDark
+                        )
                     }
                     .background {
                         ThemeBackgroundView(theme: appState.activeTheme)
@@ -141,16 +124,16 @@ struct RootView: View {
                     .toolbar(.hidden, for: .navigationBar)
                 }
                 .tabItem {
-                    Label("EDT", systemImage: "calendar")
+                    Label("EdT", systemImage: "calendar")
                 }
-                .badge(effectivePro ? appState.unseenEdtChangesCount : 0)
+                .badge(appState.unseenEdtChangesCount)
                 .tag(AppTab.edt)
 
                 DevoirsView()
                     .tabItem {
                         Label("Devoirs", systemImage: "text.book.closed.fill")
                     }
-                    .badge(appState.unseenHomeworkCount)
+                    .badge(effectivePro ? appState.unseenHomeworkCount : 0)
                     .tag(AppTab.homework)
 
                 MessagesView()
@@ -387,7 +370,7 @@ struct ProFloatingBanner: View {
     }
 }
 
-/// Vue de verrouillage propre pour les fonctionnalités Pack PRO expirées (EDT, Messages).
+/// Vue de verrouillage propre pour les fonctionnalités Pack PRO expirées (Devoirs, Messages).
 struct ProLockedFeatureView: View {
     let icon: String
     let title: String
@@ -419,7 +402,7 @@ struct ProLockedFeatureView: View {
                     .foregroundStyle(p.muted)
                     .multilineTextAlignment(.center)
 
-                Text("Tes Notes et Devoirs restent gratuits à vie.")
+                Text("Tes Notes et ton EdT restent gratuits à vie.")
                     .font(theme.uiFont(size: 12, weight: .semibold))
                     .foregroundStyle(p.text.opacity(0.85))
                     .padding(.horizontal, 12)
@@ -472,7 +455,7 @@ private struct ProTierComparisonView: View {
                     .font(theme.uiFont(size: 10.5, weight: .bold))
                     .foregroundStyle(Self.freeGreen)
                 comparisonRow(icon: "chart.bar.fill", text: "Notes, moyennes, courbes & radar", tint: Self.freeGreen, badge: "Gratuit", theme: theme)
-                comparisonRow(icon: "text.book.closed.fill", text: "Devoirs, contenus & badges « New »", tint: Self.freeGreen, badge: "Gratuit", theme: theme)
+                comparisonRow(icon: "calendar.badge.exclamationmark", text: "EdT, parité A / B & alertes « New »", tint: Self.freeGreen, badge: "Gratuit", theme: theme)
                 comparisonRow(icon: "circle.lefthalf.filled", text: "Thèmes notED & iOS (Auto / Clair / Sombre)", tint: Self.freeGreen, badge: "Gratuit", theme: theme)
             }
 
@@ -482,7 +465,7 @@ private struct ProTierComparisonView: View {
                 Text("PACK PRO · \(priceLabel) À VIE")
                     .font(theme.uiFont(size: 10.5, weight: .bold))
                     .foregroundStyle(p.accent)
-                comparisonRow(icon: "calendar.badge.exclamationmark", text: "Emploi du temps, parité A / B & alertes « New »", tint: p.accent, badge: "PRO", theme: theme)
+                comparisonRow(icon: "text.book.closed.fill", text: "Devoirs, contenus & badges « New »", tint: p.accent, badge: "PRO", theme: theme)
                 comparisonRow(icon: "envelope.fill", text: "Messages filtrés par matière", tint: p.accent, badge: "PRO", theme: theme)
                 comparisonRow(icon: "plus.forwardslash.minus", text: "Simulateur & objectifs « Et si… »", tint: p.accent, badge: "PRO", theme: theme)
                 comparisonRow(icon: "paintpalette.fill", text: "4 thèmes (Surligneur, Shadow, Néon Bleu & Rose)", tint: p.accent, badge: "PRO", theme: theme)

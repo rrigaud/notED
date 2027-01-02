@@ -49,6 +49,10 @@ struct SimulatorView: View {
                                 .foregroundStyle(p.muted)
                         } else {
                             // 1. Encart Matière / Barème / Coefficient
+                            simHelpBubble(
+                                text: "Choisis la matière, le barème et le coefficient.",
+                                theme: theme
+                            )
                             VStack(spacing: 10) {
                                 HStack {
                                     Text("Matière")
@@ -113,6 +117,12 @@ struct SimulatorView: View {
                             .notEdCard(theme: theme)
 
                             // 2. Mode : « Si j'ai… » / « Si je veux… »
+                            simHelpBubble(
+                                text: mode == .have
+                                    ? "Indique ta note imaginée à gauche pour voir les nouvelles moyennes à droite."
+                                    : "Indique la moyenne visée à droite pour voir la note à obtenir à gauche.",
+                                theme: theme
+                            )
                             Picker("Mode", selection: $mode) {
                                 ForEach(SimModeV3.allCases) { m in
                                     Text(m.rawValue).tag(m)
@@ -206,6 +216,26 @@ struct SimulatorView: View {
         }
     }
 
+    private func simHelpBubble(text: String, theme: NotEdThemeID) -> some View {
+        let p = theme.palette
+        return HStack(spacing: 7) {
+            Image(systemName: "info.circle.fill")
+                .font(.system(size: 13.5, weight: .semibold))
+                .foregroundStyle(p.accent)
+            Text(text)
+                .font(theme.uiFont(size: 11.5, weight: .medium))
+                .foregroundStyle(p.text)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(p.accentSoft.opacity(0.75))
+        )
+    }
+
     private func leftCard(
         subjectLabel: String,
         isHave: Bool,
@@ -222,7 +252,7 @@ struct SimulatorView: View {
         return VStack(alignment: .leading, spacing: 8) {
             if isHave {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Note \(subjectLabel)")
+                    Text("Note imaginée")
                         .font(theme.uiFont(size: 11.5, weight: .semibold))
                         .foregroundStyle(p.muted)
                         .lineLimit(1)

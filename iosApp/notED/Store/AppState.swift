@@ -2336,6 +2336,10 @@ final class AppState: ObservableObject {
         isSettingsPresented = true
     }
 
+    func presentWelcomeExpiredOverlay() {
+        isWelcomeExpiredPresented = true
+    }
+
     func checkAndPresentWelcomeOverlayIfNeeded(storeKit: StoreKitManager) {
         guard isAuthenticated, !isDemoMode, activeChallenge == nil else { return }
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
