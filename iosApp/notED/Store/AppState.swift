@@ -538,7 +538,10 @@ final class AppState: ObservableObject {
                 loadCachedTimetableWeeks(for: student.id)
             }
             isAuthenticated = true
-            await refreshNotes()
+            isLoading = false
+            Task { [weak self] in
+                await self?.refreshNotes()
+            }
             Task { [weak self] in
                 await self?.refreshHomework()
             }
