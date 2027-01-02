@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Génère les mockups TRANSPARENTS (cadre seul, sans fond ni texte incrusté)
-pour le site vitrine GitHub Pages (`docs/screenshots/frames/`).
+pour le site vitrine GitHub Pages (`docs/screenshots/frames/`) et le README.
 
 Usage :
     python3 tools/generate_web_frames.py
@@ -32,7 +32,18 @@ html, body {
 }
 .iphone img {
   width: 100%; height: 100%;
-  border-radius: 76px; display: block; object-fit: cover;
+  border-radius: 76px; display: block; object-fit: cover; object-position: top;
+  background: #000;
+}
+.android {
+  width: __IW__px; height: __IH__px;
+  border-radius: 68px; padding: 16px;
+  background: linear-gradient(145deg, #2C2C30 0%, #09090B 50%, #1F2937 100%);
+  box-shadow: inset 0 0 0 3px rgba(255,255,255,0.18);
+}
+.android img {
+  width: 100%; height: 100%;
+  border-radius: 54px; display: block; object-fit: cover; object-position: top;
   background: #000;
 }
 .ipad {
@@ -50,7 +61,7 @@ html, body {
 
 
 def render_frame(src: Path, dst: Path, kind: str, tmp: Path) -> None:
-    if kind == "iphone":
+    if kind in ("iphone", "android"):
         w, h, iw, ih = 660, 1400, 650, 1384
     else:
         w, h, iw, ih = 960, 1380, 944, 1364
@@ -87,20 +98,33 @@ def render_frame(src: Path, dst: Path, kind: str, tmp: Path) -> None:
 
 
 def main() -> None:
+    if OUT.exists():
+        for p in OUT.glob("*.png"):
+            p.unlink()
     OUT.mkdir(parents=True, exist_ok=True)
+
     items = [
+        # Héros + Éventail 3 thèmes Notes (demande explicite)
         ("iphone", "accueil-noted.png", "iphone-accueil-noted.png"),
-        ("iphone", "notes-noted.png", "iphone-notes-noted.png"),
-        ("iphone", "notes-neonbleu.png", "iphone-notes-neonbleu.png"),
-        ("iphone", "notes-surligneur.png", "iphone-notes-surligneur.png"),
-        ("iphone", "accueil-graphiques-noted.png", "iphone-graphiques-noted.png"),
+        ("iphone", "notes-matiere-noted.png", "iphone-notes-noted.png"),
+        ("iphone", "notes-matiere-neonbleu.png", "iphone-notes-neonbleu.png"),
+        ("iphone", "notes-matiere-surligneur.png", "iphone-notes-surligneur.png"),
+        # Fonctionnalités principales
+        ("iphone", "notes-moyennes-noted.png", "iphone-graphiques-noted.png"),
         ("iphone", "devoirs-noted.png", "iphone-devoirs-noted.png"),
         ("iphone", "edt-noted.png", "iphone-edt-noted.png"),
         ("iphone", "messages-noted.png", "iphone-messages-noted.png"),
-        ("iphone", "notes-simulation-noted.png", "iphone-simulation-noted.png"),
-        ("iphone", "reglages-matieres-natif-clair.png", "iphone-reglages-matieres.png"),
-        ("ipad", "notes-noted.png", "ipad-notes-noted.png"),
-        ("ipad", "accueil-edt-noted.png", "ipad-edt-noted.png"),
+        ("iphone", "accueil-etsi-noted.png", "iphone-simulation-noted.png"),
+        ("iphone", "reglages-iosclair.png", "iphone-reglages.png"),
+        # Nouveautés mises en avant
+        ("iphone", "accueil-multicompte-shadow.png", "iphone-multicompte-shadow.png"),
+        ("iphone", "messages-neonrose.png", "iphone-messages-neonrose.png"),
+        ("iphone", "packpro-iosclair.png", "iphone-packpro.png"),
+        ("iphone", "connexion-noted.png", "iphone-connexion-noted.png"),
+        # iPad & Android
+        ("ipad", "notes-surligneur.png", "ipad-notes-noted.png"),
+        ("ipad", "edt-noted.png", "ipad-edt-noted.png"),
+        ("android", "accueil-noted.png", "android-accueil-noted.png"),
     ]
     with tempfile.TemporaryDirectory() as td:
         tmp = Path(td)
@@ -108,8 +132,8 @@ def main() -> None:
             render_frame(RAW / kind / raw_name, OUT / out_name, kind, tmp)
 
     # Mac : déjà encadré avec son ombre native macOS !
-    mac_dst = OUT / "mac-notes-sombre.png"
-    shutil.copy2(RAW / "mac" / "notes-natif-sombre.png", mac_dst)
+    mac_dst = OUT / "mac-notes-shadow.png"
+    shutil.copy2(RAW / "mac" / "notes-shadow.png", mac_dst)
     print(f"  ✓ {mac_dst.relative_to(ROOT)} (capture native copiée telle quelle)")
 
 

@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Client EcoleDirecte clair, rapide et sans publicité</strong><br />
-  Application native <strong>iPhone, iPad &amp; Mac</strong> (et prochainement <strong>Android</strong>), respectueuse de la vie privée et open source (MIT).
+  Application native <strong>iPhone, iPad, Mac &amp; Android</strong>, respectueuse de la vie privée et open source (MIT).
 </p>
 
 <p align="center">
@@ -41,8 +41,9 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/frames/ipad-notes-noted.png" alt="notED sur iPad" width="320" />
-  <img src="docs/screenshots/frames/mac-notes-sombre.png" alt="notED sur Mac" width="460" />
+  <img src="docs/screenshots/frames/ipad-notes-noted.png" alt="notED sur iPad (thème Surligneur)" width="300" />
+  <img src="docs/screenshots/frames/mac-notes-shadow.png" alt="notED sur Mac (thème Shadow)" width="420" />
+  <img src="docs/screenshots/frames/android-accueil-noted.png" alt="notED sur Android" width="165" />
 </p>
 
 ---
@@ -54,36 +55,23 @@ Le code source de **notED** est public sous licence **MIT** afin que n'importe q
 - **Aucun serveur tiers** : l'application communique directement en HTTPS avec l'API d'EcoleDirecte (`api.ecoledirecte.com/v3`).
 - **Identifiants chiffrés en local** : identifiant, mot de passe et jetons de double authentification (`cn` / `cv`) sont stockés uniquement dans le **Keychain iOS** (et ultérieurement le **Keystore Android**).
 - **Zéro pub, zéro suivi** : aucun traceur publicitaire, analytique ou marketing.
-- **Rapport d'incident anonymisé (facultatif)** : bouton *Réglages → Signaler un problème* envoyant uniquement des métadonnées techniques anonymisées (codes HTTP, compteurs, noms de clés JSON) avec aperçu exact avant envoi.
+- **Bug ou idée d'amélioration (facultatif)** : *Réglages → Bug ou idée d'amélioration* — signalement technique 100 % anonymisé pour un bug (avec aperçu exact avant envoi), ou simple suggestion sans journal technique pour une idée.
 - **Mode démo intégré et 100 % dynamique** : *« Tester avec un profil exemple → »* fonctionne quelle que soit la date ou l'année (11 matières, 73 notes sur 3 trimestres, devoirs/contenus sur jours de cours à venir, messages récents et emploi du temps A/B).
 
 ---
 
-## Fonctionnalités (v1 — 100 % gratuite au lancement)
+## Modèle & Fonctionnalités (UX v3)
 
-Toutes les fonctionnalités et les **8 thèmes** sont débloqués gratuitement au lancement. *(À terme, l'application pourra passer payante pour les nouveaux téléchargements tout en restant gratuite pour les utilisateurs déjà inscrits.)*
+- **Gratuit à vie** : **Notes** (moyennes, courbes interactives, radar), **Emploi du temps (EdT)** (parité A / B, alertes *New*) et les 4 thèmes classiques (**`notED`**, **`iOS (Auto / Clair / Sombre)`** / **`Natif`**).
+- **Pack PRO (`noted_pro_lifetime` · 3,99 € à vie, sans abonnement)** : **30 jours offerts** dès la première vraie connexion (sans carte bancaire) — inclut **Devoirs** (contenus de séance, suivi fait/non fait, badges *New*), **Messages** (dossiers, filtres par matière, PJ), simulateur **« Et si… »** et les 4 thèmes créatifs (**`Surligneur`**, **`Shadow`**, **`Néon Bleu`**, **`Néon Rose`**).
+- **Mode Démo intégré** (*Camille* & *Lucas*) : 100 % débloqué sans limite ni identifiants.
 
-### 4 onglets principaux + Emploi du temps
-- **Accueil / EDT** *(sélecteur natif en haut)* :
-  - **Tableau de bord** : timeline compacte des **devoirs restants** (*Prochain cours* + 4 jours + cercle *Suite* avec badges `éval.`), encart **Moyenne et notes** (`MOY-GEN` + 3 dernières notes + bouton **« Et si… »**), encart **Messages** (3 derniers reçus, gras si non lus).
-  - **Emploi du temps** : carrousel **3 semaines** (numéro ou *Sem. A / B* configurable), glissement fluide **jour par jour** (`TabView(.page)`), séparation Matin / Après-midi, pauses récréation, noms de salles nettoyés, détection locale des cours **modifiés / annulés** et badges **éval. / devoir**.
-- **Devoirs** *(sous-pages `Devoirs` et `Contenu` à scroll indépendant)* :
-  - Filtrage par matière (`TOUS` en Liquid Glass).
-  - **Contrôles repérés** automatiquement (badge + surlignage des mots-clés d'évaluation).
-  - Coche **Fait / Non fait** synchronisée avec EcoleDirecte.
-  - Onglet **Contenu** préchargé en arrière-plan (7 derniers jours de cours + *Charger plus de contenu*) avec pastilles cliquables vers les devoirs donnés.
-  - Aperçu natif des pièces jointes via **QuickLook**.
-- **Notes** *(bilan & matières unifiés)* :
-  - Périodes dynamiques (**trimestres** / **semestres** + vue **Année**).
-  - Barres compactes **min / moyenne classe / max** avec pastille matière *Icône + Texte*.
-  - **Courbe d'évolution** interactive, **graphique radar**, **histogramme** multi-périodes et **fiche détaillée** partagée avec l'Accueil.
-  - **Simulateur « Et si… »** *(modal)* : barème **`/ 5`**, **`/ 10`**, **`/ 20`**, coefficients discrets (`0,25 → 4`), mode *Simuler* et *Calculateur d'objectif* (*Matière* ou *Générale*) avec sélecteurs natifs.
-- **Messages** *(lecture seule sécurisée)* :
-  - Dossiers (*Boîte de réception*, *Envoyés*, *Brouillons*, *Archives* + dossiers persos) avec compteurs `(N)`.
-  - Identification des professeurs et affichage de la fonction réelle des autres personnels (*Vie scolaire*, *Direction*, etc.).
-  - Stylisation des **fils de réponses en cascade** EcoleDirecte.
-  - Téléchargement et ouverture native des pièces jointes (**QuickLook**).
-- **Badges rouges natifs** sur `Devoirs` (nouveaux devoirs non vus), `Notes` (nouvelles notes non vues) et `Messages` (non lus).
+### 5 onglets principaux
+- **Accueil** : timeline compacte des **devoirs restants** (badges d'évaluation), widget **Messages** (3 derniers reçus), widget **Moyenne et notes** adaptatif (`MOY-GEN` + dernières notes + zoom flouté + boutons *Voir plus…* et *Et si…*).
+- **EdT** : navigation semaine & bouton retour à aujourd'hui (`↺`) intégrés dans l'en-tête, glissement fluide jour par jour, icônes centrées (évaluations & changements *New*), parité A / B.
+- **Devoirs** : sous-pages *Devoirs* et *Contenu*, badges *New*, contrôles repérés automatiquement, coche *Fait / Non fait* synchronisée, aperçu natif des PJ.
+- **Messages** : dossiers & compteurs en en-tête, lecture en *bottom sheet* native, fils de réponses en cascade, pièces jointes natives.
+- **Notes** : vue *List–Detail* (radar + `MOY-GEN` + matières compactes → courbe haute synchronisée + évaluations compactes + zoom flouté). **Simulateur « Et si… »** gauche/droite avec bulles d'aide et *Note imaginée*.
 
 ### Personnalisation & Réglages (façon Apple HIG)
 - **Écran principal compact** : réglages *Affichage* directement visibles + navigation par sous-pages natives (**Thème**, **Matières**, **Périodes**, **Réglages avancés**, **Signaler un problème**).
@@ -113,12 +101,12 @@ Toutes les fonctionnalités et les **8 thèmes** sont débloqués gratuitement a
 notED/
 ├── shared/       # Cœur Kotlin Multiplatform (API EcoleDirecte v3, QCM, Keychain, cache, calculateur, EDT, Messages, Démo dynamique, DiagnosticLogBuffer, tests JVM)
 ├── iosApp/       # Application native SwiftUI (iOS/iPadOS 18+, Liquid Glass iOS 26, QuickLook, Mac compatible)
-├── androidApp/   # Placeholder Jetpack Compose (Material 3 Expressive) — prévu après la v1 iOS
+├── androidApp/   # Application native Jetpack Compose (Material 3, Google Play Billing 9.2.1)
 └── docs/         # Site vitrine GitHub Pages (index.html, privacy.html, support.html, galerie screenshots/)
 ```
 
 - **Bundle ID / Package :** `app.noted.client`
-- **Produit StoreKit préparé :** `noted_pro_lifetime` *(désactivé au lancement via `StoreKitManager.paywallEnabled = false`)*
+- **Produit In-App Purchase :** `noted_pro_lifetime` (`StoreKit 2` sur iOS, `Google Play Billing 9.2.1` sur Android)
 
 ---
 
