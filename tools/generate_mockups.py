@@ -28,6 +28,7 @@ IPAD_W, IPAD_H = 2064, 2752           # App Store iPad 13"
 MAC_W, MAC_H = 1920, 1280             # Web / Showcase Mac
 PLAY_W, PLAY_H = 1080, 1920           # Google Play Store 9:16 (max 8 slots)
 FEATURE_W, FEATURE_H = 1024, 500      # Google Play Feature Graphic
+DUO_W, DUO_H = 2853, 2007             # App Store iPhone Duo (inner landscape)
 
 BASE_CSS = r"""
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -67,6 +68,35 @@ html, body {
 .bg-native-light {
   background: linear-gradient(180deg, #F8FAFC 0%, #EDF2F7 100%);
   color: #0F172A;
+}
+.bg-shadow {
+  background:
+    radial-gradient(circle at 18% 12%, rgba(148,163,184,0.22), transparent 45%),
+    radial-gradient(circle at 86% 88%, rgba(71,85,105,0.24), transparent 50%),
+    #0F172A;
+  color: #F1F5F9;
+}
+.badge-row.shadow {
+  background: rgba(30,41,59,0.88);
+  border-color: rgba(148,163,184,0.45);
+  color: #E2E8F0;
+}
+.badge-row.shadow .badge-dot { background: #94A3B8; }
+.headline.shadow { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif; color: #F8FAFC; letter-spacing: -1.5px; }
+.subline.shadow { color: rgba(203,213,225,0.85); }
+.duo-frame {
+  position: relative;
+  border-radius: 76px;
+  padding: 26px;
+  background: linear-gradient(145deg, #27272A 0%, #09090B 50%, #1F2937 100%);
+  box-shadow:
+    0 60px 130px rgba(15,23,42,0.32),
+    0 20px 44px rgba(15,23,42,0.18),
+    inset 0 0 0 4px rgba(255,255,255,0.16);
+}
+.duo-screen {
+  border-radius: 52px; overflow: hidden; display: block;
+  width: 100%; height: 100%; object-fit: cover; background: #000;
 }
 .badge-row {
   display: inline-flex; align-items: center; gap: 12px;
@@ -367,6 +397,36 @@ def make_ipad_single(
 </body></html>"""
 
 
+def make_duo_single(
+    raw_name: str,
+    badge: str,
+    headline_html: str,
+    subline: str,
+    bg_class: str = "bg-noted",
+    headline_class: str = "",
+    badge_class: str = "",
+    subline_class: str = "",
+) -> str:
+    img = file_uri(RAW_DIR / "iphone-duo" / raw_name)
+    css = BASE_CSS.replace("__W__", str(DUO_W)).replace("__H__", str(DUO_H))
+    return f"""<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8"><style>{css}</style></head>
+<body class="{bg_class}">
+  <div class="canvas" style="padding: 68px 90px 0;">
+    <div style="display:flex; align-items:center; justify-content:space-between; width: 2140px; gap: 40px;">
+      <div style="display:flex; flex-direction:column; align-items:flex-start; gap: 14px;">
+        <div class="badge-row {badge_class}" style="font-size:26px; padding:10px 24px;"><span class="badge-dot"></span>{badge}</div>
+        <h1 class="headline {headline_class}" style="font-size: 86px; text-align:left; line-height:1.12;">{headline_html}</h1>
+      </div>
+      <p class="subline {subline_class}" style="font-size: 34px; text-align:right; max-width: 760px;">{subline}</p>
+    </div>
+    <div class="duo-frame" style="width: 2140px; height: 1506px; margin-top: 46px;">
+      <img class="duo-screen" src="{img}" alt="" />
+    </div>
+  </div>
+</body></html>"""
+
+
 def make_mac_slide() -> str:
     img = file_uri(RAW_DIR / "mac" / "notes-shadow.png")
     css = BASE_CSS.replace("__W__", str(MAC_W)).replace("__H__", str(MAC_H))
@@ -622,8 +682,102 @@ def main() -> None:
         for fname, html in ipad_slides:
             render_html(html, IPAD_W, IPAD_H, ipad_out / fname, tmp)
 
-        print("Génération du mockup Mac (1920×1280)…")
+        print("Génération des mockups Mac (1920×1280)…")
         render_html(make_mac_slide(), MAC_W, MAC_H, mac_out / "mac-notes-shadow.png", tmp)
+
+        print("Génération des mockups iPhone Duo (8 slots · 2853×2007)…")
+        duo_out = APP_STORE_DIR / "iphone-duo"
+        clean_dir(duo_out)
+        duo_slides = [
+            (
+                "01-duo-accueil-noted.png",
+                make_duo_single(
+                    "accueil-deplie-noted.png",
+                    "iPhone Duo · Accueil",
+                    'Tout ton quotidien, <span class="accent-loop">déplié</span>.',
+                    "Tableau de bord pensé pour le double écran intérieur.",
+                ),
+            ),
+            (
+                "02-duo-notes-matiere-noted.png",
+                make_duo_single(
+                    "notes-matiere-deplie-noted.png",
+                    "iPhone Duo · Notes",
+                    'Radar, courbe &amp; notes <span class="accent-under">côte à côte</span>.',
+                    "Navigation instantanée entre tes matières et leurs évaluations.",
+                ),
+            ),
+            (
+                "03-duo-notes-moyennes-noted.png",
+                make_duo_single(
+                    "notes-moyennes-deplie-noted.png",
+                    "iPhone Duo · Moyennes",
+                    'Vue d’ensemble <span class="accent-loop">ultra claire</span>.',
+                    "Chaque matière située face à la classe (min, moyenne, max).",
+                ),
+            ),
+            (
+                "04-duo-devoirs-noted.png",
+                make_duo_single(
+                    "devoirs-deplie-noted.png",
+                    "iPhone Duo · Devoirs",
+                    'Devoirs &amp; <span class="accent-under">contrôles repérés</span>.',
+                    "Badges New, coche Fait / Non fait et contenu de cours séparé.",
+                ),
+            ),
+            (
+                "05-duo-notes-surligneur.png",
+                make_duo_single(
+                    "notes-matiere-deplie-surligneur.png",
+                    "iPhone Duo · Surligneur",
+                    'Style <span class="accent-hl">Stabilo</span> sur grand écran.',
+                    "Coups de surligneur biseautés et papier ligné fin.",
+                    bg_class="bg-surligneur",
+                    headline_class="chalk",
+                    badge_class="green",
+                ),
+            ),
+            (
+                "06-duo-notes-neonbleu.png",
+                make_duo_single(
+                    "notes-matiere-deplie-neonbleu.png",
+                    "iPhone Duo · Néon Bleu",
+                    'Ambiance <span class="accent-cyan">Néon Bleu</span>.',
+                    "Contrastes lumineux et lecture reposante le soir.",
+                    bg_class="bg-neonbleu",
+                    headline_class="neon",
+                    badge_class="cyan",
+                    subline_class="light",
+                ),
+            ),
+            (
+                "07-duo-notes-shadow.png",
+                make_duo_single(
+                    "notes-matiere-deplie-shadow.png",
+                    "iPhone Duo · Shadow",
+                    'Élégance <span class="accent-cyan" style="color:#CBD5E1;text-shadow:none;">Shadow</span>.',
+                    "Profondeur subtile et contrastes apaisés pour la lecture.",
+                    bg_class="bg-shadow",
+                    headline_class="shadow",
+                    badge_class="shadow",
+                    subline_class="shadow",
+                ),
+            ),
+            (
+                "08-duo-notes-iosclair.png",
+                make_duo_single(
+                    "notes-matiere-deplie-iosclair.png",
+                    "iPhone Duo · iOS (Clair)",
+                    '<span class="accent-red-clean">Natif</span>, épuré &amp; familier.',
+                    "Tout le confort Liquid Glass sur grand écran déplié.",
+                    bg_class="bg-native-light",
+                    headline_class="sf",
+                    badge_class="apple",
+                ),
+            ),
+        ]
+        for fname, html in duo_slides:
+            render_html(html, DUO_W, DUO_H, duo_out / fname, tmp, strip_alpha=True)
 
         print("Génération des mockups Android Google Play (8 slots · 1080×1920 9:16 + Feature Graphic 1024×500)…")
         android_slides = [

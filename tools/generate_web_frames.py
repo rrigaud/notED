@@ -57,12 +57,25 @@ html, body {
   border-radius: 32px; display: block; object-fit: cover;
   background: #000;
 }
+.duo {
+  width: __IW__px; height: __IH__px;
+  border-radius: 52px; padding: 18px;
+  background: linear-gradient(145deg, #2C2C30 0%, #09090B 50%, #1F2937 100%);
+  box-shadow: inset 0 0 0 3px rgba(255,255,255,0.16);
+}
+.duo img {
+  width: 100%; height: 100%;
+  border-radius: 36px; display: block; object-fit: cover;
+  background: #000;
+}
 """
 
 
 def render_frame(src: Path, dst: Path, kind: str, tmp: Path) -> None:
     if kind in ("iphone", "android"):
         w, h, iw, ih = 660, 1400, 650, 1384
+    elif kind == "iphone-duo":
+        w, h, iw, ih = 1280, 912, 1264, 896
     else:
         w, h, iw, ih = 960, 1380, 944, 1364
 
@@ -73,7 +86,7 @@ def render_frame(src: Path, dst: Path, kind: str, tmp: Path) -> None:
         .replace("__IH__", str(ih))
     )
     html = f"""<!DOCTYPE html><html><head><meta charset="UTF-8"><style>{css}</style></head>
-<body><div class="{kind}"><img src="{src.resolve().as_uri()}" alt="" /></div></body></html>"""
+<body><div class="{'duo' if kind == 'iphone-duo' else kind}"><img src="{src.resolve().as_uri()}" alt="" /></div></body></html>"""
     html_file = tmp / (dst.stem + ".html")
     html_file.write_text(html, encoding="utf-8")
 
@@ -121,9 +134,10 @@ def main() -> None:
         ("iphone", "messages-neonrose.png", "iphone-messages-neonrose.png"),
         ("iphone", "packpro-iosclair.png", "iphone-packpro.png"),
         ("iphone", "connexion-noted.png", "iphone-connexion-noted.png"),
-        # iPad & Android
+        # iPad, iPhone Duo & Android
         ("ipad", "notes-surligneur.png", "ipad-notes-noted.png"),
         ("ipad", "edt-noted.png", "ipad-edt-noted.png"),
+        ("iphone-duo", "notes-matiere-deplie-noted.png", "iphone-duo-notes-noted.png"),
         ("android", "accueil-noted.png", "android-accueil-noted.png"),
     ]
     with tempfile.TemporaryDirectory() as td:

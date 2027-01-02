@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Client EcoleDirecte clair, rapide et sans publicité</strong><br />
-  Application native <strong>iPhone, iPad, Mac &amp; Android</strong>, respectueuse de la vie privée et open source (MIT).
+  Application native <strong>iPhone, iPhone Duo, iPad, Mac &amp; Android</strong>, respectueuse de la vie privée et open source (MIT).
 </p>
 
 <p align="center">
@@ -44,6 +44,10 @@
   <img src="docs/screenshots/frames/ipad-notes-noted.png" alt="notED sur iPad (thème Surligneur)" width="300" />
   <img src="docs/screenshots/frames/mac-notes-shadow.png" alt="notED sur Mac (thème Shadow)" width="420" />
   <img src="docs/screenshots/frames/android-accueil-noted.png" alt="notED sur Android" width="165" />
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/frames/iphone-duo-notes-noted.png" alt="notED sur iPhone Duo déplié" width="760" />
 </p>
 
 ---
